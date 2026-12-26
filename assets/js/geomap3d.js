@@ -113,7 +113,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   root.innerHTML = '';
   root.classList.add('gmRoot');
   const canvas = h('canvas', { class: 'gmCanvas', 'aria-label': T('3D terrain map of Koshal', 'କୋଶଲର୍ 3D ନକ୍ସା') });
-  const labels = h('div', { class: 'gmLabels', 'aria-hidden': 'true' });
+  const labels = h('div', { class: 'gmLabels gmNoCampuses' });
   const loading = h('div', { class: 'gmLoading' }, h('div', { class: 'gmSpinner' }), h('p', { text: T('Building the terrain…', 'ନକ୍ସା ଗଢ଼ା ହେଉଛେ…') }), h('small', { class: 'gmProg' }));
   const touch = window.matchMedia && matchMedia('(hover: none)').matches;
   const HINT = touch ? T('Drag to turn · pinch to zoom · tap a district', 'ଘୁରାଉନ୍ · ଜିଲ୍ଲା ଛୁଅଁନ୍') : T('Move over the map to read elevation', 'ନକ୍ସା ଉପରେ ମାଉସ୍ ଆନୁନ୍');
@@ -121,12 +121,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const source = h('div', { class: 'gmSource' });
   const card = h('div', { class: 'gmCard', hidden: true });
 
-  const layers = { districts: true, routes: true, rail: true, hwy: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, contours: true };
+  const layers = { districts: true, routes: true, rail: true, hwy: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, campuses: false, contours: true };
   const layerDefs = [
     ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'],
     ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['plan', T('Planned roads', 'ପ୍ରସ୍ତାବିତ୍ ରାସ୍ତା'), '#ffb25a'],
     ['hwy', T('Highways today', 'ଆଏଜ୍‌ର୍ ରାଜପଥ୍'), '#f2d36b'], ['railnet', T('Railways', 'ରେଲ୍ ଲାଇନ୍'), '#b9c2cc'],
     ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'], ['ferry', T('River ferry', 'ଡଙ୍ଗା ସେବା'), '#2fe3c8'],
+    ['campuses', T('Campuses', 'କ୍ୟାମ୍ପସ୍'), '#69eadc'],
     ['towns', T('Towns', 'ସହର୍'), '#ffe3a0'], ['places', T('Places to visit', 'ଦେଖିବାର୍ ଜାଗା'), '#f2b84b'], ['contours', T('Contours', 'ଉଚ୍ଚତା ରେଖା'), '#cfd8d3']
   ];
   const layerBox = h('div', { class: 'gmLayers' });
@@ -697,6 +698,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function applyLayers() {
     Object.entries(groups).forEach(([k, g]) => { g.visible = !!layers[k]; });
     uniforms.uContour.value = layers.contours ? 1 : 0;
+    labels.classList.toggle('gmNoCampuses', !layers.campuses);
+    if (!layers.campuses && card.querySelector('.gmCollegeLink')) card.hidden = true;
     labels.classList.toggle('gmNoTowns', !layers.towns); labels.classList.toggle('gmNoHubs', !layers.hubs); labels.classList.toggle('gmNoFerry', !layers.ferry); labels.classList.toggle('gmNoHwy', !layers.hwy); labels.classList.toggle('gmNoPlan', !layers.plan); labels.classList.toggle('gmNoPlaces', !layers.places); labels.classList.toggle('gmNoDist', !layers.districts);
   }
 
@@ -734,6 +737,36 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const c = (CATS[p.cat] || {}).color || '#f2b84b';
     addLabel(p.lon, p.lat, h('button', { type: 'button', class: 'gmLab gmLabPlace', title: p.name, style: '--c:' + c, onclick: () => showPlace(p) }, h('i', { text: String(i + 1) }), h('span', { text: p.name })), 1);
   });
+  // Burla and Basantpur are very close to Sambalpur at state scale.
+  // Keep them in one regional marker with a separate link for each site.
+  const campuses = window.KoshalCampuses?.townGroups() || new Map();
+  const nearby = new Map();
+  for (const [town, list] of campuses) {
+    const centre = ['Burla', 'Basantpur'].includes(town) ? 'Sambalpur' : town;
+    if (!nearby.has(centre)) nearby.set(centre, []);
+    nearby.get(centre).push(...list.map(item => ({...item, town})));
+  }
+  for (const [town, list] of nearby) {
+    const ll = nodeLL(town); if (!ll) continue;
+    const title = town === 'Sambalpur' ? 'Sambalpur · Burla · Basantpur' : town;
+    const open = () => {
+      card.replaceChildren(
+        h('button', { type: 'button', class: 'gmClose', 'aria-label': 'Close', onclick: () => { card.hidden = true; } }, '×'),
+        h('small', {}, T('Campuses', 'କ୍ୟାମ୍ପସ୍')), h('h3', {}, title));
+      for (const real of [true, false]) {
+        const matches = list.filter(item => item.real === real);
+        if (!matches.length) continue;
+        card.append(h('small', {}, real ? T('Campus photos', 'କ୍ୟାମ୍ପସ୍ ଫଟୁ') : T('Proposed sites', 'ପ୍ରସ୍ତାବିତ ଜାଗା')));
+        for (const item of matches) card.append(h('a', {class: 'gmCollegeLink',href: item.href}, item.name + (town !== item.town ? ' · '+item.town : '')));
+      }
+      card.hidden=false;
+      card.querySelector('.gmClose').focus({preventScroll:true});
+      if (innerWidth < 761) card.scrollIntoView({block:'nearest'});
+    };
+    const button=h('button',{type:'button',class:'gmLab gmCampus',title,'aria-label':title+' · '+T('Campuses','କ୍ୟାମ୍ପସ୍'),onclick:open},
+      h('i',{},String(list.length)),h('span',{},town));
+    addLabel(ll[0],ll[1],button,3.5);
+  }
   const v3 = new THREE.Vector3();
   function placeLabels() {
     const w = canvas.clientWidth, hgt = canvas.clientHeight, camDist = camera.position.distanceTo(controls.target);
@@ -908,6 +941,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   return {
     destroy() { alive = false; cancelAnimationFrame(raf); clearInterval(touring); ro.disconnect(); io.disconnect(); controls.dispose(); geo.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); root.innerHTML = ''; },
     focusLayer(name) {
+      layers.campuses = name === 'campuses';
+      if (layers.campuses) { layers.towns = false; layers.ferry = false; }
       const sets = { all: ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'], plan: ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'], routes: ['routes', 'hwy', 'plan'], rail: ['rail', 'railnet'] }, on = sets[name] || [name];
       ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'].forEach(k => { layers[k] = on.includes(k); });
       layerBox.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(layers[layerDefs[i][0]])));

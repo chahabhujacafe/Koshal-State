@@ -42,5 +42,20 @@ assert 'KoshalOriginal' in old_dc
 a=a.replace(old_dc,'function Dc(){document.title="Kosal 10D \\xB7 Chaha Bhuja Cafe";return no.default.createElement("iframe",{title:"Original Kosal 10D",src:"story-original.html",style:{width:"100%",height:"100dvh",display:"block",border:"0"}})}')
 # 8. images: decode off the main thread
 rep('l&&(e={...e,src:l})}','l&&(e={decoding:"async",...e,src:l})}')
+# 9. Campus viewer and links. Reuse the Education and Research data in the portal.
+campus=('function KUC({zone:a,area:e}){let t=(0,ta.useRef)();'
+ '(0,ta.useEffect)(()=>window.KoshalCampuses.mount(t.current,{districts:j,rivers:Z2,nodes:Fl,universities:If,labs:Lo},a,e,window.KoshalExtras.getLang()),[a,e]);'
+ 'return s("div",{className:"kuRoot ku-"+a,ref:t})}')
+rep('function CL(){',campus+'function CL(){')
+rep('ra==="education"?s(Af,null)', 'ra==="campuses"?s(KUC,{zone:"campuses"}):ra==="education"?s(Af,null)')
+rep('["Schools & universities","/education"],','["Schools & universities","/education"],["University maps","/campuses"],["Campus photos","/campuses?view=existing"],')
+rep('["3D landmarks","/landmarks"],["Suggested trails"', '["3D landmarks","/landmarks"],["University maps","/campuses"],["Campus photos","/campuses?view=existing"],["Suggested trails"')
+rep('s(KXH,null),s(lf,null)', 's(KXH,null),s(KUC,{zone:"teaser"}),s(lf,null)')
+rep('s(KXC,null),s("div",{className:"cityIntro"}','s(KXC,null),s(KUC,{zone:"district",area:"capital"}),s("div",{className:"cityIntro"}')
+rep('s(cL,{items:fL(a)}),s(Xc,{district:a})','s(cL,{items:fL(a)}),s(KUC,{zone:"district",area:a.slug}),s(Xc,{district:a})')
+rep('className:"wrap section districts"},s("div",{className:"between toolbar"}', 'className:"wrap section districts"},s("a",{className:"kuDistrictLink",href:"/campuses?view=map"},s(Ht,{size:18}),"University maps by district"),s("div",{className:"between toolbar"}')
+rep('s("a",{className:"more",href:"/research"},"Explore all 16 research centres "', 's(KUC,{zone:"edu",area:a}),s("a",{className:"more",href:"/research"},"Explore all 16 research centres "')
+rep('key:o+u,href:u==="Hirakhand City"?"/capital":"/districts/"+j.find(n=>n.towns.some(d=>d[0]===u)).slug','key:o+u,href:l?"/districts/"+j.find(n=>n.towns.some(d=>d[0]===u)).slug:window.KoshalCampuses.href(o,u)')
+rep('href:"/education?town="+encodeURIComponent(e),type:"Education"', 'href:a==="Koshal Model School"?"/education?town="+encodeURIComponent(e):window.KoshalCampuses.href(a,e),type:"Education"')
 open(dst,'w',encoding='utf-8').write(a)
 print('patched ok',len(a))

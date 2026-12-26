@@ -430,6 +430,7 @@
 
   /* ============================================================== PUBLIC */
   window.KoshalExtras = {
+    getLang: getLang,
     meta: function (kind) {
       var L = getLang();
       if (kind === 'places') return { title: t('placesTitle', L), desc: t('placesDesc', L), trail: [['Explore', '/explore'], [t('placesTitle', L)]] };
@@ -455,7 +456,7 @@
     },
     search: function (q) {
       q = (q || '').trim().toLowerCase(); if (!q) return [];
-      var out = [];
+      var out = window.KoshalCampuses.search(q);
       if ('3d landmarks models temples monuments heritage hirakud'.indexOf(q) > -1 || q === '3d') out.push({ title: 'Koshal in 3D', info: 'Turn and light six monuments of western Odisha', href: '/landmarks', type: 'Visit' });
       if ('3d map terrain relief elevation hills geomap topography expressway'.indexOf(q) > -1) out.push({ title: 'Koshal in relief', info: '3D terrain map with districts, rivers and proposed routes', href: '/geomap', type: 'Visit' });
       if ('roads rail railway plan connectivity highway expressway ring road airport logistics bridge transport'.indexOf(q) > -1) out.push({ title: 'Roads and rail plan', info: 'Today’s network, the gaps and a phased plan for new roads, rail and airports', href: '/connect', type: 'Visit' });

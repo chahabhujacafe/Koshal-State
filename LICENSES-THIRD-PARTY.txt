@@ -730,3 +730,29 @@ Hirakhand City in 3D and Hira Rush
 - assets/vendor/three/addons/postfx.js: EffectComposer, RenderPass, ShaderPass, MaskPass, UnrealBloomPass, OutputPass, CopyShader, LuminosityHighPassShader and OutputShader from three.js r170 examples, merged into one file. Copyright 2010-2024 three.js authors, MIT licence (see assets/vendor/three/LICENSE).
 - assets/data/hirakhand-dem.js: elevation from Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/), Terrarium encoding, zoom 13. At this location the tiles derive from SRTM (NASA, public domain). Terrain Tiles attribution: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
 - All models, textures, the game's music and sound effects are procedural and original to this site.
+
+Campus photography
+------------------
+Images are resized and encoded in WebP for the campus index. Gallery frames use CSS to show the campus architecture and grounds. The credited photographers retain their rights. Files with a Creative Commons licence remain available under the indicated licence. Other listings use small reference thumbnails linked to their publishers. No licence to reuse those photographs is implied.
+
+college-sambalpur-university.webp · Rocky 734 · https://commons.wikimedia.org/wiki/File:%E0%AC%B8%E0%AC%AE%E0%AD%8D%E0%AC%AC%E0%AC%B2%E0%AC%AA%E0%AD%81%E0%AC%B0_%E0%AC%AC%E0%AC%BF%E0%AC%B6%E0%AD%8D%E0%AC%B5%E0%AC%AC%E0%AC%BF%E0%AC%A6%E0%AD%8D%E0%AD%9F%E0%AC%BE%E0%AC%B3%E0%AD%9F.jpg
+CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0/
+
+college-kalahandi-university.webp · Maa Manikeshwari University · https://kalahandiuniversity.ac.in/university-campuses/
+
+college-iim-sambalpur.webp · ArnabSaha · https://commons.wikimedia.org/wiki/File:IIM_Sambalpur_New_Campus_2.jpg
+CC BY-SA 4.0 · https://creativecommons.org/licenses/by-sa/4.0/
+
+college-nit-rourkela.webp · Utkarshsingh.1992 · https://commons.wikimedia.org/wiki/File:The_Institute%27s_Main_Building.jpg
+CC BY-SA 3.0 · https://creativecommons.org/licenses/by-sa/3.0/
+
+college-vimsar.webp · Theblackpearl1289 · https://commons.wikimedia.org/wiki/File:Veer_Surendra_Sai_Medical_College_OPD_block.jpg
+CC BY-SA 3.0 · https://creativecommons.org/licenses/by-sa/3.0/
+
+college-bbmch.webp · Bhima Bhoi Medical College & Hospital · https://bbmchbalangir.odisha.gov.in/
+
+college-srmmch.webp · Kalinga TV · https://kalingatv.com/odisha/govt-medical-college-in-kalahandi-gets-nmc-approval/
+
+college-gmch.webp · Edufever · https://www.edufever.com/government-medical-college-sundargarh/
+
+college-hi-tech.webp · Edufever · https://www.edufever.com/hi-tech-medical-college-and-hospital-rourkela/

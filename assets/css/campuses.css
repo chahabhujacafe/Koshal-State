@@ -1,0 +1,253 @@
+/* University campus atlas */
+.kuRoot{font-family:DM,Kosli,sans-serif;--kuInk:#103d35;--kuCream:#ffe7ac;min-width:0}
+.kuRoot :is(h1,h2,h3){font-family:var(--font);letter-spacing:-.036em;text-wrap:balance}
+.kuRoot :is(button,a,select):focus-visible,.kuTown:focus-visible{outline:3px solid #db9220;outline-offset:3px}
+.kuRoot button,.kuRoot a{touch-action:manipulation}
+.kuRoot svg{flex:none}
+.kuRoot .kuPhoto{display:block;background-color:#dae5d8;background-size:201% 201%;background-repeat:no-repeat}
+.ku-campuses{width:min(calc(100% - var(--gutter) * 2),var(--measure));margin:0 auto;padding:27px 0 66px}
+.kuBetween,.kuPager,.kuBar,.kuLang,.kuModes,.kuTools,.kuCaption,.kuCard .kuCTA,.kuKey{display:flex;align-items:center}
+.kuBetween,.kuCaption{justify-content:space-between;flex-wrap:wrap;gap:18px}
+.kuHeader{margin-bottom:24px}
+.kuHeader h1{font-size:clamp(2.5rem,3.65vw,4rem);margin-top:8px;line-height:1.22}
+.kuLang,.kuModes{background:#e8efea;padding:4px;border-radius:24px}
+.kuLang button,.kuModes button{border-radius:20px;padding:7px 16px;gap:6px;font-size:.92rem;font-weight:640;min-height:37px;line-height:1.45}
+.kuLang button[aria-pressed=true],.kuModes button[aria-pressed=true]{background:var(--kuInk);color:#fff}
+.kuViewer,.kuNetwork{background:white;border:1px solid #d5dfd9;border-radius:var(--radius);box-shadow:0 12px 40px #0c412c09;overflow:hidden}
+.kuBar{padding:15px 22px;justify-content:initial;flex-wrap:nowrap;gap:14px;border-bottom:1px solid var(--line)}
+.kuPick{position:relative;min-width:0;flex:1;max-width:700px}
+.kuPick svg{position:absolute;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--green)}
+.kuPick svg:first-child{left:16px;width:21px;height:21px}
+.kuPick svg:last-child{right:14px}
+.kuSelect{display:block;background:#f6f9f6;border:1px solid #d6e0d9;border-radius:13px;font:620 1rem/1.45 DM,Kosli,sans-serif;width:100%;color:var(--ink);padding:11px 38px 11px 48px;text-overflow:ellipsis;cursor:pointer;appearance:none}
+.kuChoices .kuSelect{appearance:auto;padding-left:14px;margin:20px 0 10px}
+.kuPager{gap:8px}
+.kuTool,.kuOutline,.kuLocal,.kuDistrictLink{display:inline-flex;align-items:center;justify-content:center;font-weight:630;gap:9px;font-size:.94rem;color:var(--green);line-height:1.5}
+.kuTool,.kuOutline,.kuDistrictLink{border:1px solid #ccdbd2;background:#fff;border-radius:26px}
+.kuBar .kuOutline{margin-left:auto;flex:none}
+.kuOutline,.kuDistrictLink{padding:10px 19px}
+.kuTool{width:42px;height:42px}
+.kuTool:hover,.kuOutline:hover,.kuDistrictLink:hover,.kuRow:hover{background:#e6f0e9}
+.kuDistrictLink{margin-bottom:25px}
+.kuLocal:hover{text-decoration:underline;text-underline-offset:4px}
+.kuContent{display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,32%);align-items:stretch}
+.kuFrame{position:relative;min-width:0;background:#e0eadb;isolation:isolate;overflow:hidden;display:flex;align-items:center}
+.kuFrame:before{content:"";display:block;width:100%;aspect-ratio:1.5}
+.kuStage,.kuViewport,.kuScene,.kuMarkers,.kuLoading,.kuStage canvas{position:absolute;inset:0}
+.kuStage{overflow:hidden;display:grid;place-items:center;background:#e1e9de}
+.kuViewport{width:100%;height:100%;touch-action:none;cursor:grab;overflow:hidden;user-select:none}
+.kuViewport.kuDragging{cursor:grabbing}
+.kuScene{pointer-events:none;transition:transform .38s cubic-bezier(.2,.7,.18,1);will-change:transform}
+.kuMarkers{pointer-events:none}
+.kuMarkers .kuMarker{position:absolute;pointer-events:auto;box-shadow:0 2px 5px #10362e66,0 1px 0 4px #1b322634;transform:translate(-50%,-50%);border-radius:50%;height:34px;width:34px;font-size:.95rem;font-weight:770;color:#fff;background:#06483f;border:2px solid white;transition:left .38s cubic-bezier(.2,.7,.18,1),top .38s cubic-bezier(.2,.7,.18,1),background .15s}
+.kuMarkers .kuMarker:is(:hover,[aria-pressed=true]){background:#ffdb87;color:#142f25;z-index:1;box-shadow:0 0 0 6px #ffdf876b,0 2px 8px #0005}
+.kuDragging .kuMarker,.kuDragging .kuScene,.kuModels .kuMarker{transition:none}
+.kuHidden .kuMarkers{visibility:hidden}
+.kuStage canvas{touch-action:none;display:block;width:100%;height:100%}
+.kuLoading{display:grid;place-items:center;color:var(--green)}
+.kuModes,.kuTools{position:absolute;box-shadow:0 4px 18px #0b332630;background:#fffffff7;z-index:2}
+.kuModes{left:16px;top:15px}
+.kuModes button{font-size:.89rem;padding:6px 14px;min-height:34px}
+.kuTools{right:16px;bottom:16px;border-radius:13px;padding:3px}
+.kuTools .kuTool{width:38px;height:38px;border:0;border-radius:10px;background:none}
+.kuTools .kuTool:hover,.kuTools [aria-pressed=false]{background:#d8ebe1}
+.kuHint{position:absolute;bottom:18px;left:16px;font-size:.795rem;line-height:1.35;font-weight:570;color:#fff;background:#112f28d9;backdrop-filter:blur(8px);padding:8px 14px;border-radius:18px;pointer-events:none}
+.kuPanel{align-self:center;padding:clamp(21px,2.3vw,39px)}
+.kuPanel h2{font-size:clamp(1.65rem,2.25vw,2.6rem);line-height:1.14;margin:11px 0 12px}
+.kuPanel .kuLocal{font-size:.86rem;letter-spacing:0}
+.kuPanel .kuDescription{color:#415b55;font-size:1rem;line-height:1.57;min-height:4.75em}
+.kuStops{margin-top:16px;border-top:1px solid var(--line);padding-top:12px;display:grid;gap:3px}
+.kuStops button{display:flex;padding:8px;gap:13px;justify-content:flex-start;text-align:left;border-radius:10px;line-height:1.34}
+.kuStops strong{font-size:.95rem;font-weight:590}
+.kuStops button:hover{background:#edf4ef}
+.kuStops button span{width:28px;height:28px;flex:none;display:grid;place-items:center;background:#e5f0e8;color:var(--kuInk);font-weight:700;font-size:.85rem;border-radius:50%}
+.kuStops button[aria-pressed=true]{background:var(--deep);color:white}
+.kuStops button[aria-pressed=true] span{background:var(--kuCream);color:var(--deep)}
+.kuCaption{padding:16px 22px;border-top:1px solid var(--line);color:#526862;gap:12px;line-height:1.6}
+.kuCaption .kuLocal{font-size:.875rem}
+.kuCaption small{font-size:.86rem}
+.kuNoScroll{overflow:hidden}
+.kuExpanded,.kuViewer:fullscreen{position:fixed;inset:0;width:100%;height:100%;border:0;border-radius:0;z-index:2000;overflow:auto;display:flex;flex-direction:column;background:white}
+.kuExpanded .kuContent{flex:1}
+.kuExpanded .kuFrame{background:#e0e9de}
+.kuExpanded .kuStage{height:100%;width:100%;margin:auto}
+.kuExpanded .kuStage:has(.kuViewport){max-height:calc((100vw - 330px) * .66667);max-width:calc((100dvh - 138px) * 1.5)}
+.kuExpanded .kuFrame:before{aspect-ratio:auto}
+.kuExpanded .kuCaption{flex:none}
+.kuNetwork{display:grid;grid-template-columns:1.17fr 1fr}
+.ku-edu .kuNetwork{margin-bottom:40px}
+.kuState{background:linear-gradient(130deg,#ecf4ed,#f9f7ed);position:relative;display:flex;justify-content:center;align-items:center;padding:19px 14px 58px;min-height:530px}
+.kuState>svg{display:block;width:100%;max-height:665px}
+.kuAreas path{cursor:pointer;fill:#e1e9d9;fill-opacity:.57;stroke:#527a68;stroke-width:2.8}
+.kuAreas path.kuSelected,.kuAreas path:hover{fill:#9fc8ae;fill-opacity:.72;stroke-width:4;stroke:var(--green)}
+.kuTown{cursor:pointer;font:700 29px DM,Arial,sans-serif}
+.kuTown text{paint-order:stroke;stroke:#fff;stroke-width:8px;stroke-linejoin:round;fill:#122e29}
+.kuTown .kuCounter{font-size:24px;stroke:none;fill:white}
+.kuTown .kuPin{fill:var(--deep);stroke:#fff;stroke-width:4}
+.kuTown.kuResearch .kuPin{fill:#a35b1e}
+.kuTown:is([aria-pressed=true],:hover,:focus) .kuPin{fill:#c84526;stroke:#ffdbc4;stroke-width:9}
+.kuKey{font-size:.83rem;font-weight:620;gap:8px 19px;justify-content:center;position:absolute;bottom:22px;flex-wrap:wrap}
+.kuKey span{display:flex;align-items:center;gap:7px}
+.kuKey span:before{content:"";width:12px;height:12px;background:var(--deep);border-radius:50%}
+.kuKey span+span:before{background:#a35b1e}
+.kuChoices{padding:clamp(26px,3.4vw,56px);align-self:center;min-width:0}
+.kuChoices h2{font-size:clamp(2rem,3vw,3rem);margin-bottom:14px}
+.kuRow{display:flex;gap:14px;align-items:center;padding:13px 2px;border-bottom:1px solid var(--line);color:var(--deep);line-height:1.25}
+.kuRow .kuMini{flex:none;width:86px;aspect-ratio:1.45;border-radius:9px}
+.kuRow strong{font-size:1.12rem;display:block;font-weight:630}
+.kuRow div span{display:block;color:var(--muted);font-size:.87rem;margin-top:5px}
+.kuRow svg{margin-left:auto}
+.kuList .kuLocal{margin-top:23px}
+.kuBand{padding-bottom:clamp(42px,4vw,72px)}
+.kuBand .kuBetween{margin-bottom:22px}
+.kuBand .kuBetween h2{font-size:clamp(1.92rem,2.75vw,2.9rem)}
+.kuCards{display:flex;gap:22px}
+.kuCard{display:flex;align-items:stretch;background:#eef3ed;overflow:hidden;border-radius:var(--radius);flex:1;min-width:0}
+.kuCard:hover{background:#e2efe6}
+.kuCard .kuThumbnail{width:40%;flex:none;min-height:172px}
+.kuCardText{padding:clamp(20px,2.4vw,38px);align-self:center}
+.kuCardText small{font-size:.825rem;color:var(--gold);font-weight:685}
+.kuCardText h3{font-size:clamp(1.55rem,2.1vw,2.26rem);font-weight:500;margin:6px 0 9px}
+.kuCardText p{font-size:.98rem}
+.kuCard .kuCTA{font-size:.93rem;font-weight:670;color:var(--green);gap:7px;margin-top:18px}
+.kuCard:not(:only-child){display:block}
+.kuCard:not(:only-child) .kuThumbnail{width:100%;aspect-ratio:1.84}
+.kuTeaser{display:grid;grid-template-columns:1.2fr 1fr;border-radius:var(--radius);overflow:hidden;background:var(--deep);color:#fff;margin:0 0 60px}
+.kuTeaser>div{padding:clamp(26px,3.4vw,56px);align-self:center}
+.kuTeaser p{color:#e1f0e8;max-width:36ch;margin:15px 0 24px}
+.kuTeaser .label{color:#f9d995}
+.kuTeaser .kuOutline{background:#ffe5aa;border:0}
+.kuTeaser:hover .kuOutline{background:#fff1d7}
+.kuRoot .kuScenic,.kuRoot .kuThumbnail,.kuRoot .kuMini{position:relative;overflow:hidden;background-size:201% 201%}
+@media(max-width:1100px){
+ .kuContent{grid-template-columns:minmax(0,1fr) 295px}.kuPanel{padding:18px}.kuHint{display:none}.kuPanel .kuDescription{min-height:4.75em;font-size:.96rem}
+ .kuStops button{padding:5px}.kuStops{margin-top:12px}.kuChoices{padding:22px}.kuState{min-height:435px}.kuRow .kuMini{width:68px}
+}
+@media(max-width:930px){
+ .kuContent,.kuNetwork{display:block}.kuPanel{padding:24px}.kuPanel .kuDescription{min-height:0}
+ .kuStops{grid-template-columns:1fr 1fr;gap:7px}.kuFrame:before{aspect-ratio:1.5}
+ .kuExpanded .kuFrame:before{aspect-ratio:1.5}.kuExpanded .kuStage:has(.kuViewport){max-width:none;max-height:none}
+ .kuState>svg{max-height:485px}.kuHeader h1{font-size:2.45rem}.kuHint{display:block}
+ .kuCards{gap:16px}.kuCardText{padding:18px}
+ .kuExpanded .kuContent{flex:none}.kuChoices{padding:26px}
+ .kuCard:not(:only-child) .kuThumbnail{min-height:115px}
+}
+@media(max-width:715px){
+ .kuTeaser,.kuCard{display:block}.kuTeaser .kuScenic,.kuCard .kuThumbnail{width:100%;aspect-ratio:1.65;min-height:0}
+ .kuCards{display:grid}.ku-campuses{padding:18px 0 48px;width:94%}
+ .kuHeader{align-items:flex-start;padding:0 6px;gap:13px}.kuHeader h1{font-size:2.14rem}
+ .kuHeader .kuLang button{font-size:.82rem;padding:4px 11px;min-height:32px}
+ .kuBar{padding:12px;flex-wrap:wrap;gap:10px}.kuPick{flex:0 0 100%}.kuBar .kuOutline{font-size:.87rem;padding:9px 14px}
+ .kuPager .kuTool{height:39px;width:39px}.kuPanel{padding:20px}.kuPanel h2{font-size:1.75rem}
+ .kuModes{top:7px;left:8px;padding:2px}.kuModes button{font-size:.8rem;min-height:31px;padding:5px 10px}.kuModes svg{width:15px}
+ .kuTools{right:8px;bottom:8px;padding:2px}.kuTools .kuTool{height:34px;width:36px}.kuTools svg{width:16px}
+ .kuHint{display:none}.kuMarkers .kuMarker{width:28px;height:28px;font-size:.82rem}
+ .kuStops{grid-template-columns:1fr}.kuStops button{padding:7px}.kuCaption{padding:13px 20px}
+ .kuState{padding:11px 5px 54px;min-height:0}.kuKey{font-size:.71rem;bottom:16px;gap:6px 12px}
+ .kuTown{font-size:32px}.kuChoices{padding:23px 18px}.kuChoices .kuSelect{font-size:1rem}
+ .kuRow strong{font-size:1rem}.kuRow .kuMini{width:62px}
+}
+@media(prefers-reduced-motion:reduce){.kuRoot *{transition:none!important}}
+
+/* Campus directory and the two map layers */
+.kuTabs,.kuQuick,.kuFilters,.kuPhotoActions,.kuCollegeBottom{display:flex;align-items:center;flex-wrap:wrap;gap:12px 22px}
+.kuTabs{gap:10px 25px;margin:0 0 22px;border-bottom:1px solid var(--line)}
+.kuTabs .kuLocal{padding:0 0 12px;text-decoration:none;border-bottom:3px solid transparent;color:var(--muted)}
+.kuTabs .kuLocal:hover,.kuTabs [aria-current]{color:var(--deep);border-color:var(--green)}
+.kuSwitch{width:fit-content;max-width:100%;margin-bottom:26px}
+.kuSwitch button{font-size:.875rem;line-height:1.2;padding:8px 14px}
+.kuQuick{margin:18px 0 0;gap:10px 18px}
+.kuQuick a{font-size:.87rem}
+.kuRow .kuCollegeFrame.kuMini{aspect-ratio:1.85}
+.kuGallery{padding-bottom:46px}
+.kuViewer+.kuGallery{margin-top:42px}
+.kuGallery .kuBetween{margin-bottom:22px}
+.kuGallery .kuBetween h2{font-size:clamp(1.85rem,2.68vw,2.85rem)}
+.kuFilters{gap:12px}
+.kuFilters .kuSelect{padding:10px 14px;width:auto;appearance:auto;font-size:.94rem}
+.kuGalleryGrid{display:grid;gap:22px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.kuCollege{border:1px solid var(--line);background:white;border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column}
+.kuCollege[hidden],.kuEmpty[hidden]{display:none}
+.kuEmpty{grid-column:1/-1;padding:30px 0}
+.kuRoot .kuOpen{display:flex;flex:1;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;color:var(--ink);text-align:left;padding:0;gap:0;font-family:inherit;font-weight:400}
+.kuRoot .kuOpen:focus-visible{outline-offset:-4px}
+.kuCollegeFrame{display:block;position:relative;background:#e1ebdf;aspect-ratio:1.85;overflow:hidden}
+.kuCollegeFrame img{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:cover;transition:transform .4s ease}
+.kuOpen:hover img{transform:scale(1.04)}
+.kuCollegeFrame>svg{position:absolute;right:12px;top:12px;color:white;box-sizing:content-box;background:#102b27bb;border-radius:50%;padding:9px}
+.kuCollegeText{display:flex;flex-direction:column;align-items:flex-start;padding:20px 22px 16px;gap:7px;line-height:1.4;white-space:normal}
+.kuKind{color:var(--green);font-weight:680;font-size:.84rem}
+.kuCollegeText strong{font-family:var(--font);font-size:clamp(1.35rem,1.78vw,1.84rem);letter-spacing:-.027em;font-weight:510;line-height:1.18}
+.kuAlias{font-size:.93rem;color:var(--muted)}
+.kuCollegeBottom{gap:6px 12px;border-top:1px solid var(--line);padding:13px 0;margin:0 22px;justify-content:space-between}
+.kuCollegeBottom .kuLocal{font-size:.81rem;gap:5px}
+.kuCollegeBottom svg{width:14px}
+.kuCredit{color:var(--muted);line-height:1.5;font-size:.76rem}
+.kuCredit a{text-decoration:underline;text-underline-offset:2px}
+.kuCredit a:hover{color:var(--deep)}
+.kuDetail{margin:auto;color:var(--ink);padding:0;border:0;width:min(94vw,650px);max-height:90dvh;border-radius:22px;overflow:auto;overscroll-behavior:contain}
+.kuDetail::backdrop{background:#041c1acc;backdrop-filter:blur(7px)}
+body:has(.kuDetail[open]){overflow:hidden}
+.kuDetailPhoto{position:relative;background:#0c302a}
+.kuDetailPhoto.kuCollegeFrame{width:100%}
+.kuDetailPhoto button{position:absolute;top:15px;right:15px}
+.kuDetailText{padding:clamp(18px,3vw,32px)}
+.kuDetailText h2{font-size:clamp(1.6rem,2.3vw,2.2rem);margin:9px 0;line-height:1.16}
+.kuDetailText strong{font-size:1rem;color:var(--green)}
+.kuDetailText p{margin:10px 0;line-height:1.55;font-size:1rem}
+.kuPhotoActions{margin:19px 0;gap:10px}
+@media(max-width:940px){
+ .kuGalleryGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+ .kuChoices .kuSwitch{margin-bottom:16px}
+}
+@media(max-width:715px){
+ .kuTabs{display:grid;grid-template-columns:1fr .87fr 1fr;gap:6px;margin-bottom:15px}
+ .kuTabs .kuLocal{font-size:.83rem;gap:6px;text-align:center;line-height:1.2;flex-direction:column}
+ .kuFilters{flex:1 1 100%;gap:8px}
+ .kuFilters .kuSelect{font-size:.85rem;flex:1.2;min-width:0;padding:11px 5px}
+ .kuFilters .kuSelect+.kuSelect{flex:1}
+ .kuSwitch button{font-size:.81rem;padding:7px 10px}
+ .kuFrame{padding:0 0 46px}
+ .kuFrame .kuStage,.kuExpanded .kuFrame .kuStage{bottom:46px;top:0;height:auto;margin:0}
+ .kuFrame .kuTools,.kuFrame .kuModes{top:auto;bottom:5px;box-shadow:none;padding:1px}
+ .kuFrame .kuTools{right:5px}
+ .kuFrame .kuModes{left:5px}
+ .kuFrame .kuTools .kuTool{width:clamp(30px,9vw,39px);height:34px}
+ .kuFrame .kuModes button{padding:5px 8px;min-height:34px}
+ .kuPhotoActions a{font-size:.86rem;padding:9px 12px}
+}
+@media(max-width:560px){
+ .kuGalleryGrid{grid-template-columns:1fr}
+ .kuGallery{padding-bottom:34px}
+ .kuGallery .kuBetween{gap:12px;margin-bottom:16px}
+}
+@media(max-width:360px){.kuFrame .kuModes svg{display:none}}
+
+.kuBar .kuPick{max-width:none}
+.kuBar .kuPager{margin-left:auto}
+.gmNoCampuses .gmCampus{display:none!important}
+.gmLabels .gmCampus{pointer-events:auto;translate:-50% -50%;background:none!important;padding:0;z-index:6;color:white}
+.gmCampus i{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#006657;color:#fff;box-shadow:0 3px 6px #0008;font:700 .84rem DM,sans-serif;border:2px solid #b3fff4}
+.gmCampus span{position:absolute;bottom:100%;left:50%;translate:-50% -3px;padding:3px 7px;border-radius:6px;background:#092b29ec;font:650 .82rem DM,sans-serif;display:none}
+.gmCampus:is(:focus,:hover){z-index:7}
+.gmCampus:is(:focus,:hover) i{background:#a9522a}
+.gmCampus:is(:focus,:hover) span,.gmNear .gmCampus span{display:block}
+.gmCard .gmCollegeLink{display:block;margin:6px 0 13px;font:640 .94rem/1.3 DM,sans-serif;color:#07544c}
+.gmCollegeLink:hover{text-decoration:underline}
+@media(max-width:715px){.kuBar .kuPick{flex:1}.kuBar .kuSelect{padding-left:36px;font-size:.88rem;padding-right:29px}.kuPick svg:first-child{left:9px}.kuPick svg:last-child{right:9px}.kuPager{gap:3px}.kuPager .kuTool{width:34px;height:34px}}
+
+/* Frame the façades above the footpaths, consistently at every screen size. */
+.kuCollegeFrame img[data-site]{max-width:none;transform-origin:50% 0}
+.kuCollegeFrame img[data-site=sambalpur-university]{width:150%;height:auto;left:-25%}
+.kuCollegeFrame img[data-site=vimsar]{width:121%;height:auto;left:-10.5%}
+.kuCollegeFrame img[data-site=hi-tech]{width:171%;height:auto;left:-35.5%}
+.kuCollegeFrame img[data-site=nit-rourkela]{width:121%;height:auto;left:0}
+@media(min-width:901px){.gmStage:has(.gmLabels:not(.gmNoCampuses)) .gmReadout{bottom:56px}}
+.gmLabels:not(.gmNoCampuses) .gmLabDist{margin-top:-19px;font-size:.68rem}
+@media(min-width:1101px) and (max-width:1370px){
+ .bar nav{gap:1.04vw}.bar{gap:12px}.navitem{font-size:.91rem}
+ .navitem>button{gap:4px}.tools{gap:12px}.community{padding:0 14px}
+}
+@media(min-width:1101px) and (max-width:1180px){
+ .bar nav{gap:10px}.navitem{font-size:.84rem}.navitem>button{gap:2px}.tools{gap:8px}.bar{gap:8px}
+}
