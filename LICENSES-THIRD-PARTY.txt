@@ -724,3 +724,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+----------------------------------------------------------------
+Hirakhand City in 3D and Hira Rush
+- assets/vendor/three/addons/postfx.js: EffectComposer, RenderPass, ShaderPass, MaskPass, UnrealBloomPass, OutputPass, CopyShader, LuminosityHighPassShader and OutputShader from three.js r170 examples, merged into one file. Copyright 2010-2024 three.js authors, MIT licence (see assets/vendor/three/LICENSE).
+- assets/data/hirakhand-dem.js: elevation from Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/), Terrarium encoding, zoom 13. At this location the tiles derive from SRTM (NASA, public domain). Terrain Tiles attribution: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+- All models, textures, the game's music and sound effects are procedural and original to this site.

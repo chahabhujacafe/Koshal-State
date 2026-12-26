@@ -396,3 +396,152 @@
 .gmNoHubs .gmLabHub,.gmNoHwy .gmShieldNow,.gmNoPlan .gmShieldPlan{display:none!important}
 .gmStatus{display:inline-block;margin:2px 0 8px!important;padding:3px 10px;border-radius:20px;font-size:.76rem!important;font-weight:720}
 .gmStatus.gmSt-now{background:#fdf1c8;color:#6b5418}.gmStatus.gmSt-build{background:#2b2b2b;color:#ffd23a}.gmStatus.gmSt-plan{background:#ffe3d1;color:#8a3a10}
+
+/* ---------- Hirakhand City in 3D (#/hirakhand) */
+.hkRoot{padding-top:0}
+.hkStage{position:relative;height:min(82vh,880px);min-height:540px;border-radius:26px;overflow:hidden;background:radial-gradient(ellipse at 50% 20%,#14403b,#071d1b 70%);box-shadow:0 30px 80px #01221f40;isolation:isolate;color:#f4f1e8}
+.hkStage:fullscreen{border-radius:0;height:100vh}
+.hkCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.hkExploring .hkCanvas:active{cursor:grabbing}
+.hkLabels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.hkLabel{position:absolute;left:0;top:0;pointer-events:auto;white-space:nowrap;font:700 .78rem DM,sans-serif;color:#13302d;background:#fffbefe6;padding:6px 11px;border-radius:99px;box-shadow:0 4px 14px #0005;will-change:transform}
+.hkLabel:after{content:'';position:absolute;left:50%;bottom:-6px;width:2px;height:6px;background:#fffbef;translate:-50% 0}
+.hkLabel.hkMinor{font-size:.7rem;padding:4px 9px;background:#ffffffc8}
+.hkLabel:hover{background:#ffd27a}
+.hkTop{position:absolute;left:18px;right:18px;top:16px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none}
+.hkTitle{display:grid;gap:2px;background:#061d1bb8;backdrop-filter:blur(10px);padding:10px 16px;border-radius:14px}
+.hkTitle small{font-size:.66rem;font-weight:760;letter-spacing:.16em;color:#ffd27a;text-transform:uppercase}
+.hkTitle strong{font-family:var(--font);font-weight:520;font-size:1.3rem;letter-spacing:-.02em}
+.hkRace{pointer-events:auto;font-weight:750;font-size:.9rem;background:linear-gradient(135deg,#ffcf4d,#f08a24);color:#2a1300;padding:11px 18px;border-radius:99px;box-shadow:0 8px 24px #0006}
+.hkRace:hover{transform:translateY(-2px)}
+.hkBar{position:absolute;left:14px;right:14px;bottom:44px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+.hkBtn{background:#061d1bc4;backdrop-filter:blur(10px);color:#f4f1e8;font-weight:650;font-size:.82rem;padding:9px 14px;border-radius:99px;border:1px solid #ffffff26}
+.hkBtn[aria-pressed=true]{background:#f4f1e8;color:#0b302c}
+.hkBtn:hover{border-color:#ffd27a}
+.hkPrimary[aria-pressed=true]{background:#ffd27a;color:#2a1a00}
+.hkSmall{padding:7px 12px;font-size:.78rem;background:var(--green);color:#fff;border:0}
+.hkTime{display:flex;align-items:center;gap:8px;background:#061d1bc4;backdrop-filter:blur(10px);padding:6px 14px;border-radius:99px;border:1px solid #ffffff26}
+.hkTime input{width:clamp(90px,16vw,190px);accent-color:#ffd27a}
+.hkHour{font:700 .82rem DM,monospace;min-width:3.2em;color:#ffd27a}
+.hkLooks{display:flex;gap:4px}
+.hkChip{background:#061d1bc4;color:#f4f1e8;font-size:.76rem;font-weight:650;padding:8px 11px;border-radius:99px;border:1px solid #ffffff26}
+.hkChip:hover{background:#ffd27a;color:#2a1a00}
+.hkHint{position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:.74rem;color:#ffffffb0;text-shadow:0 1px 3px #000;pointer-events:none}
+.hkCaption{position:absolute;left:28px;bottom:110px;max-width:min(560px,80%);display:grid;gap:6px;opacity:0;transform:translateY(10px);transition:opacity .8s,transform .8s;pointer-events:none;text-shadow:0 2px 14px #000c}
+.hkCaption.hkShow{opacity:1;transform:none}
+.hkCaption strong{font-family:var(--font);font-weight:480;font-size:clamp(1.6rem,3.2vw,2.6rem);letter-spacing:-.02em;line-height:1.05}
+.hkCaption span{font-size:clamp(.86rem,1.3vw,1rem);color:#f3e8cf}
+.hkFade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none}
+.hkBoot{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;font-weight:650;color:#e9f1ec;background:radial-gradient(ellipse at 50% 30%,#14403b,#071d1b 75%);z-index:3}
+.hkSpinner{width:38px;height:38px;border-radius:50%;border:3px solid #ffffff30;border-top-color:#ffd27a;animation:hkSpin 1s linear infinite}
+@keyframes hkSpin{to{transform:rotate(360deg)}}
+.hkInfo{margin-top:28px}
+.hkInfoHead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:16px}
+.hkInfoHead h2{font-family:var(--font);font-weight:480;font-size:clamp(1.5rem,2.4vw,2.1rem)}
+.hkStats{color:var(--muted);font-size:.88rem}
+.hkCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.hkCard{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;display:grid;gap:10px;align-content:start;transition:box-shadow .25s,border-color .25s}
+.hkCard h3{font-family:var(--font);font-weight:520;font-size:1.15rem;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.hkCard h3 small{font:600 .82rem Kosli,DM,sans-serif;color:var(--gold)}
+.hkCard p{font-size:.9rem;line-height:1.5;color:#3c524f}
+.hkCard button{justify-self:start}
+.hkCard.hkSel{border-color:var(--gold);box-shadow:0 10px 30px #93631926}
+.hkNote{margin-top:18px;font-size:.84rem;line-height:1.55;color:var(--muted);max-width:900px}
+.hkNote a{color:var(--green);text-decoration:underline}
+@media (max-width:700px){.hkStage{height:78vh;min-height:460px;border-radius:18px}.hkBar{bottom:34px;gap:6px}.hkBtn{padding:7px 11px;font-size:.74rem}.hkLooks{display:none}.hkTitle strong{font-size:1.05rem}.hkRace{padding:9px 13px;font-size:.78rem}.hkCaption{left:16px;bottom:150px}.hkHint{display:none}.hkTop{left:10px;right:10px;top:10px}}
+
+/* ---------- Hira Rush (#/race) */
+.hrRoot{padding-top:0}
+.hrStage{position:relative;height:min(84vh,900px);min-height:520px;border-radius:26px;overflow:hidden;background:#06121a;box-shadow:0 30px 80px #01221f50;isolation:isolate;color:#fff;user-select:none;-webkit-user-select:none;touch-action:none}
+.hrStage:fullscreen{border-radius:0;height:100vh}
+.hrCanvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hrHud{position:absolute;inset:0;pointer-events:none;font-family:DM,sans-serif}
+.hrTL{position:absolute;left:18px;top:16px;display:grid;gap:4px;text-shadow:0 2px 8px #000a}
+.hrPos{display:flex;align-items:baseline;gap:2px;font-style:italic;font-weight:900;line-height:.9}
+.hrPos b{font-size:clamp(2.6rem,6vw,4.4rem);color:#ffd34d}
+.hrPos small{font-size:1.3rem;opacity:.85}
+.hrPos span{font-size:1.1rem;margin-left:4px;color:#ffd34d}
+.hrLap{font-weight:850;font-style:italic;font-size:1.2rem;letter-spacing:.04em}
+.hrTime,.hrBest{font:700 1rem DM,monospace;opacity:.92}
+.hrBest{font-size:.82rem;opacity:.7}
+.hrMini{position:absolute;right:16px;top:16px;width:150px;height:150px;filter:drop-shadow(0 6px 14px #0008)}
+.hrBR{position:absolute;right:20px;bottom:22px;display:grid;justify-items:end;gap:2px;text-shadow:0 2px 10px #000b}
+.hrSpeed{font-style:italic;font-weight:900;font-size:clamp(2.6rem,6vw,4.2rem);line-height:.9;font-variant-numeric:tabular-nums}
+.hrBR small{font-weight:800;letter-spacing:.2em;font-size:.72rem;opacity:.8}
+.hrBoost{width:190px;height:12px;border-radius:99px;background:#ffffff26;border:1px solid #ffffff40;overflow:hidden;margin-top:6px;transform:skewX(-18deg)}
+.hrBoost i{display:block;height:100%;width:0;background:linear-gradient(90deg,#24c6ff,#7ff3ff);box-shadow:0 0 12px #7ff3ff}
+.hrBoostOn i{background:linear-gradient(90deg,#ff8a00,#ffe14d);box-shadow:0 0 16px #ffb000}
+.hrMsg{position:absolute;left:0;right:0;top:24%;text-align:center;font-style:italic;font-weight:900;font-size:clamp(1.4rem,3.6vw,2.4rem);letter-spacing:.02em;opacity:0;transform:scale(.9);transition:opacity .2s,transform .2s;text-shadow:0 3px 16px #000c}
+.hrMsg.hrShow{opacity:1;transform:none}
+.hrGood{color:#7ff3ff}.hrBad{color:#ff5a4d}
+.hrCount{position:absolute;inset:0;display:grid;place-items:center;font-style:italic;font-weight:900;font-size:clamp(5rem,16vw,11rem);opacity:0;text-shadow:0 6px 30px #000c;transition:opacity .15s}
+.hrCount.hrShow{opacity:1;animation:hrPop .6s ease-out}
+.hrGoTxt{color:#5dff7a}
+@keyframes hrPop{from{transform:scale(1.6);opacity:0}to{transform:scale(1);opacity:1}}
+.hrPauseBtn{position:absolute;top:16px;left:50%;translate:-50% 0;pointer-events:auto;width:42px;height:42px;border-radius:50%;background:#0008;color:#fff;font-weight:900;border:1px solid #ffffff40}
+.hrLines{position:absolute;inset:0;opacity:0;transition:opacity .25s;background:repeating-conic-gradient(from 0deg at 50% 55%,#fff0 0deg 3deg,#ffffff1c 3deg 3.6deg);-webkit-mask:radial-gradient(ellipse at 50% 55%,transparent 32%,#000 75%);mask:radial-gradient(ellipse at 50% 55%,transparent 32%,#000 75%)}
+.hrPad{position:absolute;inset:auto 0 0 0;height:46%;pointer-events:none}
+.hrPadL,.hrPadR{position:absolute;bottom:18px;display:flex;gap:12px;pointer-events:auto}
+.hrPadL{left:14px}.hrPadR{right:14px;flex-direction:column;align-items:flex-end;bottom:100px}
+.hrKey{width:78px;height:78px;border-radius:50%;background:#ffffff26;border:2px solid #ffffff59;color:#fff;font-weight:900;font-size:1.5rem;backdrop-filter:blur(6px);touch-action:none}
+.hrPadR .hrKey{width:72px;height:56px;border-radius:16px;font-size:.78rem;letter-spacing:.08em}
+.hrKey.hrOn{background:#ffd34d;color:#241600;border-color:#ffd34d}
+.hrNi.hrOn{background:#7ff3ff;border-color:#7ff3ff}
+.hrMenu{position:absolute;inset:0;overflow:auto;background:linear-gradient(180deg,#05101aa8,#05101ae6);display:grid;place-items:center;padding:20px;z-index:2}
+.hrMenuIn{width:min(980px,100%);display:grid;gap:14px}
+.hrSmallMenu{width:min(420px,100%);text-align:center;justify-items:center}
+.hrSmallMenu h2{font-style:italic;font-weight:900;font-size:2.4rem}
+.hrLogo{display:grid;gap:2px}
+.hrLogo small{font-weight:800;letter-spacing:.22em;text-transform:uppercase;font-size:.72rem;color:#ffd34d}
+.hrLogo h1{font:italic 900 clamp(2.6rem,7vw,4.6rem)/0.9 DM,sans-serif;letter-spacing:-.02em;color:#fff}
+.hrLogo h1 em{color:#ffd34d;font-style:italic}
+.hrMenuIn h3{font-size:.78rem;letter-spacing:.18em;text-transform:uppercase;color:#9fd8e6;font-weight:800}
+.hrMenuIn h3 span{letter-spacing:0;text-transform:none;color:#fff;font-weight:600}
+.hrTracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.hrTrack{display:grid;grid-template-columns:64px 1fr;grid-template-rows:auto auto auto;column-gap:12px;row-gap:2px;text-align:left;align-items:start;padding:12px;border-radius:16px;background:#ffffff12;border:2px solid #ffffff1f;color:#fff}
+.hrTrack svg{grid-row:1/4;width:64px;height:64px;color:#ffd34d}
+.hrTrack strong{font-weight:850;font-style:italic;font-size:1.05rem}
+.hrTrack span{font-size:.78rem;opacity:.8;line-height:1.35}
+.hrTrack small{font-size:.72rem;color:#9fd8e6;font-weight:700}
+.hrTrack[aria-pressed=true]{border-color:#ffd34d;background:#ffd34d1f}
+.hrTeams{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.hrTeam{display:grid;grid-template-columns:auto 1fr;column-gap:10px;text-align:left;padding:10px 12px;border-radius:14px;background:#ffffff12;border:2px solid #ffffff1f;color:#fff}
+.hrTeam i{grid-row:1/3;width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--c) 60%,var(--a) 60%);align-self:center;box-shadow:0 2px 8px #0006}
+.hrTeam strong{font-style:italic;font-weight:850;font-size:.92rem}
+.hrTeam span{font-size:.72rem;opacity:.75}
+.hrTeam[aria-pressed=true]{border-color:var(--c);background:#ffffff26}
+.hrOpts{display:flex;flex-wrap:wrap;gap:10px 18px}
+.hrOpt{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.hrOpt>span{font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:#9fd8e6;font-weight:800;margin-right:4px}
+.hrOpt button{padding:7px 11px;border-radius:99px;background:#ffffff14;border:1px solid #ffffff2a;font-size:.8rem;font-weight:700;color:#fff}
+.hrOpt button[aria-pressed=true]{background:#fff;color:#06121a}
+.hrGo{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.hrStart{background:linear-gradient(135deg,#ffd34d,#f08a24);color:#241200;font-style:italic;font-weight:900;font-size:1.25rem;padding:14px 34px;border-radius:14px;box-shadow:0 10px 30px #f08a2460;transform:skewX(-8deg)}
+.hrStart:hover{transform:skewX(-8deg) translateY(-2px)}
+.hrBack{padding:12px 18px;border-radius:12px;background:#ffffff1a;border:1px solid #ffffff33;color:#fff;font-weight:750}
+.hrKeysHelp{font-size:.8rem;opacity:.75}
+.hrResults{width:100%;border-collapse:collapse;font-size:.92rem}
+.hrResults th{font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;color:#9fd8e6;text-align:left;padding:6px 8px}
+.hrResults td{padding:9px 8px;border-top:1px solid #ffffff1a;font-variant-numeric:tabular-nums}
+.hrResults td i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px}
+.hrResults tr.hrMe td{background:#ffd34d22;font-weight:800}
+.hrBoot{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:#06121a;z-index:3;font-weight:700}
+.hrAbout{margin-top:26px;display:grid;gap:10px;max-width:900px}
+.hrAbout h2{font-family:var(--font);font-weight:480;font-size:clamp(1.4rem,2.2vw,1.9rem)}
+.hrAbout p{color:#3c524f;line-height:1.55;font-size:.94rem}
+.hrAbout a{color:var(--green);text-decoration:underline;font-weight:650}
+@media (max-width:700px){.hrStage{height:82vh;border-radius:16px}.hrMini{width:104px;height:104px;right:10px;top:10px}.hrTL{left:10px;top:10px}.hrBR{right:12px;bottom:auto;top:122px}.hrSpeed{font-size:2.2rem}.hrBoost{width:110px}.hrPauseBtn{top:10px}.hrTrack{grid-template-columns:48px 1fr}.hrTrack svg{width:48px;height:48px}}
+@media (orientation:landscape) and (max-height:520px){.hrStage{height:100vh;min-height:0;border-radius:0}.hrPadR{bottom:16px;flex-direction:row}.hrPad{height:40%}}
+
+/* home and capital page cards */
+.kxCityBand{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:10px 0 34px}
+.kxCityCard{position:relative;display:block;border-radius:var(--radius);overflow:hidden;min-height:260px;color:#fff;background:#071d1b;box-shadow:0 18px 50px #01221f30}
+.kxCityCard img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform 1.2s ease}
+.kxCityCard:hover img{transform:scale(1.04)}
+.kxCityCard:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#041512f0 0,#04151299 40%,transparent 75%)}
+.kxCityText{position:absolute;left:22px;right:22px;bottom:20px;z-index:1;display:grid;gap:6px}
+.kxCityText small{font-size:.68rem;font-weight:760;letter-spacing:.16em;text-transform:uppercase;color:#ffd27a}
+.kxCityText h3{font-family:var(--font);font-weight:500;font-size:1.5rem;letter-spacing:-.02em}
+.kxCityText p{font-size:.9rem;color:#e7efe9;line-height:1.45}
+.hrStage [hidden],.hkStage [hidden]{display:none!important}
+@media (max-width:700px){.hkCaption{top:86px;bottom:auto}.hkCaption strong{font-size:1.4rem}.hrTrack span{display:none}.hrTrack{padding:9px}.hrTeam{padding:8px}.hrMenuIn{gap:10px}.hrLogo h1{font-size:2.4rem}}

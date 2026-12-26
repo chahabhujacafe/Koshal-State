@@ -42,6 +42,12 @@
     geoTitle: ['Koshal in relief', 'ଉଚା-ନିଚା କୋଶଲ'],
     geoDesc: ['A 3D terrain map of the eleven districts, from the Ib valley to the Eastern Ghats, with the rivers, towns and the proposed expressways and bullet train laid over the land.',
       'ଏଗାର୍ ଜିଲ୍ଲାର୍ 3D ନକ୍ସା: ଡଙ୍ଗର୍, ନଏଦ୍, ସହର୍ ଆର୍ ପ୍ରସ୍ତାବିତ ରାସ୍ତା।'],
+    cityTitle: ['Hirakhand City in 3D', '3D ନେ ହୀରାଖଣ୍ଡ ସହର୍'],
+    cityDesc: ['A moving 3D concept of the proposed capital on the real terrain of its site: the Assembly, the civic square, the ring roads and boulevards, Central station, the riverfront and the airport, from day to night.',
+      'ପ୍ରସ୍ତାବିତ ରାଜଧାନୀର୍ ଚଲନ୍ତି 3D ଛବି: ବିଧାନସଭା, ରିଙ୍ଗ୍ ରୋଡ୍, ଷ୍ଟେସନ୍, ନଏଦ୍ କୂଲ୍ ଆର୍ ବିମାନବନ୍ଦର୍, ଦିନ୍‌ନୁ ରାତି ତକ୍।'],
+    raceTitle: ['Hira Rush', 'ହୀରା ରଶ୍'],
+    raceDesc: ['An arcade street race through Hirakhand City. Pick a circuit and a car, drift through the corners to fill your boost and beat five rivals to the line.',
+      'ହୀରାଖଣ୍ଡ ସହରର୍ ରାସ୍ତାନେ ଦଉଡ଼ ଖେଲ୍। ଗାଡ଼ି ବାଛୁନ୍, ବାଁକ୍‌ନେ ଡ୍ରିଫ୍ଟ କରୁନ୍, ପାଁଚ୍‌ଜନ୍‌କେ ହରାଉନ୍।'],
     geoCard: ['3D terrain map', '3D ନକ୍ସା'], geoText: ['Fly over the hills and valleys of all eleven districts, with the proposed routes.', 'ଡଙ୍ଗର୍ ଆର୍ ଉପତ୍ୟକା ଉପରେ ଉଡ଼ୁନ୍।']
   };
   function t(k, l) { return (T[k] || [k, k])[l] || T[k][0]; }
@@ -365,6 +371,31 @@
     return function () { alive = false; if (api) api.destroy(); root.innerHTML = ''; };
   }
 
+  /* ============================================================ HIRAKHAND CITY 3D AND HIRA RUSH */
+  function loadDEM() {
+    if (window.KoshalHirakhandDEM) return Promise.resolve();
+    return new Promise(function (res, rej) { var sc = document.createElement('script'); sc.src = window.KoshalHirakhandDEMURL || BASE + '../data/hirakhand-dem.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  }
+  function mountHirakhand(root, kind) {
+    var L = getLang(), api = null, alive = true;
+    root.innerHTML = ''; root.classList.add('kxGeo');
+    var wait = h('div', { class: 'gmBoot' }, t('loading', L)); root.appendChild(wait);
+    Promise.all([loadDEM(), import(window.KoshalHirakhandURL || BASE + 'hirakhand3d.js')]).then(function (r) {
+      if (!alive) return; var mod = r[1];
+      try { api = kind === 'race' ? mod.mountRace(root, { lang: L }) : mod.mountCity(root, { lang: L }); }
+      catch (e) { console.error(e); root.innerHTML = ''; root.appendChild(h('p', { class: 'nothing' }, t('noGL', L))); }
+    }).catch(function (e) { console.error(e); wait.textContent = t('noGL', L); });
+    return function () { alive = false; if (api) api.destroy(); root.innerHTML = ''; };
+  }
+  function cityCards(L) {
+    return h('div', { class: 'kxCityBand' },
+      h('a', { class: 'kxCityCard', href: '#/hirakhand' }, h('img', { src: asset('hirakhand-3d.webp'), alt: '', loading: 'lazy' }),
+        h('div', { class: 'kxCityText' }, h('small', null, icon('cube'), L ? 'ପ୍ରସ୍ତାବିତ ରାଜଧାନୀ · 3D' : 'Proposed capital · 3D'), h('h3', null, t('cityTitle', L)), h('p', null, L ? 'ଦିନ୍‌ନୁ ରାତି ତକ୍ ଚଲନ୍ତି ସହର୍, ସିନେମା ଭଳି ବୁଲା ସଙ୍ଗେ।' : 'Watch the capital come alive from day to night, take the cinematic tour or explore freely.'))),
+      h('a', { class: 'kxCityCard', href: '#/race' }, h('img', { src: asset('hira-rush.webp'), alt: '', loading: 'lazy' }),
+        h('div', { class: 'kxCityText' }, h('small', null, icon('route'), L ? 'ଖେଲ୍' : 'Game'), h('h3', null, t('raceTitle', L) + (L ? ': ସହର୍‌ନେ ଦଉଡ଼' : ': race the city')), h('p', null, L ? 'ତିନ୍‌ଟା ସର୍କିଟ୍, ଛଅଟା ଗାଡ଼ି।' : 'Three street circuits, six cars, drifting and boost. Keyboard, touch or game controller.'))));
+  }
+  function mountCapitalBand(root) { var L = getLang(); root.innerHTML = ''; root.appendChild(cityCards(L)); return function () { root.innerHTML = ''; }; }
+
   /* ============================================================ ROADS AND RAIL PLAN */
   function mountConnect(root, ctx) {
     var stop = null;
@@ -388,6 +419,7 @@
         h('h3', null, L ? 'ଉଚା-ନିଚା କୋଶଲ, 3D ନେ' : 'See Koshal in relief'),
         h('p', null, t('geoText', L)),
         h('span', { class: 'btn kxBtn' }, L ? 'ନକ୍ସା ଖୁଲୁନ୍' : 'Open the 3D map', icon('arrow')))));
+    root.appendChild(cityCards(L));
     root.appendChild(h('div', { class: 'kxHomeGrid' },
       h('a', { class: 'kxHomeCard kxHomeAtlas', href: '#/places' }, h('div', { class: 'kxHomeArt' }, mini),
         h('div', { class: 'kxHomeText' }, h('small', null, icon('pin'), t('atlasCard', L)), h('h3', null, L ? 'ଏଗାର୍ ଜିଲ୍ଲା, ଗୁଟେ ନକ୍ସା' : 'Eleven districts, one travel map'), h('p', null, t('atlasText', L))), h('span', { class: 'kxGo' }, icon('arrow'))),
@@ -404,6 +436,8 @@
       if (kind === 'landmarks') return { title: t('landTitle', L), desc: t('landDesc', L), trail: [['Explore', '/explore'], [t('landTitle', L)]] };
       if (kind === 'geomap') return { title: t('geoTitle', L), desc: t('geoDesc', L), trail: [['Explore', '/explore'], [t('geoTitle', L)]] };
       if (kind === 'connect') return { title: t('netTitle', L), desc: t('netDesc', L), trail: [['Explore', '/explore'], [t('netTitle', L)]] };
+      if (kind === 'hirakhand') return { title: t('cityTitle', L), desc: t('cityDesc', L), trail: [['Capital', '/capital'], [t('cityTitle', L)]] };
+      if (kind === 'race') return { title: t('raceTitle', L), desc: t('raceDesc', L), trail: [['Capital', '/capital'], ['Hirakhand City in 3D', '/hirakhand'], [t('raceTitle', L)]] };
       return { title: '', desc: '' };
     },
     mount: function (kind, el, ctx) {
@@ -414,6 +448,8 @@
         if (kind === 'home') return mountHome(el, ctx);
         if (kind === 'geomap') return mountGeomap(el, ctx);
         if (kind === 'connect') return mountConnect(el, ctx);
+        if (kind === 'hirakhand' || kind === 'race') return mountHirakhand(el, kind);
+        if (kind === 'capitalband') return mountCapitalBand(el);
       } catch (e) { console.error('KoshalExtras', e); }
       return null;
     },
@@ -423,6 +459,8 @@
       if ('3d landmarks models temples monuments heritage hirakud'.indexOf(q) > -1 || q === '3d') out.push({ title: 'Koshal in 3D', info: 'Turn and light six monuments of western Odisha', href: '/landmarks', type: 'Visit' });
       if ('3d map terrain relief elevation hills geomap topography expressway'.indexOf(q) > -1) out.push({ title: 'Koshal in relief', info: '3D terrain map with districts, rivers and proposed routes', href: '/geomap', type: 'Visit' });
       if ('roads rail railway plan connectivity highway expressway ring road airport logistics bridge transport'.indexOf(q) > -1) out.push({ title: 'Roads and rail plan', info: 'Today’s network, the gaps and a phased plan for new roads, rail and airports', href: '/connect', type: 'Visit' });
+      if ('hirakhand capital city 3d assembly skyline tower station'.indexOf(q) > -1) out.push({ title: 'Hirakhand City in 3D', info: 'A moving 3D concept of the proposed capital, from day to night', href: '/hirakhand', type: 'Capital' });
+      if ('race racing game play drive car hira rush'.indexOf(q) > -1) out.push({ title: 'Hira Rush', info: 'An arcade street race through Hirakhand City', href: '/race', type: 'Game' });
       if ('tourist places visit travel atlas map trip tourism'.indexOf(q) > -1) out.push({ title: 'Places to visit', info: '38 places on the district map, with suggested trails', href: '/places', type: 'Visit' });
       (window.KoshalPlaces || []).forEach(function (p) {
         if ((p.name + ' ' + p.or + ' ' + p.blurb).toLowerCase().indexOf(q) > -1) out.push({ title: p.name, info: p.blurb.split('. ')[0] + '.', href: '/places?place=' + p.id, type: 'Visit' });
