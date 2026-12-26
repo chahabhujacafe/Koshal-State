@@ -36,6 +36,9 @@
     landCard: ['3D landmarks', '3D କୀର୍ତ୍ତି'], landText: ['Six monuments you can turn and light, from Huma to Hirakud.', 'ଛଅଟା କୀର୍ତ୍ତି ଘୁରାଇ ଦେଖୁନ୍।'],
     loading: ['Loading 3D models…', 'ଲୋଡ୍ ହେଉଛେ…'], noGL: ['Your browser could not start 3D graphics. The descriptions below still work.', '3D ଚାଲୁ ହେଲା ନାଇଁ।'],
     lang: ['Language', 'ଭାଷା'],
+    netTitle: ['Roads and rail plan', 'ରାସ୍ତା ଆର୍ ରେଲ୍ ଯୋଜନା'],
+    netDesc: ['How Koshal connects today, the gaps between towns, mines, farms and tourist places, and a phased plan of expressways, ring roads, rural links, new rail lines, airports and logistics parks.',
+      'ଆଏଜ୍ କୋଶଲ କେନ୍ତା ଯୋଡ଼ା ଅଛେ, କାଣା କମ୍ ଅଛେ, ଆର୍ ତିନ୍ ପର୍ଯ୍ୟାୟର୍ ନୁଆ ରାସ୍ତା, ରେଲ୍ ଆର୍ ବିମାନବନ୍ଦର୍ ଯୋଜନା।'],
     geoTitle: ['Koshal in relief', 'ଉଚା-ନିଚା କୋଶଲ'],
     geoDesc: ['A 3D terrain map of the eleven districts, from the Ib valley to the Eastern Ghats, with the rivers, towns and the proposed expressways and bullet train laid over the land.',
       'ଏଗାର୍ ଜିଲ୍ଲାର୍ 3D ନକ୍ସା: ଡଙ୍ଗର୍, ନଏଦ୍, ସହର୍ ଆର୍ ପ୍ରସ୍ତାବିତ ରାସ୍ତା।'],
@@ -362,6 +365,14 @@
     return function () { alive = false; if (api) api.destroy(); root.innerHTML = ''; };
   }
 
+  /* ============================================================ ROADS AND RAIL PLAN */
+  function mountConnect(root, ctx) {
+    var stop = null;
+    function go(L) { if (stop) stop(); root.classList.add('kxHostNet'); stop = window.KoshalNetworkPage ? window.KoshalNetworkPage.mount(root, ctx, L, function (l) { setLang(l); go(l); }) : null; }
+    go(getLang());
+    return function () { if (stop) stop(); root.innerHTML = ''; };
+  }
+
   /* ============================================================ HOME BAND */
   function mountHome(root, ctx) {
     var L = getLang(), P = window.KoshalPlaces || [], C = window.KoshalPlaceCats || {}, D = (ctx && ctx.districts) || [];
@@ -392,6 +403,7 @@
       if (kind === 'places') return { title: t('placesTitle', L), desc: t('placesDesc', L), trail: [['Explore', '/explore'], [t('placesTitle', L)]] };
       if (kind === 'landmarks') return { title: t('landTitle', L), desc: t('landDesc', L), trail: [['Explore', '/explore'], [t('landTitle', L)]] };
       if (kind === 'geomap') return { title: t('geoTitle', L), desc: t('geoDesc', L), trail: [['Explore', '/explore'], [t('geoTitle', L)]] };
+      if (kind === 'connect') return { title: t('netTitle', L), desc: t('netDesc', L), trail: [['Explore', '/explore'], [t('netTitle', L)]] };
       return { title: '', desc: '' };
     },
     mount: function (kind, el, ctx) {
@@ -401,6 +413,7 @@
         if (kind === 'landmarks') return mountLandmarks(el, ctx);
         if (kind === 'home') return mountHome(el, ctx);
         if (kind === 'geomap') return mountGeomap(el, ctx);
+        if (kind === 'connect') return mountConnect(el, ctx);
       } catch (e) { console.error('KoshalExtras', e); }
       return null;
     },
@@ -409,6 +422,7 @@
       var out = [];
       if ('3d landmarks models temples monuments heritage hirakud'.indexOf(q) > -1 || q === '3d') out.push({ title: 'Koshal in 3D', info: 'Turn and light six monuments of western Odisha', href: '/landmarks', type: 'Visit' });
       if ('3d map terrain relief elevation hills geomap topography expressway'.indexOf(q) > -1) out.push({ title: 'Koshal in relief', info: '3D terrain map with districts, rivers and proposed routes', href: '/geomap', type: 'Visit' });
+      if ('roads rail railway plan connectivity highway expressway ring road airport logistics bridge transport'.indexOf(q) > -1) out.push({ title: 'Roads and rail plan', info: 'Today’s network, the gaps and a phased plan for new roads, rail and airports', href: '/connect', type: 'Visit' });
       if ('tourist places visit travel atlas map trip tourism'.indexOf(q) > -1) out.push({ title: 'Places to visit', info: '38 places on the district map, with suggested trails', href: '/places', type: 'Visit' });
       (window.KoshalPlaces || []).forEach(function (p) {
         if ((p.name + ' ' + p.or + ' ' + p.blurb).toLowerCase().indexOf(q) > -1) out.push({ title: p.name, info: p.blurb.split('. ')[0] + '.', href: '/places?place=' + p.id, type: 'Visit' });
