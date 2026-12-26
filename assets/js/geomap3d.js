@@ -121,12 +121,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const source = h('div', { class: 'gmSource' });
   const card = h('div', { class: 'gmCard', hidden: true });
 
-  const layers = { districts: true, routes: true, rail: true, hwy: true, plan: true, railnet: true, hubs: true, rivers: true, towns: true, places: false, contours: true };
+  const layers = { districts: true, routes: true, rail: true, hwy: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, contours: true };
   const layerDefs = [
     ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'],
     ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['plan', T('Planned roads', 'ପ୍ରସ୍ତାବିତ୍ ରାସ୍ତା'), '#ffb25a'],
     ['hwy', T('Highways today', 'ଆଏଜ୍‌ର୍ ରାଜପଥ୍'), '#f2d36b'], ['railnet', T('Railways', 'ରେଲ୍ ଲାଇନ୍'), '#b9c2cc'],
-    ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'],
+    ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'], ['ferry', T('River ferry', 'ଡଙ୍ଗା ସେବା'), '#2fe3c8'],
     ['towns', T('Towns', 'ସହର୍'), '#ffe3a0'], ['places', T('Places to visit', 'ଦେଖିବାର୍ ଜାଗା'), '#f2b84b'], ['contours', T('Contours', 'ଉଚ୍ଚତା ରେଖା'), '#cfd8d3']
   ];
   const layerBox = h('div', { class: 'gmLayers' });
@@ -271,9 +271,46 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     return new THREE.Mesh(g, m);
   }
   const nodeLL = name => { const n = NODES[name]; return n ? toLL(n.x, n.y) : null; };
-  const movers = [];
+  const movers = [], boats = [];
+  /* river ferry (proposal): Hirakhand City by a canal to the Mahanadi, then upstream to Sambalpur and downstream to Sonepur */
+  function ferryRoutes() {
+    const R = RIVERS[0]; if (!R || R.length < 2) return null;
+    const km = ([lo, la]) => [(lo - LON_C) * KX, (la - LAT_C) * KZ];
+    const proj = ll => { const p = km(ll); let best = null;
+      for (let i = 0; i < R.length - 1; i++) { const a = km(R[i]), b = km(R[i + 1]), dx = b[0] - a[0], dz = b[1] - a[1], L2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / L2)), d = Math.hypot(a[0] + dx * t - p[0], a[1] + dz * t - p[1]);
+        if (!best || d < best.d) best = { i, t, d, ll: [R[i][0] + (R[i + 1][0] - R[i][0]) * t, R[i][1] + (R[i + 1][1] - R[i][1]) * t] }; }
+      return best; };
+    const between = (A, B) => { const out = [A.ll], fwd = A.i + A.t <= B.i + B.t;
+      if (fwd) { for (let k = A.i + 1; k <= B.i; k++) out.push(R[k]); } else { for (let k = A.i; k > B.i; k--) out.push(R[k]); }
+      out.push(B.ll); return out; };
+    const lenKm = pts => { let s = 0; for (let k = 1; k < pts.length; k++) { const a = km(pts[k - 1]), b = km(pts[k]); s += Math.hypot(b[0] - a[0], b[1] - a[1]); } return s; };
+    const HK = nodeLL('Hirakhand City') || [83.459, 21.055];
+    const J = proj(HK), SB = proj(nodeLL('Sambalpur') || [83.98, 21.467]), SN = proj(nodeLL('Sonepur') || [83.917, 20.833]);
+    // canal: a gentle curve from the city to the junction
+    const mid = [(HK[0] + J.ll[0]) / 2, (HK[1] + J.ll[1]) / 2], dl = [J.ll[0] - HK[0], J.ll[1] - HK[1]], n = Math.hypot(dl[0], dl[1]) || 1;
+    const canal = []; for (let k = 0; k <= 12; k++) { const t = k / 12, b = Math.sin(Math.PI * t) * 0.06; canal.push([HK[0] + dl[0] * t - dl[1] / n * b, HK[1] + dl[1] * t + dl[0] / n * b]); }
+    const up = canal.concat(between(J, SB).slice(1)), down = canal.concat(between(J, SN).slice(1));
+    return { HK, J, SB, SN, canal, up, down, canalKm: lenKm(canal), upKm: lenKm(up), downKm: lenKm(down) };
+  }
+  const FERRY = ferryRoutes();
+  function addBoats(group, pts, count) {
+    const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength();
+    const hull = new THREE.BoxGeometry(0.8, 0.3, 2); hull.translate(0, 0.15, 0);
+    const cabin = new THREE.BoxGeometry(0.56, 0.26, 0.95); cabin.translate(0, 0.43, -0.12);
+    const m = new THREE.InstancedMesh(hull, new THREE.MeshStandardMaterial({ color: 0xf7f8f5, roughness: 0.4 }), count);
+    const c = new THREE.InstancedMesh(cabin, new THREE.MeshStandardMaterial({ color: 0x14a394, roughness: 0.3, emissive: 0x0a4a44 }), count);
+    group.add(m, c); boats.push({ curve, m, c, count, v: 0.75 / len, off: Math.random() });
+  }
+  function jetty(ll) {
+    const g = new THREE.Group(), [lo, la] = ll; g.position.set(lonToX(lo), yAt(lo, la) + lift() + 0.12, latToZ(la));
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.12, 24), new THREE.MeshStandardMaterial({ color: 0x2fe3c8, roughness: 0.5, emissive: 0x0b5a52 }));
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 })); hall.position.y = 0.24;
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.1, 16, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x14a394, roughness: 0.4, side: THREE.DoubleSide })); roof.rotation.z = Math.PI / 2; roof.scale.set(0.35, 1, 1); roof.position.y = 0.42;
+    g.add(pad, hall, roof); return g;
+  }
   function buildOverlays() {
-    overlay.clear(); movers.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    overlay.clear(); movers.length = 0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -295,6 +332,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     // rivers
     const gR = G('rivers');
     RIVERS.forEach((r, i) => gR.add(ribbon(drape(r, 1.2, 0.05), i ? 1.6 : 2.6, 0x56c2e6, 0.95)));
+    // river ferry
+    if (FERRY) {
+      const gF = G('ferry');
+      gF.add(ribbon(drape(FERRY.canal, 0.8, 0.05), 1.2, 0x56c2e6, 0.95));
+      [FERRY.up, FERRY.down].forEach(r => { const pts = drape(r, 0.8, 0.2); gF.add(ribbon(pts, 0.75, 0x2fe3c8, 1)); addBoats(gF, pts, 2); addBoats(gF, pts.slice().reverse(), 2); });
+      [FERRY.HK, FERRY.SB.ll, FERRY.SN.ll].forEach(ll => gF.add(jetty(ll)));
+    }
     // expressways: textured six-lane roads with a median, shoulders, embankments,
     // bridges where they cross rivers, cloverleaf interchanges and moving traffic
     const gE = G('routes');
@@ -653,7 +697,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function applyLayers() {
     Object.entries(groups).forEach(([k, g]) => { g.visible = !!layers[k]; });
     uniforms.uContour.value = layers.contours ? 1 : 0;
-    labels.classList.toggle('gmNoTowns', !layers.towns); labels.classList.toggle('gmNoHubs', !layers.hubs); labels.classList.toggle('gmNoHwy', !layers.hwy); labels.classList.toggle('gmNoPlan', !layers.plan); labels.classList.toggle('gmNoPlaces', !layers.places); labels.classList.toggle('gmNoDist', !layers.districts);
+    labels.classList.toggle('gmNoTowns', !layers.towns); labels.classList.toggle('gmNoHubs', !layers.hubs); labels.classList.toggle('gmNoFerry', !layers.ferry); labels.classList.toggle('gmNoHwy', !layers.hwy); labels.classList.toggle('gmNoPlan', !layers.plan); labels.classList.toggle('gmNoPlaces', !layers.places); labels.classList.toggle('gmNoDist', !layers.districts);
   }
 
   /* labels (DOM, projected each frame) */
@@ -668,6 +712,24 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const ll = nodeLL(name); if (!ll) return; const cap = name === 'Hirakhand City';
     addLabel(ll[0], ll[1], h('div', { class: 'gmLab gmLabTown' + (cap ? ' gmCap' : '') }, h('i'), name + (AIR.includes(name) ? ' ✈' : '')), 1.5);
   });
+  if (FERRY) {
+    const info = [
+      { ll: FERRY.HK, name: T('Hirakhand ferry ghat', 'ହୀରାଖଣ୍ଡ ଡଙ୍ଗା ଘାଟ୍'), short: T('Ferry ghat', 'ଡଙ୍ଗା ଘାଟ୍') },
+      { ll: FERRY.SB.ll, name: T('Sambalpur ferry jetty', 'ସମ୍ବଲପୁର୍ ଡଙ୍ଗା ଘାଟ୍'), short: T('Sambalpur ferry', 'ସମ୍ବଲପୁର୍ ଡଙ୍ଗା') },
+      { ll: FERRY.SN.ll, name: T('Sonepur ferry jetty', 'ସୋନପୁର୍ ଡଙ୍ଗା ଘାଟ୍'), short: T('Sonepur ferry', 'ସୋନପୁର୍ ଡଙ୍ଗା') }];
+    info.forEach(f => addLabel(f.ll[0], f.ll[1], h('button', { type: 'button', class: 'gmLab gmLabHub gmLabFerry', onclick: () => showFerry(f) }, h('i', { text: '⛴' }), h('span', { text: f.short })), 2.4));
+  }
+  function showFerry(f) {
+    card.hidden = false; card.innerHTML = '';
+    card.append(h('button', { type: 'button', class: 'gmClose', 'aria-label': 'Close', onclick: () => { card.hidden = true; } }, '×'),
+      h('small', { text: T('River ferry', 'ଡଙ୍ଗା ସେବା') }), h('h3', { text: f.name }),
+      h('p', { class: 'gmStatus gmSt-plan', text: T('Proposed', 'ପ୍ରସ୍ତାବ୍') }),
+      h('p', { text: T('Catamaran ferries from Hirakhand City run along a proposed canal of about ' + fmt(FERRY.canalKm) + ' km to the Mahanadi, then upstream to Sambalpur or downstream to Sonepur. Hirakhand City is not on the Mahanadi, so the canal is part of the proposal; routes are drawn as straight-line sketches.', 'ହୀରାଖଣ୍ଡରୁ ପ୍ରସ୍ତାବିତ୍ କେନାଲ୍ ଦେଇ ମହାନଦୀ, ତାର୍ ପରେ ସମ୍ବଲପୁର୍ ଆର୍ ସୋନପୁର୍ ଯାଏଁ ଡଙ୍ଗା।') }),
+      h('dl', null,
+        h('div', null, h('dt', { text: T('To Sambalpur', 'ସମ୍ବଲପୁର୍') }), h('dd', { text: '≈ ' + fmt(FERRY.upKm) + ' km' })),
+        h('div', null, h('dt', { text: T('To Sonepur', 'ସୋନପୁର୍') }), h('dd', { text: '≈ ' + fmt(FERRY.downKm) + ' km' }))),
+      h('a', { class: 'gmLink', href: '#/hirakhand' }, T('See the ferry ghat in Hirakhand City in 3D →', 'ହୀରାଖଣ୍ଡ 3D ନେ ଦେଖୁନ୍ →')));
+  }
   PLACES.forEach((p, i) => {
     const c = (CATS[p.cat] || {}).color || '#f2b84b';
     addLabel(p.lon, p.lat, h('button', { type: 'button', class: 'gmLab gmLabPlace', title: p.name, style: '--c:' + c, onclick: () => showPlace(p) }, h('i', { text: String(i + 1) }), h('span', { text: p.name })), 1);
@@ -792,6 +854,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     controls.update();
     for (const mv of movers) { for (let i = 0; i < mv.count; i++) { const u = (mv.off + i / mv.count + t * mv.speed * 0.01) % 1; mo.position.copy(mv.curve.getPointAt(u)); mo.position.y += 0.4; mo.updateMatrix(); mv.m.setMatrixAt(i, mo.matrix); } mv.m.instanceMatrix.needsUpdate = true; }
+    for (const b of boats) for (let i = 0; i < b.count; i++) { const u = (b.off + i / b.count + t * b.v) % 1, p = b.curve.getPointAt(u), tg = b.curve.getTangentAt(u); mo.position.copy(p); mo.position.y += 0.05; mo.lookAt(p.x + tg.x, mo.position.y, p.z + tg.z); mo.updateMatrix(); b.m.setMatrixAt(i, mo.matrix); b.c.setMatrixAt(i, mo.matrix); b.m.instanceMatrix.needsUpdate = true; b.c.instanceMatrix.needsUpdate = true; }
     for (const tr of traffic) for (const v of tr.list) {
       let u = (v.off + t * v.v * 0.05) % 1; if (v.dir < 0) u = 1 - u;
       const p = tr.curve.getPointAt(u), tg = tr.curve.getTangentAt(u).multiplyScalar(v.dir);

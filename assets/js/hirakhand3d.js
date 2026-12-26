@@ -75,10 +75,18 @@ function makeGround() {
     const x = -half + c * step, z = -half + r * step, d = Math.hypot(x, z), w = smooth(2300, 3800, d);
     g[r * n + c] = lerp(sm[r * n + c], raw[r * n + c], w) - base;
   }
+  // the airport is graded flat: runways, aprons and terminals need level ground
+  { const ci = Math.round((AIRPORT.cta[1] + half) / step) * n + Math.round((AIRPORT.cta[0] + half) / step), lvl = g[ci];
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      const x = -half + c * step - AIRPORT.c[0], z = -half + r * step - AIRPORT.c[1], a = Math.abs(x * AIRPORT.u[0] + z * AIRPORT.u[1]) - AIRPORT.halfU, b = Math.abs(x * AIRPORT.v[0] + z * AIRPORT.v[1]) - AIRPORT.halfV;
+      const d = Math.max(a, b), w = 1 - smooth(0, 320, d); if (w > 0) g[r * n + c] = lerp(g[r * n + c], lvl, w);
+    } }
   const sample = (arr, x, z) => {
     const fx = clamp((x + half) / step, 0, n - 1.001), fz = clamp((z + half) / step, 0, n - 1.001);
     const c = Math.floor(fx), r = Math.floor(fz), tx = fx - c, tz = fz - r, i = r * n + c;
-    return (arr[i] * (1 - tx) + arr[i + 1] * tx) * (1 - tz) + (arr[i + n] * (1 - tx) + arr[i + n + 1] * tx) * tz;
+    // the same two triangles per cell as the terrain mesh, so roads and buildings sit exactly on the ground
+    const A = arr[i], B = arr[i + n], C = arr[i + n + 1], Dd = arr[i + 1];
+    return tx + tz <= 1 ? A + (Dd - A) * tx + (B - A) * tz : C + (B - C) * (1 - tx) + (Dd - C) * (1 - tz);
   };
   return { n, step, half, g, base, h: (x, z) => sample(g, x, z), carved: null, size: half * 2 };
 }
@@ -177,8 +185,9 @@ function groundTextures(ground, seed) {
     g.strokeStyle = '#6e9a4c'; g.lineWidth = 280 * px; g.lineCap = 'round'; g.lineJoin = 'round';
     g.beginPath(); CORRIDOR().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
     // airport grass
-    g.save(); const [ax, ay] = toPx(AIRPORT.c[0], AIRPORT.c[1]); g.translate(ax, ay); g.rotate(-45 * D2R);
-    g.fillStyle = '#93a96b'; g.fillRect(-1900 * px, -1200 * px, 3800 * px, 2000 * px); g.restore();
+    g.fillStyle = '#93a96b'; g.beginPath(); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], i) => { const q = toPx(AIRPORT.c[0] + AIRPORT.u[0] * a * (AIRPORT.halfU + 150) + AIRPORT.v[0] * b * (AIRPORT.halfV + 150), AIRPORT.c[1] + AIRPORT.u[1] * a * (AIRPORT.halfU + 150) + AIRPORT.v[1] * b * (AIRPORT.halfV + 150)); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.fill();
+    // the canal to the Mahanadi
+    g.strokeStyle = '#6e9a4c'; g.lineWidth = 120 * px; g.beginPath(); CANAL().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
   });
   const detail = canvasTex(512, 512, (g) => {
     g.fillStyle = '#808080'; g.fillRect(0, 0, 512, 512);
@@ -363,7 +372,13 @@ const CORRIDOR = (() => { let cache = null; return () => cache || (cache = (() =
 const LAKE = { c: PLAN(285, 596), rx: 220, ry: 115, rot: 14 * D2R };
 const inLake = (x, z, m = 0) => { const dx = x - LAKE.c[0], dz = z - LAKE.c[1], c = Math.cos(LAKE.rot), s = Math.sin(LAKE.rot); const lx = dx * c + dz * s, lz = -dx * s + dz * c; return (lx / (LAKE.rx + m)) ** 2 + (lz / (LAKE.ry + m)) ** 2 < 1; };
 const RIVER_HALF = 47.5, WATER_DROP = 1.5;
-const AIRPORT = { term: polar(2600, 45), c: polar(3150, 45), rw: [polar(3000, 45), polar(3700, 45)], u: [Math.SQRT1_2, -Math.SQRT1_2], v: [Math.SQRT1_2, Math.SQRT1_2], len: 3000 };
+// Airport: terminals round a central loop road; plan drawn as the Saptapari motif of the Koshal emblem.
+// u points northeast (away from the city), v southeast. cta = centre of the terminal area.
+const AIRPORT = (() => { const u = [Math.SQRT1_2, -Math.SQRT1_2], v = [Math.SQRT1_2, Math.SQRT1_2], cta = polar(2500, 45), at = (a, b) => [cta[0] + u[0] * a + v[0] * b, cta[1] + u[1] * a + v[1] * b];
+  return { u, v, cta, at, term: cta, c: at(300, 0), halfU: 900, halfV: 1700, rw: [at(720, 0), at(1100, 0)], len: 3000 }; })();
+// canal from the east end of the blue-green corridor towards the Mahanadi, for the ferry to Sambalpur and Sonepur
+const CANAL = (() => { let cache = null; return () => cache || (cache = (() => { const o = []; qbez(PLAN(840, 529), [3300, 520], [4300, 560], 20, o); o.push([6300, 600]); return resample(o, 10, false); })()); })();
+const canalDist = (x, z) => (x < 2300 || z < 300 || z > 1000) ? 1e9 : distToPolyline(x, z, CANAL());
 const STATION = PLAN(395, 526);
 const BULLET = (() => { let cache = null; return () => cache || (cache = (() => {
   const p = PLAN, o = [];
@@ -378,7 +393,7 @@ const BULLET = (() => { let cache = null; return () => cache || (cache = (() => 
 })()); })();
 const AIRRAIL = (() => { let cache = null; return () => cache || (cache = (() => {
   const p = PLAN, o = []; qbez(p(395, 526), p(645, 528), p(646, 352), 30, o);
-  o.push(p(668, 150)); o.push(polar(2380, 40)); o.push(AIRPORT.term);
+  qbez(p(646, 352), [1475, -1475], AIRPORT.at(-200, 0), 30, o); o.push(AIRPORT.at(-30, 0));
   return resample(o, 12, false);
 })()); })();
 const HIGHWAYS = [
@@ -386,7 +401,7 @@ const HIGHWAYS = [
   { id: 's', name: 'To Balangir', pts: [polar(R.outer, 180), polar(6500, 180)] },
   { id: 'e', name: 'East-west expressway to Sonepur and Boudh', pts: [polar(R.outer, 90), PLAN(834, 390), [6500, 420]] },
   { id: 'w', name: 'East-west expressway', pts: [polar(R.outer, 270), PLAN(-6, 374), [-6500, -5]] },
-  { id: 'ne', name: 'Airport road', pts: [polar(R.outer, 45), polar(2440, 45)] }
+  { id: 'ne', name: 'Airport road', pts: [polar(R.outer, 45), AIRPORT.at(-184, 0)] }
 ];
 const RINGS = [
   { id: 'inner', r: R.inner, spec: 'inner' }, { id: 'l1', r: R.l1, spec: 'local' }, { id: 'l2', r: R.l2, spec: 'local' },
@@ -401,6 +416,7 @@ const CAMPUS = { a0: 74, a1: 106, r0: 735, r1: 1052 };
 function riverDist(x, z) { return distToPolyline(x, z, CORRIDOR()); }
 function inWater(x, z, m = 0) {
   if (inLake(x, z, -m)) return true;
+  if (canalDist(x, z) < 30 - m) return true;
   const C = CORRIDOR(); if (x < C[0][0] - 60 || x > C[C.length - 1][0] + 60 || z < 850 || z > 1550) return false;
   return riverDist(x, z) < RIVER_HALF - m;
 }
@@ -491,6 +507,7 @@ function buildStatic(city, Q) {
     const C = CORRIDOR();
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
       const x = -half + c * step, z = -half + r * step;
+      if (canalDist(x, z) < 40) { carved[r * n + c] -= 6; continue; }
       if (z < 800 || z > 1600 || x < -2100 || x > 2600) continue;
       const d = distToPolyline(x, z, C);
       if (d < 50 || inLake(x, z, 25)) carved[r * n + c] -= 8;
@@ -523,6 +540,7 @@ function buildStatic(city, Q) {
     // bridges where the road crosses the corridor's water
     const F = frames(pts, closed); let run = [];
     const flush = () => {
+      if (run.length > 1) (city.bridgeRuns = city.bridgeRuns || []).push({ key, pts: run.slice(), W });
       if (run.length > 1) for (const sgn of [1, -1]) {
         wallStrip(run, false, sgn * (W / 2 + 6), -2.6, 0.18, h, 4, bridgeAcc, hex('#c9c2b4'), sgn > 0);
         wallStrip(run, false, sgn * (W / 2 + 5.7), 0.15, 1.25, h, 4, bridgeAcc, hex('#d8d2c6'), sgn > 0);
@@ -685,8 +703,10 @@ function buildStatic(city, Q) {
 
   /* ---- bullet train viaduct and the airport rail line */
   {
-    const viaduct = (pts, H, deckW, pierEvery, matDeck) => {
-      const F = frames(pts, false), acc = new Acc(), col = hex('#d4d0c8'), col2 = hex('#bdb8ae');
+    const viaduct = (pts0, H, deckW, pierEvery, matDeck, skip) => {
+      const F0 = frames(pts0, false);
+      if (skip) { const pieces = []; let cur = []; pts0.forEach((p, i) => { if (skip(F0.S[i])) { if (cur.length > 1) pieces.push(cur); cur = []; } else cur.push(p); }); if (cur.length > 1) pieces.push(cur); pieces.forEach((pc) => viaduct(pc, H, deckW, pierEvery, matDeck)); return { pts: pts0, F: F0, H }; }
+      const pts = pts0, F = F0, acc = new Acc(), col = hex('#d4d0c8'), col2 = hex('#bdb8ae');
       const deckY = (x, z) => h(x, z) + H;
       const top = ribbon(pts, false, -deckW / 2, deckW / 2, deckY, 0, 8, { across: 2 });
       wallStrip(pts, false, deckW / 2, H - 2.4, H + 1.4, h, 6, acc, col, false); wallStrip(pts, false, -deckW / 2, H - 2.4, H + 1.4, h, 6, acc, col, true);
@@ -696,29 +716,14 @@ function buildStatic(city, Q) {
       const gs = new THREE.Group(); const m1 = new THREE.Mesh(mergeGeometries([top, under]), matDeck); m1.receiveShadow = Q.shadows; m1.castShadow = Q.shadows; gs.add(m1); const m2 = new THREE.Mesh(acc.geometry(), mats.concreteV); m2.castShadow = Q.shadows; m2.receiveShadow = Q.shadows; gs.add(m2); scene.add(gs);
       return { pts, F, H };
     };
-    city.bulletLine = viaduct(BULLET(), 14, 13, 32, mats.railDeck);
+    const SI = stationInfo(); city.stationS = SI.s;
+    city.bulletLine = viaduct(BULLET(), 14, 13, 32, mats.railDeck, (s) => Math.abs(s - SI.s) < SI.half);
     city.airLine = viaduct(AIRRAIL(), 9, 7.5, 26, mats.railDeck1);
     // overhead line masts along the bullet line
     const F = city.bulletLine.F, P = BULLET(), mastG = mergeGeometries([new THREE.BoxGeometry(0.4, 8, 0.4).translate(0, 4, 0), new THREE.BoxGeometry(0.3, 0.3, 7).translate(0, 7.6, -3.2)]);
     const cnt = Math.floor(F.len / 50), mi = new THREE.InstancedMesh(mastG, mats.metal, cnt); const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    let j = 0, nx = 0; for (let i = 0; i < P.length && j < cnt; i++) { if (F.S[i] < nx) continue; nx = F.S[i] + 50; const [x, z] = P[i], N = F.N[i]; q.setFromAxisAngle(up, Math.atan2(N[0], N[1])); M.compose(new THREE.Vector3(x + N[0] * 6.2, h(x, z) + 14, z + N[1] * 6.2), q, new THREE.Vector3(1, 1, 1)); mi.setMatrixAt(j++, M); }
+    let j = 0, nx = 0; for (let i = 0; i < P.length && j < cnt; i++) { if (F.S[i] < nx) continue; nx = F.S[i] + 50; if (Math.abs(F.S[i] - SI.s) < SI.half + 10) continue; const [x, z] = P[i], N = F.N[i]; q.setFromAxisAngle(up, Math.atan2(N[0], N[1])); M.compose(new THREE.Vector3(x + N[0] * 6.2, h(x, z) + 14, z + N[1] * 6.2), q, new THREE.Vector3(1, 1, 1)); mi.setMatrixAt(j++, M); }
     mi.count = j; scene.add(mi);
-  }
-
-  /* ---- Central station: a long vaulted roof over the viaduct, concourse below, murals at the ends */
-  {
-    const P = BULLET(), F = city.bulletLine.F; let best = 0, bd = 1e9; P.forEach((p, i) => { const d = Math.hypot(p[0] - STATION[0], p[1] - STATION[1]); if (d < bd) { bd = d; best = i; } });
-    const [sx, sz] = P[best], T0 = F.T[best], ang = Math.atan2(T0[0], T0[1]), y0 = h(sx, sz), grp = new THREE.Group();
-    const roofG = new THREE.CylinderGeometry(52, 52, 330, 48, 1, true, -Math.PI / 2, Math.PI); roofG.rotateX(-Math.PI / 2); roofG.scale(1, 0.62, 1);
-    const roof = new THREE.Mesh(roofG, mats.stationRoof); roof.position.y = 12; grp.add(roof);
-    const ribs = new THREE.InstancedMesh(new THREE.TorusGeometry(52, 0.7, 6, 32, Math.PI), mats.metal, 23); const M = new THREE.Matrix4();
-    for (let i = 0; i < 23; i++) { M.makeScale(1, 0.62, 1); M.premultiply(new THREE.Matrix4().makeTranslation(0, 12, -165 + i * 15)); ribs.setMatrixAt(i, M); } grp.add(ribs);
-    const conc = new THREE.Mesh(new THREE.BoxGeometry(110, 11, 250), mats.glassHall); conc.position.y = 5.5; grp.add(conc);
-    for (const e of [-1, 1]) { const mg = new THREE.CircleGeometry(52, 40, 0, Math.PI); { const p = mg.attributes.position, u = mg.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, (p.getX(i) / 52 + 1) / 2, p.getY(i) / 52); } const mu = new THREE.Mesh(mg, mats.mural); mu.scale.set(1, 0.62, 1); mu.position.set(0, 12, e * 165); if (e < 0) mu.rotation.y = Math.PI; grp.add(mu); }
-    const fore = new THREE.Mesh(new THREE.BoxGeometry(160, 0.4, 90), mats.granite); fore.position.set(-115, 0.2, 0); grp.add(fore);
-    grp.position.set(sx, y0, sz); grp.rotation.y = ang; grp.traverse((o) => { if (o.isMesh) { o.castShadow = Q.shadows; o.receiveShadow = Q.shadows; } }); scene.add(grp);
-    city.stationS = F.S[best];
-    labels.push({ id: 'station', name: 'Central station', or: 'କେନ୍ଦ୍ରୀୟ ଷ୍ଟେସନ୍', p: [sx, y0 + 60, sz], cam: [sx - 280, 90, sz + 220], text: 'The bullet train stops south of the civic centre. One concourse joins the high-speed platforms, regional buses, the city tram and the airport train. Murals at both ends draw on the region\'s painted-wall art.' });
   }
 
   /* ---- Hira Tower: a diamond-plan tower with a glass diamond crown */
@@ -789,28 +794,9 @@ function buildStatic(city, Q) {
       const beam = new THREE.Mesh(new THREE.BoxGeometry(span, 4.5, 3.2), mats.sandstone); beam.position.y = 25; grp.add(beam);
       for (const f of [-1, 1]) { const band = new THREE.Mesh(new THREE.PlaneGeometry(span - 8, 3), mats.ikatPanel); band.position.set(0, 25, f * 1.62); if (f < 0) band.rotation.y = Math.PI; grp.add(band); }
       const arch = new THREE.Mesh(new THREE.TorusGeometry(span / 2 - 3.5, 0.9, 8, 40, Math.PI), mats.gold); arch.position.y = 13; grp.add(arch);
-      grp.position.set(x, y, z); grp.rotation.y = Math.atan2(dx, dz) + Math.PI / 2; grp.traverse((o) => { if (o.isMesh) o.castShadow = Q.shadows; }); scene.add(grp); city.gates.push(grp);
+      grp.position.set(x, y, z); grp.rotation.y = Math.atan2(dx, dz); grp.traverse((o) => { if (o.isMesh) o.castShadow = Q.shadows; }); scene.add(grp); city.gates.push(grp);
       if (hw.id === 's') labels.push({ id: 'gate', name: 'Koshal gateway', p: [x, y + 45, z], cam: [x + 120, 40, z + 140], text: 'Gateways mark where the highways from Bargarh, Balangir, Sonepur and the west meet the outer ring, with laterite pylons, tiered caps and an ikat band.', minor: true });
     });
-  }
-
-  /* ---- airport */
-  {
-    const grp = new THREE.Group(), { u, v, len } = AIRPORT, ang = Math.atan2(v[0], v[1]);
-    AIRPORT.rw.forEach(([x, z]) => {
-      const rw = new THREE.Mesh(new THREE.PlaneGeometry(60, len), mats.runway); rw.rotation.x = -Math.PI / 2; rw.rotation.z = ang; rw.position.set(x, h(x, z) + 0.25, z); grp.add(rw);
-      const tw = new THREE.Mesh(new THREE.PlaneGeometry(26, len - 200), mats.taxiway); tw.rotation.x = -Math.PI / 2; tw.rotation.z = ang; const ox = x - u[0] * 170, oz = z - u[1] * 170; tw.position.set(ox, h(ox, oz) + 0.22, oz); grp.add(tw);
-    });
-    const [tx, tz] = AIRPORT.term, ty = h(tx, tz);
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(260, 900), mats.apron); apron.rotation.x = -Math.PI / 2; apron.rotation.z = ang; apron.position.set(tx + u[0] * 200, ty + 0.2, tz + u[1] * 200); grp.add(apron);
-    const termG = new THREE.CylinderGeometry(60, 60, 620, 36, 1, true, -Math.PI / 2, Math.PI); termG.rotateX(-Math.PI / 2); termG.scale(1, 0.38, 1);
-    const term = new THREE.Mesh(termG, mats.stationRoof); term.position.set(tx + u[0] * 40, ty + 14, tz + u[1] * 40); term.rotation.y = ang; grp.add(term);
-    const tb = new THREE.Mesh(new THREE.BoxGeometry(110, 14, 600), mats.glassHall); tb.position.set(tx + u[0] * 40, ty + 7, tz + u[1] * 40); tb.rotation.y = ang; grp.add(tb);
-    const [cx, cz] = [tx + u[0] * 120 + v[0] * 380, tz + u[1] * 120 + v[1] * 380], tower = new THREE.Group();
-    const sh = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 5, 62, 12), mats.marble); sh.position.y = 31; tower.add(sh); const cab = new THREE.Mesh(new THREE.CylinderGeometry(10, 7, 8, 12), mats.towerGlass); cab.position.y = 66; tower.add(cab); const cap = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 1.5, 12), mats.marble); cap.position.y = 70.5; tower.add(cap);
-    tower.position.set(cx, h(cx, cz), cz); grp.add(tower);
-    grp.traverse((o) => { if (o.isMesh) { o.receiveShadow = Q.shadows; o.castShadow = Q.shadows && o.geometry.type !== 'PlaneGeometry'; } }); scene.add(grp);
-    labels.push({ id: 'airport', name: 'International airport', or: 'ବିମାନବନ୍ଦର୍', p: [tx, ty + 80, tz], cam: [tx - 700, 300, tz + 500], text: 'The northeast is kept for the international airport, reached by its own rail line from Central station and a dedicated road from the outer ring. Here the runways run across the approach so flight paths miss the city.' });
   }
 
   /* ---- neighbourhood markets and small temples */
@@ -981,7 +967,8 @@ function buildNeighbourhoods(city, Q) {
   const addBuilding = (x, z, ry, w, d, floors, isOff, yOff = 0) => {
     const y = h(x, z) - 0.2 + yOff, fh = isOff ? 3.9 : 3.2, H = floors * fh + 0.6;
     const acc = isOff ? off : res, tint = isOff ? offTints[(rnd() * offTints.length) | 0] : resTints[(rnd() * resTints.length) | 0];
-    acc.box(x, y, z, w, d, H, ry, tint, { sx: 4, sy: fh, u0: Math.floor(rnd() * 16), v0: Math.floor(rnd() * 16), topAcc: roof, topCol: roofTint[(rnd() * 3) | 0], tx: 8 });
+    const green = !isOff && rnd() < 0.2;
+    acc.box(x, y, z, w, d, H, ry, tint, { sx: 4, sy: fh, u0: Math.floor(rnd() * 16), v0: Math.floor(rnd() * 16), topAcc: roof, topCol: green ? [0.36, 0.55, 0.26] : roofTint[(rnd() * 3) | 0], tx: 8 });
     // rooftop: lift room, water tank, sometimes solar panels
     const c = Math.cos(ry), s = Math.sin(ry);
     const lp = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
@@ -1189,7 +1176,7 @@ function createCity(canvas, opts = {}) {
   renderer.setPixelRatio(Q.pixelRatio); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = Q.shadows; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(55, 1, 1.5, 16000);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(55, 1, 2.2, 16000);
   const ground = makeGround(), rnd = rng(opts.seed || 2027);
   const T = stdTex(), gt = groundTextures(ground, 5); T.groundDetail = gt.detail;
   const mats = makeMaterials(T, Q); mats.terrain.map = gt.land; mats.terrain.needsUpdate = true;
@@ -1205,8 +1192,9 @@ function createCity(canvas, opts = {}) {
     if (distToPolyline(x, z, BULLET()) < 12 + rad) return true;
     if (distToPolyline(x, z, AIRRAIL()) < 8 + rad) return true;
     if (z > 700 && z < 1700 && x > -2100 && x < 2700 && riverDist(x, z) < (o.trees ? RIVER_HALF + 8 : 145) + (o.trees ? 0 : rad)) return true;
+    if (canalDist(x, z) < (o.trees ? 34 : 60) + rad) return true;
     if (inLake(x, z, o.trees ? 6 : 45 + rad)) return true;
-    if (!o.trees && Math.hypot(x - STATION[0], z - STATION[1]) < 185 + rad) return true;
+    if (stationInfo().inFoot(x, z, (o.trees ? 2 : 14) + rad)) return true;
     if (Math.hypot(x - HIRA_TOWER[0], z - HIRA_TOWER[1]) < 52 + rad) return true;
     if (!o.campus && !o.trees && r > CAMPUS.r0 - 12 && r < CAMPUS.r1 + 12) { const a = bearingOf(x, z); if (a > CAMPUS.a0 && a < CAMPUS.a1) return true; }
     if (Math.hypot((x - STADIUM.c[0]) / (STADIUM.rx + 25 + rad), (z - STADIUM.c[1]) / (STADIUM.rz + 25 + rad)) < 1) return true;
@@ -1231,7 +1219,9 @@ function createCity(canvas, opts = {}) {
   scene.fog = new THREE.Fog(0x9ab, 2500, 12500);
   city.sun = sun; city.hemi = hemi; city.sky = sky; city.skyU = skyU;
 
+  city.trackers = {};
   buildStatic(city, Q);
+  buildInfra(city, Q);
   buildNeighbourhoods(city, Q);
   buildVillages(city, Q);
   buildTrees(city, Q);
@@ -1256,6 +1246,7 @@ function createCity(canvas, opts = {}) {
     if (city.lampGlow) city.lampGlow.opacity = 0.9 * smooth(4, -4, s.e);
     if (city.floodGlow) city.floodGlow.opacity = 0.9 * night;
     if (city.carGlow) city.carGlow.opacity = smooth(5, -4, s.e);
+    (city.nightHooks || []).forEach((f) => f(night, s.e));
     if (force || Math.abs(city.hour - envHour) > 0.35) {
       envHour = city.hour; skyU.cloudAmt.value = 0.45;
       const rt = pmrem.fromScene(envScene, 0, 1, 200); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture;
@@ -1263,8 +1254,11 @@ function createCity(canvas, opts = {}) {
   }
   const tmpV = new THREE.Vector3();
   city.focus = new THREE.Vector3();
+  let perfT = 0, perfN = 0, lastSize = [800, 450];
   city.update = (dt) => {
-    city.time += dt; skyU.time.value = city.time;
+    city.time += dt;
+    // keep the frame rate up on slower graphics: lower the resolution step by step
+    perfT += dt; perfN++; if (perfT > 4) { const avg = perfT / perfN; perfT = 0; perfN = 0; const pr = renderer.getPixelRatio(); if (avg > 1 / 24 && pr > 0.76) { renderer.setPixelRatio(Math.max(0.75, pr - 0.25)); city.resize(...lastSize); } } skyU.time.value = city.time;
     if (opts.cycle && opts.cycle()) city.setHourSoft(city.hour + dt * opts.cycle());
     applyLight(false);
     sky.position.copy(camera.position); scene.fog.near = 2600 + Math.max(0, camera.position.y) * 2.2; scene.fog.far = 12500 + Math.max(0, camera.position.y) * 4;
@@ -1282,7 +1276,7 @@ function createCity(canvas, opts = {}) {
   let composer = null, bloom = null;
   if (Q.bloom) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.5, 0.88); composer.addPass(bloom); composer.addPass(new OutputPass()); }
   city.render = () => { if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
-  city.resize = (w, hh) => { renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
+  city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
   city.destroy = () => { renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
   return city;
@@ -1301,7 +1295,7 @@ function setYaw(arr, i, x, y, z, yaw, s = 1) { // column-major matrix: rotation 
 }
 function buildMovers(city, Q, opts) {
   const { scene, ground, mats, rnd } = city, h = ground.h, tmp = [0, 0, 0, 0];
-  city.trackers = {};
+  city.trackers = city.trackers || {};
   /* ---- road traffic */
   if (opts.traffic !== false) {
     const lanes = [];
@@ -1378,32 +1372,7 @@ function buildMovers(city, Q, opts) {
       P.at(st.s, tmp); setYaw(im.instanceMatrix.array, 0, tmp[0], h(tmp[0], tmp[1]) + 9.25, tmp[1], Math.atan2(tmp[2], tmp[3])); im.instanceMatrix.needsUpdate = true;
     });
   }
-  /* ---- aircraft */
-  {
-    const geo = planeGeometry(), parked = new THREE.InstancedMesh(geo, mats.plane, 6), flying = [new THREE.Mesh(geo, mats.plane), new THREE.Mesh(geo, mats.plane)];
-    const { u, v, term, rw, len } = AIRPORT, M = new THREE.Matrix4();
-    for (let k = 0; k < 6; k++) { const x = term[0] + u[0] * 190 + v[0] * (k * 130 - 330), z = term[1] + u[1] * 190 + v[1] * (k * 130 - 330); setYaw(parked.instanceMatrix.array, k, x, h(x, z) + 3.4, z, Math.atan2(-u[0], -u[1])); }
-    parked.castShadow = Q.shadows; scene.add(parked); flying.forEach((f) => { f.castShadow = Q.shadows; scene.add(f); });
-    const yawV = Math.atan2(v[0], v[1]);
-    city.movers.push(() => {
-      const t = city.time;
-      { // departure on the near runway, toward the southeast end
-        const c = (t + 5) % 95, f = flying[0], [cx, cz] = rw[0], sx = cx - v[0] * len / 2 + v[0] * 80, sz = cz - v[1] * len / 2 + v[1] * 80;
-        let s = 0, y = 0, pitch = 0;
-        if (c < 10) s = 0; else { const tt = c - 10, tlo = 34; if (tt < tlo) s = 0.5 * 2.2 * tt * tt; else { const slo = 0.5 * 2.2 * tlo * tlo, vlo = 2.2 * tlo, dt2 = tt - tlo; s = slo + vlo * dt2 + 0.5 * 0.8 * dt2 * dt2; y = Math.min(900, (s - slo) * Math.tan(8 * D2R)); pitch = Math.min(9, dt2 * 3) * D2R; } }
-        const x = sx + v[0] * s, z = sz + v[1] * s; f.position.set(x, h(x, z) + 3.4 + y, z); f.rotation.set(0, 0, 0); f.rotation.y = yawV; f.rotateX(-pitch);
-        city.planePos = f.position;
-      }
-      { // arrival on the far runway from the southeast
-        const c = (t + 52) % 95, f = flying[1], [cx, cz] = rw[1], ex = cx + v[0] * len / 2, ez = cz + v[1] * len / 2;
-        const touch = 400, sTd = 60; let s, y = 0, pitch = 0; // s measured from the southeast threshold going northwest
-        if (c < sTd) { const dist = (sTd - c) * 72; s = -dist; y = dist * Math.tan(3 * D2R); pitch = -2 * D2R; } else { const tt = c - sTd; s = 72 * tt - 0.5 * 2.6 * tt * tt; if (tt > 25) s = 72 * 25 - 0.5 * 2.6 * 625 + (tt - 25) * 7; }
-        const x = ex - v[0] * (s + touch), z = ez - v[1] * (s + touch); f.position.set(x, h(x, z) + 3.4 + y, z); f.rotation.set(0, 0, 0); f.rotation.y = yawV + Math.PI; f.rotateX(pitch);
-        f.visible = c < sTd + 40;
-      }
-    });
-    city.trackers.plane = () => city.planePos ? city.planePos.clone() : new THREE.Vector3(...term);
-  }
+  buildAircraft(city, Q);
   /* ---- boats on the corridor */
   {
     const C = CORRIDOR(), P = pathLookup(C), parts = [];
@@ -1413,6 +1382,426 @@ function buildMovers(city, Q, opts) {
     const boats = []; for (let i = 0; i < n; i++) boats.push({ s: P.len * (0.08 + i * 0.14), dir: i % 2 ? -1 : 1, o: (i % 2 ? -1 : 1) * 18 });
     city.movers.push((dt) => { boats.forEach((b, i) => { b.s += 3.5 * dt * b.dir; if (b.s > P.len * 0.95) b.dir = -1; if (b.s < P.len * 0.05) b.dir = 1; b.o = (b.dir > 0 ? 1 : -1) * 18; P.at(b.s, tmp); const x = tmp[0] + tmp[3] * b.o, z = tmp[1] - tmp[2] * b.o; setYaw(im.instanceMatrix.array, i, x, h(x, z) - WATER_DROP + 0.35, z, Math.atan2(tmp[2], tmp[3]) + (b.dir < 0 ? Math.PI : 0)); }); im.instanceMatrix.needsUpdate = true; });
   }
+}
+
+/* ================================================================ world-class infrastructure
+ * Airport in the Saptapari motif of the Koshal emblem, Central station with a folded diamond roof,
+ * elevated metro, cable-stayed bridges, a lake footbridge, an observation wheel, a cable car,
+ * a ferry ghat and canal for boats to the Mahanadi, a smart expressway, wind and solar farms.
+ * All original, procedural designs.
+ */
+const stationInfo = (() => { let c = null; return () => c || (c = (() => {
+  const P = BULLET(), F = frames(P, false); let best = 0, bd = 1e9;
+  P.forEach((p, i) => { const d = Math.hypot(p[0] - STATION[0], p[1] - STATION[1]); if (d < bd) { bd = d; best = i; } });
+  const half = 160, s = F.S[best];
+  const at = (ss) => { let k = 0; while (k < P.length - 1 && F.S[k] < ss) k++; return P[k]; };
+  const a = at(s - half), b = at(s + half), cx = (a[0] + b[0]) / 2, cz = (a[1] + b[1]) / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const T = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], N = [T[1], -T[0]];
+  let dev = 0; for (let k = 0; k < P.length; k++) if (Math.abs(F.S[k] - s) < half) dev = Math.max(dev, Math.abs((P[k][0] - cx) * N[0] + (P[k][1] - cz) * N[1]));
+  const local = (x, z) => { const dx = x - cx, dz = z - cz; return [dx * N[0] + dz * N[1], dx * T[0] + dz * T[1]]; };
+  const world = (lx, lz) => [cx + N[0] * lx + T[0] * lz, cz + N[1] * lx + T[1] * lz];
+  const inFoot = (x, z, m = 0) => { const [lx, lz] = local(x, z); return Math.abs(lz) < half + 40 + m && Math.abs(lx) < 58 + m; };
+  return { i: best, s, half, x: cx, z: cz, T, N, ang: Math.atan2(T[0], T[1]), dev, local, world, inFoot };
+})()); })();
+
+/* the Saptapari motif as drawn in the portal's emblem: a diamond in four red and green quarters, a stepped cross in each */
+const SAPTA_CROSS = [[-2, -6], [2, -6], [2, -3], [5, -3], [5, -1], [6, -1], [6, 2], [3, 2], [3, 5], [1, 5], [1, 6], [-2, 6], [-2, 3], [-5, 3], [-5, 1], [-6, 1], [-6, -2], [-3, -2], [-3, -5], [-2, -5]];
+function saptaTexture(size = 512, opts = {}) {
+  return canvasTex(size, size, (g) => {
+    const s = size / 2; g.clearRect(0, 0, size, size);
+    if (opts.bg) { g.fillStyle = opts.bg; g.fillRect(0, 0, size, size); }
+    g.save(); g.translate(s, s); g.rotate(Math.PI / 4); const k = s / Math.SQRT2 / 21.5; g.scale(k, k);
+    g.fillStyle = '#b58027'; g.fillRect(-21.5, -21.5, 43, 43); g.fillStyle = '#fff3d6'; g.fillRect(-19.5, -19.5, 39, 39);
+    g.fillStyle = '#a52c2a'; g.fillRect(-17, -17, 17, 17); g.fillRect(0, 0, 17, 17);
+    g.fillStyle = '#1a3a36'; g.fillRect(0, -17, 17, 17); g.fillRect(-17, 0, 17, 17);
+    g.fillStyle = '#ffedc3'; [[-8.5, -8.5], [-8.5, 8.5], [8.5, -8.5], [8.5, 8.5]].forEach(([cx, cy]) => { g.beginPath(); SAPTA_CROSS.forEach(([x, y], i) => i ? g.lineTo(cx + x, cy + y) : g.moveTo(cx + x, cy + y)); g.closePath(); g.fill(); });
+    g.fillStyle = '#b17a2b'; g.beginPath(); g.moveTo(-4, 0); g.lineTo(0, -4); g.lineTo(4, 0); g.lineTo(0, 4); g.closePath(); g.fill();
+    g.restore();
+  }, { clamp: true });
+}
+function crossShape(scale) { const sh = new THREE.Shape(); SAPTA_CROSS.forEach(([x, y], i) => i ? sh.lineTo(x * scale, y * scale) : sh.moveTo(x * scale, y * scale)); sh.closePath(); return sh; }
+/* a box beam between two points, baked into a geometry list */
+const _up = new THREE.Vector3(0, 1, 0);
+function beamGeo(a, b, t, out, t2) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length(); if (L < 1e-3) return;
+  const g = new THREE.BoxGeometry(t, L, t2 || t); const q = new THREE.Quaternion().setFromUnitVectors(_up, d.normalize());
+  g.applyMatrix4(new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1))); out.push(g.index ? g.toNonIndexed() : g);
+}
+function flatStrip(w, l, uvL) { const g = new THREE.PlaneGeometry(w, l); g.rotateX(-Math.PI / 2); if (uvL) { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setY(i, u.getY(i) * uvL); } return g; }
+function addMesh(city, geo, mat, cast = true, recv = true) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast && city.Q.shadows; m.receiveShadow = recv && city.Q.shadows; city.scene.add(m); return m; }
+const freeSpot = (city, x, z, r) => !onRoad(x, z, r) && city.nearTrack(x, z) > r + 15 && !inWater(x, z, -r * 0.3) && !stationInfo().inFoot(x, z, 10);
+
+function buildInfra(city, Q) {
+  city.nightHooks = city.nightHooks || [];
+  const T = city.T;
+  T.sapta = saptaTexture(512); T.saptaPave = saptaTexture(512, { bg: '#cdbfa6' });
+  const M = city.mats;
+  M.sapta = new THREE.MeshStandardMaterial({ map: T.sapta, transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  M.saptaGlass = new THREE.MeshStandardMaterial({ map: T.sapta, emissiveMap: T.sapta, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.2, metalness: 0.2, transparent: true, side: THREE.DoubleSide });
+  M.saptaGlass.userData.nightE = 1.6; M.nightMats.push(M.saptaGlass);
+  M.white = new THREE.MeshStandardMaterial({ color: 0xf4f2ec, roughness: 0.4, side: THREE.DoubleSide, emissive: 0xfff4e0, emissiveIntensity: 0 }); M.white.userData.nightE = 0.05; M.nightMats.push(M.white);
+  M.concrete = new THREE.MeshStandardMaterial({ color: 0xd6d2c9, roughness: 0.8 });
+  M.cable = new THREE.MeshStandardMaterial({ color: 0xeef1f4, roughness: 0.3, metalness: 0.7 });
+  M.redRoof = new THREE.MeshStandardMaterial({ color: 0xa52c2a, roughness: 0.55 }); M.greenRoof = new THREE.MeshStandardMaterial({ color: 0x1a3a36, roughness: 0.55 });
+  M.cream = new THREE.MeshStandardMaterial({ color: 0xfff1d0, roughness: 0.4, emissive: 0xffe0a0, emissiveIntensity: 0 }); M.cream.userData.nightE = 0.8; M.nightMats.push(M.cream);
+  M.goldMatte = new THREE.MeshStandardMaterial({ color: 0xb58027, roughness: 0.45, metalness: 0.6 });
+  buildAirport(city, Q); buildStation(city, Q); buildMetro(city, Q); buildCableStays(city, Q); buildLakeBridgeAndCableCar(city, Q);
+  buildWheel(city, Q); buildFerry(city, Q); buildSmartHighway(city, Q); buildRenewables(city, Q);
+}
+
+/* ---------------------------------------------------------------- airport */
+function buildAirport(city, Q) {
+  const { scene, ground, mats: M } = city, A = AIRPORT, lvl = ground.h(A.cta[0], A.cta[1]);
+  // local frame: x = along v (southeast), z = -u (towards the city); helper from (p along v, q along u)
+  const grp = new THREE.Group(); grp.position.set(A.cta[0], lvl, A.cta[1]); grp.rotation.y = -Math.PI / 4; scene.add(grp);
+  const P = (p, q) => [p, -q];
+  const put = (geo, mat, x, y, z, ry = 0, cast = false) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = cast && Q.shadows; m.receiveShadow = Q.shadows; grp.add(m); return m; };
+  // apron with the emblem's gold and cream frame
+  M.apron.map.repeat.set(9, 9); M.apron.map.wrapS = M.apron.map.wrapT = THREE.RepeatWrapping;
+  const apronMat = M.apron.clone(); apronMat.polygonOffset = true; apronMat.polygonOffsetFactor = -1; apronMat.polygonOffsetUnits = -1; put(flatStrip(1080, 1080), apronMat, 0, 0.2, 0);
+  const frameMat = (c, f) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f });
+  const gold = frameMat(0xb58027, -3), creamF = frameMat(0xfff3d6, -4);
+  [[545, 12, gold], [530, 8, creamF]].forEach(([r, w, m]) => { put(flatStrip(2 * r + w, w), m, 0, 0.21, -r); const half2 = (2 * r + w) / 2 - 30; put(flatStrip(half2, w), m, -30 - half2 / 2, 0.21, r); put(flatStrip(half2, w), m, 30 + half2 / 2, 0.21, r); put(flatStrip(w, 2 * r - w), m, -r, 0.21, 0); put(flatStrip(w, 2 * r - w), m, r, 0.21, 0); });
+  // runways and taxiways along v, on the far side from the city
+  A.rw.forEach((c, i) => { const q = i ? 1100 : 720; put(flatStrip(60, A.len).rotateY(Math.PI / 2), M.runway, ...[0, 0.24, -q]); });
+  [620, 910].forEach((q) => put(flatStrip(26, A.len - 160, (A.len - 160) / 50).rotateY(Math.PI / 2), M.taxiway, 0, 0.22, -q));
+  [-1300, -650, 0, 650, 1300].forEach((p) => put(flatStrip(24, 560, 560 / 50), M.taxiway, p, 0.23, -(540 + 280)));
+  // landside loop road round the hub
+  const loopPts = []; { const hs = 170, rc = 40; for (let k = 0; k < 4; k++) { const cx = (k === 0 || k === 3 ? 1 : -1) * (hs - rc), cz = (k < 2 ? 1 : -1) * (hs - rc), a0 = [0, 90, 180, 270][k]; for (let j = 0; j <= 8; j++) { const a = (a0 + j * 90 / 8) * D2R; loopPts.push([cx + Math.cos(a) * rc, cz + Math.sin(a) * rc]); } } }
+  const loopW = specWidth(ROAD_SPECS.blvd), { tex: lt, LEN } = roadTexture(ROAD_SPECS.blvd, 41);
+  const loopWorld = resample(loopPts.map(([x, z]) => { const v = new THREE.Vector3(x, 0, z).applyAxisAngle(_up, -Math.PI / 4); return [A.cta[0] + v.x, A.cta[1] + v.z]; }), 4, true);
+  addMesh(city, ribbon(loopWorld, true, -loopW / 2, loopW / 2, (x, z) => ground.h(x, z), 0.3, LEN, { across: 2 }), new THREE.MeshStandardMaterial({ map: lt, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), false, true);
+  // hub: transit hall and the airport train station, with a gold roof (the emblem's centre)
+  put(new THREE.BoxGeometry(124, 17, 124), M.glassHall, 0, 8.5, 0, 0, true);
+  put(new THREE.BoxGeometry(128, 1.6, 128), M.goldMatte, 0, 17.8, 0, 0, true);
+  put(flatStrip(60, 60).rotateY(Math.PI / 4), M.sapta, 0, 18.7, 0);
+  // garages either side, the rail plaza towards the city and the control tower beyond the hub
+  const garTex = canvasTex(128, 128, (g) => { g.fillStyle = '#cfcac0'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#3c4248'; for (let y = 0; y < 4; y++) g.fillRect(0, y * 32 + 12, 128, 14); g.fillStyle = '#e8b931'; for (let y = 0; y < 4; y++) g.fillRect(0, y * 32 + 10, 128, 2); });
+  const garMat = new THREE.MeshStandardMaterial({ map: garTex, roughness: 0.8 }); garTex.repeat.set(4, 1);
+  [-1, 1].forEach((s) => put(new THREE.BoxGeometry(64, 14, 150), garMat, s * 112, 7, 0, 0, true));
+  put(flatStrip(86, 86).rotateY(Math.PI / 4), new THREE.MeshStandardMaterial({ map: T_sapPave(city), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), ...[0, 0.32, 112]);
+  { const tw = new THREE.Group(); const sh = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 6.5, 86, 16), M.marble); sh.position.y = 43; tw.add(sh);
+    const cab = new THREE.Mesh(new THREE.CylinderGeometry(13, 9, 10, 8), M.towerGlass); cab.position.y = 91; tw.add(cab); const cap = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 2, 8), M.goldMatte); cap.position.y = 97; tw.add(cap);
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.6, 18, 6), M.metal); ant.position.y = 107; tw.add(ant); tw.position.set(0, 0, -118); tw.traverse((o) => { if (o.isMesh) o.castShadow = Q.shadows; }); grp.add(tw); }
+  // four terminals, each a stepped cross of the emblem: red and green roofs with a cream skylight cross
+  const S = 22, gates = [];
+  [[1, 1], [-1, 1], [-1, -1], [1, -1]].forEach(([sp, sq]) => {
+    const [cx, cz] = P(sp * 250, sq * 250), red = sp * sq > 0;
+    const body = new THREE.ExtrudeGeometry(crossShape(S), { depth: 15, bevelEnabled: false }); body.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(body, [red ? M.redRoof : M.greenRoof, M.glassHall]); m.position.set(cx, 0, cz); m.castShadow = Q.shadows; m.receiveShadow = Q.shadows; grp.add(m);
+    const sky = new THREE.ExtrudeGeometry(crossShape(S * 0.55), { depth: 0.8, bevelEnabled: false }); sky.rotateX(-Math.PI / 2);
+    const sm = new THREE.Mesh(sky, M.cream); sm.position.set(cx, 15, cz); grp.add(sm);
+    // gates on the two outer arms: arm direction, its lateral centre (cross units), along range
+    const arms = [{ d: [sp, 0], c: sp > 0 ? -0.5 : 0.5 }, { d: [0, sq], c: sq > 0 ? 0.5 : -0.5 }];
+    arms.forEach(({ d, c }) => {
+      const ax = d[0], ay = d[1], lat = [ay !== 0 ? 1 : 0, ax !== 0 ? 1 : 0];
+      const base = (al, lo) => [cx + (ax * al + lat[0] * (c * S + lo)), cz - (ay * al + lat[1] * (c * S + lo))];
+      [78, 122].forEach((al) => [-1, 1].forEach((sd) => { const [x, z] = base(al, sd * (2.5 * S + 28)); gates.push([x, z, Math.atan2(-lat[0] * sd, lat[1] * sd)]); }));
+      const [tx, tz] = base(6 * S + 30, 0); gates.push([tx, tz, Math.atan2(-ax, ay)]);
+    });
+  });
+  // parked aircraft at the gates (nose towards the terminal) and short jet bridges
+  const geo = planeGeometry(), im = new THREE.InstancedMesh(geo, M.plane, gates.length), jb = [];
+  gates.forEach(([x, z, yaw], i) => { setYaw(im.instanceMatrix.array, i, x, 3.4, z, yaw); const fx = Math.sin(yaw), fz = Math.cos(yaw); beamGeo([x + fx * 18 + fz * 3, 4.6, z + fz * 18 - fx * 3], [x + fx * 28 + fz * 3, 4.6, z + fz * 28 - fx * 3], 3.2, jb); });
+  im.castShadow = Q.shadows; grp.add(im); if (jb.length) { const j = new THREE.Mesh(mergeGeometries(jb), M.concrete); grp.add(j); }
+  city.airportLvl = lvl;
+  const lp = A.at(0, 0);
+  city.labels.push({ id: 'airport', name: 'International airport', or: 'ବିମାନବନ୍ଦର୍', p: [lp[0], lvl + 120, lp[1]], cam: [A.at(-950, -350)[0], lvl + 620, A.at(-950, -350)[1]], text: 'Seen from the air, the terminal area is the Saptapari motif of the Koshal emblem: a gold-framed diamond with four stepped-cross terminals in red and green and a gold hub at the centre. As at the largest airports, the terminals ring a central loop road with the train station, parking and control tower in the middle. Two parallel runways lie beyond, away from the city.' });
+}
+function T_sapPave(city) { return city.T.saptaPave; }
+
+function buildAircraft(city, Q) {
+  const { scene, ground, mats } = city, h = ground.h, A = AIRPORT, geo = planeGeometry();
+  const flying = [new THREE.Mesh(geo, mats.plane), new THREE.Mesh(geo, mats.plane), new THREE.Mesh(geo, mats.plane)];
+  flying.forEach((f) => { f.castShadow = Q.shadows; scene.add(f); });
+  const { u, v, rw, len } = A, yawV = Math.atan2(v[0], v[1]);
+  city.movers.push(() => {
+    const t = city.time;
+    { const c = (t + 5) % 95, f = flying[0], [cx, cz] = rw[0], sx = cx - v[0] * len / 2 + v[0] * 80, sz = cz - v[1] * len / 2 + v[1] * 80; let s = 0, y = 0, pitch = 0;
+      if (c >= 10) { const tt = c - 10, tlo = 34; if (tt < tlo) s = 1.1 * tt * tt; else { const slo = 1.1 * tlo * tlo, vlo = 2.2 * tlo, dt2 = tt - tlo; s = slo + vlo * dt2 + 0.4 * dt2 * dt2; y = Math.min(900, (s - slo) * Math.tan(8 * D2R)); pitch = Math.min(9, dt2 * 3) * D2R; } }
+      const x = sx + v[0] * s, z = sz + v[1] * s; f.position.set(x, h(x, z) + 3.4 + y, z); f.rotation.set(0, yawV, 0); f.rotateX(-pitch); city.planePos = f.position; }
+    { const c = (t + 52) % 95, f = flying[1], [cx, cz] = rw[1], ex = cx + v[0] * len / 2, ez = cz + v[1] * len / 2; let s, y = 0, pitch = 0;
+      if (c < 60) { const dist = (60 - c) * 72; s = -dist; y = dist * Math.tan(3 * D2R); pitch = -2 * D2R; } else { const tt = c - 60; s = tt < 25 ? 72 * tt - 1.3 * tt * tt : 72 * 25 - 1.3 * 625 + (tt - 25) * 7; }
+      const x = ex - v[0] * (s + 400), z = ez - v[1] * (s + 400); f.position.set(x, h(x, z) + 3.4 + y, z); f.rotation.set(0, yawV + Math.PI, 0); f.rotateX(pitch); f.visible = c < 100; }
+    { const f = flying[2], k = (Math.sin(t * 0.02) + 1) / 2, p = lerp(-1200, 1200, k), [x, z] = A.at(620, p), dir = Math.cos(t * 0.02) >= 0 ? 0 : Math.PI; f.position.set(x, h(x, z) + 3.4, z); f.rotation.set(0, yawV + dir, 0); }
+  });
+  city.trackers.plane = () => city.planePos ? city.planePos.clone() : new THREE.Vector3(A.cta[0], 0, A.cta[1]);
+}
+
+/* ---------------------------------------------------------------- Central station */
+function buildStation(city, Q) {
+  const { scene, ground, mats: M, T } = city, SI = stationInfo(), y0 = ground.h(SI.x, SI.z), half = SI.half;
+  const grp = new THREE.Group(); grp.position.set(SI.x, y0, SI.z); grp.rotation.y = SI.ang; scene.add(grp);
+  const DY = 14, RY = 23.5;
+  // deck with six tracks and four island platforms
+  const deckTex = canvasTex(512, 512, (g) => { g.fillStyle = '#8f8b84'; g.fillRect(0, 0, 512, 512); speckle(g, 512, 512, 12000, ['#7c7871', '#a19d95', '#6d6a64'], 2, rng(8)); const px = 512 / 70; [-21, -3.1, 3.1, 21].forEach((c) => { const X = (c + 35) * px; g.fillStyle = '#5b4d40'; for (let y = 0; y < 512; y += 12) g.fillRect(X - 1.3 * px, y, 2.6 * px, 5); g.fillStyle = '#d6d8da'; [-0.72, 0.72].forEach((o) => g.fillRect(X + o * px - 1, 0, 2, 512)); }); });
+  deckTex.repeat.set(1, 10);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(70, 2.4, 2 * half), new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.9 })); deck.position.y = DY - 1.2; deck.receiveShadow = Q.shadows; deck.castShadow = Q.shadows; grp.add(deck);
+  const platG = []; [-29, -13, 13, 29].forEach((x) => { const b = new THREE.BoxGeometry(8, 1.1, 2 * half - 30); b.translate(x, DY + 0.55, -10); platG.push(b); });
+  const pm = new THREE.Mesh(mergeGeometries(platG), M.granite); pm.receiveShadow = Q.shadows; grp.add(pm);
+  // long folded roofs over the platforms, then a field of folded diamonds with Saptapari skylights over the concourse
+  const zA = half - 140, roof = new Acc(), sky = new Acc(), W1 = [1, 1, 1];
+  [-29, -13, 0, 13, 29].forEach((x) => { const w = x === 0 ? 13 : 11.5, a = [x - w / 2, RY, -half], b = [x, RY - 0.9, -half], c = [x + w / 2, RY, -half]; const e = (p) => [p[0], p[1], zA + 6];
+    roof.quad(a, b, e(b), e(a), [[0, 0], [1, 0], [1, 1], [0, 1]], W1); roof.quad(b, c, e(c), e(b), [[0, 0], [1, 0], [1, 1], [0, 1]], W1); });
+  const ra = 14.5, rb = 21, kin = 0.56, zMin = zA - 8, zMax = half + 34, xMax = 58;
+  for (let i = -6; i <= 6; i++) for (let j = -4; j <= 14; j++) for (const off of [0, 1]) {
+    const mx = i * 2 * ra + off * ra, mz = zMin + j * 2 * rb + off * rb; if (Math.abs(mx) > xMax - ra * 0.2 || mz < zMin || mz > zMax) continue;
+    const pk = 8 + 2.8 * Math.sin(i * 0.9 + j * 0.65) + (mz - zMin) / (zMax - zMin) * 4, yb = RY;
+    const N = [mx, yb, mz + rb], E = [mx + ra, yb, mz], S2 = [mx, yb, mz - rb], Wv = [mx - ra, yb, mz];
+    const n = [mx, yb + pk, mz + rb * kin], e = [mx + ra * kin, yb + pk, mz], s = [mx, yb + pk, mz - rb * kin], w = [mx - ra * kin, yb + pk, mz];
+    const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    roof.quad(N, E, e, n, uv, W1); roof.quad(E, S2, s, e, uv, W1); roof.quad(S2, Wv, w, s, uv, W1); roof.quad(Wv, N, n, w, uv, W1);
+    const d = -0.5, n2 = [n[0], n[1] + d, n[2]], e2 = [e[0], e[1] + d, e[2]], s2 = [s[0], s[1] + d, s[2]], w2 = [w[0], w[1] + d, w[2]];
+    sky.quad(w2, n2, e2, s2, [[0, 0.5], [0.5, 1], [1, 0.5], [0.5, 0]], W1, [0, 1, 0]);
+  }
+  const rm = new THREE.Mesh(roof.geometry(), M.white); rm.castShadow = Q.shadows; rm.receiveShadow = Q.shadows; grp.add(rm);
+  const skm = new THREE.Mesh(sky.geometry(), M.saptaGlass); grp.add(skm);
+  // columns on the platforms
+  const colG = new THREE.CylinderGeometry(0.5, 0.6, RY - DY - 1.1, 8); colG.translate(0, (RY - DY - 1.1) / 2 + DY + 1.1, 0);
+  const cols = []; [-29, -13, 13, 29].forEach((x) => { for (let z = -half + 12; z < zA + 30; z += 24) cols.push([x, z]); });
+  const ci = new THREE.InstancedMesh(colG, M.white, cols.length); cols.forEach(([x, z], i) => setYaw(ci.instanceMatrix.array, i, x, 0, z, 0)); grp.add(ci);
+  // concourse floor and glass walls under the diamond field, wider than the tracks
+  const mezz = []; [[-1], [1]].forEach(([s]) => { const b = new THREE.BoxGeometry(xMax - 35, 2.4, zMax - zMin); b.translate(s * (35 + (xMax - 35) / 2), DY - 1.2, (zMin + zMax) / 2); mezz.push(b); });
+  { const b = new THREE.BoxGeometry(2 * xMax, 2.4, zMax - half); b.translate(0, DY - 1.2, (half + zMax) / 2); mezz.push(b); }
+  const mm = new THREE.Mesh(mergeGeometries(mezz), M.granite); mm.receiveShadow = Q.shadows; mm.castShadow = Q.shadows; grp.add(mm);
+  const glassG = []; [-1, 1].forEach((s) => { const b = new THREE.BoxGeometry(0.4, RY - DY, zMax - zMin); b.translate(s * xMax, (DY + RY) / 2, (zMin + zMax) / 2); glassG.push(b); });
+  { const b = new THREE.BoxGeometry(2 * xMax, RY - DY, 0.4); b.translate(0, (DY + RY) / 2, zMax); glassG.push(b); }
+  grp.add(new THREE.Mesh(mergeGeometries(glassG), M.glassHall));
+  const muT = T.mural.clone(); muT.repeat.set(4.6, 1); muT.needsUpdate = true;
+  const mural = new THREE.Mesh(new THREE.PlaneGeometry(2 * xMax - 8, 6), new THREE.MeshStandardMaterial({ map: muT, emissiveMap: muT, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.8 })); mural.material.userData.nightE = 0.3; M.nightMats.push(mural.material);
+  mural.position.set(0, DY + 4.5, zMax + 0.3); grp.add(mural);
+  // ground: columns where they don't stand on a road, two entrance towers, a Saptapari forecourt
+  const gcol = []; for (let x = -xMax + 6; x <= xMax - 6; x += 18) for (let z = zMin + 8; z <= zMax - 4; z += 20) { if (Math.abs(x) < 36 && z < half) continue; const [wx, wz] = SI.world(x, z); if (onRoad(wx, wz, 2) || city.nearTrack(wx, wz) < 15) continue; gcol.push([x, z]); }
+  for (let z = -half + 16; z < half; z += 32) for (const x of [-30, 30]) { const [wx, wz] = SI.world(x, z); if (onRoad(wx, wz, 2) || city.nearTrack(wx, wz) < 15) continue; gcol.push([x, z]); }
+  const gcG = new THREE.CylinderGeometry(1.1, 1.4, DY - 2.4, 10); gcG.translate(0, (DY - 2.4) / 2, 0);
+  const gci = new THREE.InstancedMesh(gcG, M.white, Math.max(1, gcol.length)); gcol.forEach(([x, z], i) => setYaw(gci.instanceMatrix.array, i, x, 0, z, 0)); gci.count = gcol.length; gci.castShadow = Q.shadows; grp.add(gci);
+  let towers = 0; for (const [x, z] of [[-48, zMax - 30], [48, zMax - 30], [-48, zMin + 30], [48, zMin + 30], [0, zMax + 12]]) { if (towers >= 2) break; const [wx, wz] = SI.world(x, z); if (onRoad(wx, wz, 10) || city.nearTrack(wx, wz) < 22) continue; const t = new THREE.Mesh(new THREE.BoxGeometry(12, DY, 16), M.glassHall); t.position.set(x, DY / 2, z); grp.add(t); towers++; }
+  for (const [lx, lz] of [[0, zMax + 70], [-120, half - 40], [120, half - 40], [-120, -half + 60], [120, -half + 60], [0, -half - 80]]) {
+    const [wx, wz] = SI.world(lx, lz); if (!freeSpot(city, wx, wz, 50) || city.blocked(wx, wz, 45, { noRoad: true })) continue;
+    const pv = new THREE.Mesh(flatStrip(84, 84).rotateY(Math.PI / 4), new THREE.MeshStandardMaterial({ map: T.saptaPave, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    pv.position.set(wx, ground.h(wx, wz) + 0.3, wz); pv.rotation.y = SI.ang; pv.receiveShadow = Q.shadows; scene.add(pv); city.reserve(wx, wz, 62); break;
+  }
+  const [lx, lz] = SI.world(0, half * 0.6);
+  city.labels.push({ id: 'station', name: 'Central station', or: 'କେନ୍ଦ୍ରୀୟ ଷ୍ଟେସନ୍', p: [lx, y0 + 60, lz], cam: [...(() => { const c = SI.world(-260, half + 180); return [c[0], y0 + 140, c[1]]; })()], text: 'The bullet train stops south of the civic centre. Long folded roofs cover the platforms and gather into a field of white diamonds over the concourse; every diamond carries a skylight in the Saptapari motif of the Koshal emblem, lit from inside at night. One concourse joins the trains, buses, the tram and the metro.' });
+}
+
+/* ---------------------------------------------------------------- elevated metro on the third ring */
+function metroGeometry() {
+  const parts = []; for (let i = 0; i < 4; i++) { const b = new THREE.BoxGeometry(2.9, 3.4, 15); b.translate(0, 2.0, (i - 1.5) * 15.6); parts.push(colorize(b, [0.95, 0.96, 0.96])); const w = new THREE.BoxGeometry(2.95, 1.0, 14.2); w.translate(0, 2.5, (i - 1.5) * 15.6); parts.push(colorize(w, [0.06, 0.1, 0.12])); const s = new THREE.BoxGeometry(2.96, 0.5, 15); s.translate(0, 1.2, (i - 1.5) * 15.6); parts.push(colorize(s, [0.1, 0.35, 0.3])); const g2 = new THREE.BoxGeometry(2.97, 0.18, 15); g2.translate(0, 1.55, (i - 1.5) * 15.6); parts.push(colorize(g2, [0.71, 0.5, 0.15])); }
+  return mergeGeometries(parts.map((g) => g.toNonIndexed()));
+}
+function buildMetro(city, Q) {
+  const { scene, ground, mats: M } = city, h = ground.h, r = R.l3, H = 11, W = 9.6, pts = ringPts(r, 6);
+  const deckTex = canvasTex(128, 256, (g) => { g.fillStyle = '#8f8b84'; g.fillRect(0, 0, 128, 256); speckle(g, 128, 256, 2500, ['#7c7871', '#a19d95'], 2, rng(4)); const px = 128 / W; [2.4, 7.2].forEach((c) => { g.fillStyle = '#5b4d40'; for (let y = 0; y < 256; y += 10) g.fillRect((c - 1.2) * px, y, 2.4 * px, 4); g.fillStyle = '#d6d8da'; [-0.72, 0.72].forEach((o) => g.fillRect((c + o) * px - 1, 0, 2, 256)); }); });
+  const top = ribbon(pts, true, -W / 2, W / 2, (x, z) => h(x, z) + H, 0, 8, { across: 2 });
+  const under = ribbon(pts, true, W / 2, -W / 2, (x, z) => h(x, z) + H - 1.6, 0, 8); { const nn = under.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setY(i, -1); }
+  addMesh(city, top, new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.9 })); addMesh(city, under, M.concrete);
+  const acc = new Acc(), col = hex('#d8d4cb'); wallStrip(pts, true, W / 2, H - 1.6, H + 1.1, h, 6, acc, col, false); wallStrip(pts, true, -W / 2, H - 1.6, H + 1.1, h, 6, acc, col, true);
+  for (let i = 0; i < pts.length; i += 5) { const [x, z] = pts[i], th = bearingOf(x, z); if (Math.abs(angDiff(th, Math.round(th / 30) * 30)) * D2R * r < BLVD_W / 2 + 5 || inWater(x, z, -6) || city.nearTrack(x, z) < 16) continue; acc.box(x, h(x, z) - 0.5, z, 2.2, 3.2, H - 1.1, -th * D2R, hex('#cfcac0'), { sx: 3, sy: 3 }); }
+  addMesh(city, acc.geometry(), M.concreteV);
+  // stations between the boulevards
+  const stG = [], stRoof = [];
+  [45, 135, 225, 315].forEach((th) => { const [x, z] = polar(r, th), y = h(x, z) + H, ry = -th * D2R + Math.PI / 2;
+    const b = new THREE.BoxGeometry(16, 0.6, 96); b.rotateY(ry); b.translate(x, y + 0.3, z); stG.push(b);
+    const rf = new THREE.CylinderGeometry(9, 9, 96, 20, 1, true, -Math.PI / 2, Math.PI); rf.rotateX(-Math.PI / 2); rf.scale(1, 0.55, 1); rf.rotateY(ry); rf.translate(x, y + 1.2, z); stRoof.push(rf);
+    city.reserve(x, z, 30); });
+  addMesh(city, mergeGeometries(stG), M.granite); const srm = addMesh(city, mergeGeometries(stRoof), M.glassHall); srm.material = M.glassHall.clone(); srm.material.side = THREE.DoubleSide; srm.material.transparent = true; srm.material.opacity = 0.75;
+  // trains
+  const im = new THREE.InstancedMesh(metroGeometry(), M.train, 6); im.frustumCulled = false; im.castShadow = Q.shadows; scene.add(im);
+  const trains = []; for (let i = 0; i < 6; i++) trains.push({ dir: i % 2 ? -1 : 1, s: (i >> 1) / 3 * TAU * r + (i % 2) * 500, rr: r + (i % 2 ? -2.4 : 2.4), v: 0 });
+  city.movers.push((dt) => { const a = im.instanceMatrix.array; trains.forEach((t, i) => { const th = t.s / t.rr * t.dir, bd = ((th / D2R) % 360 + 360) % 360, near = Math.min(...[45, 135, 225, 315].map((b) => Math.abs(angDiff(bd, b)))) * D2R * t.rr; const target = near < 60 ? Math.max(3, near * 0.3) : 19; t.v += clamp(target - t.v, -2 * dt, 1.2 * dt); t.s += t.v * dt; const x = t.rr * Math.sin(th), z = -t.rr * Math.cos(th); setYaw(a, i, x, h(x, z) + H + 0.2, z, Math.atan2(Math.cos(th), Math.sin(th)) + (t.dir < 0 ? Math.PI : 0)); }); im.instanceMatrix.needsUpdate = true; });
+  city.trackers.metro = () => { const t = trains[0], th = t.s / t.rr * t.dir, v = new THREE.Vector3(t.rr * Math.sin(th), 0, -t.rr * Math.cos(th)); v.y = h(v.x, v.z) + H; v.userData = { yaw: Math.atan2(Math.cos(th), Math.sin(th)) }; return v; };
+  const [lx, lz] = polar(r, 135);
+  city.labels.push({ id: 'metro', name: 'City metro', or: 'ମେଟ୍ରୋ', p: [lx, h(lx, lz) + 40, lz], cam: [lx + 140, 60, lz - 120], text: 'A driverless elevated metro circles the city on the third ring road, with four glass stations between the boulevards. With the tram on the inner ring and the bullet train, no home is far from a station.' });
+}
+
+/* ---------------------------------------------------------------- cable-stayed bridges where roads cross the corridor */
+function buildCableStays(city, Q) {
+  const { ground, mats: M } = city, h = ground.h, solid = [], cables = []; city.pylons = [];
+  (city.bridgeRuns || []).forEach((br) => {
+    const F = frames(br.pts, false); if (F.len < 40 || br.key === 'local') return;
+    const mi = Math.floor(br.pts.length / 2), [x, z] = br.pts[mi], N = F.N[mi], Tg = F.T[mi], y = h(x, z), W = br.W;
+    const legOff = W / 2 + 4.5, top = y + Math.max(34, F.len * 0.45), mast = top + 22;
+    const P3 = (al, lat, yy) => [x + Tg[0] * al + N[0] * lat, yy, z + Tg[1] * al + N[1] * lat];
+    beamGeo(P3(0, legOff, y - 1.5), P3(0, 0, top), 2.6, solid); beamGeo(P3(0, -legOff, y - 1.5), P3(0, 0, top), 2.6, solid);
+    beamGeo(P3(0, legOff * 0.62, y - 1.2), P3(0, -legOff * 0.62, y - 1.2), 2.2, solid);
+    beamGeo(P3(0, 0, top - 1), P3(0, 0, mast), 3.0, solid, 4.5);
+    const span = Math.min(F.len / 2 + 30, 110);
+    for (let k = 0; k < 8; k++) { const al = 14 + (span - 14) * k / 7, yy = top + 2 + (mast - top - 4) * k / 7; for (const sd of [-1, 1]) for (const dir of [-1, 1]) beamGeo(P3(0, 0, yy), P3(dir * al, sd * (W / 2 + 0.6), y + 1.0), 0.22, cables); }
+    city.pylons.push([x, y + top - y, z]);
+  });
+  if (solid.length) addMesh(city, mergeGeometries(solid), M.white);
+  if (cables.length) addMesh(city, mergeGeometries(cables), M.cable, false, false);
+  if (city.pylons.length) { const p = city.pylons[0]; city.labels.push({ id: 'bridges', name: 'Cable-stayed bridges', p: [p[0], p[1] + 20, p[2]], cam: [p[0] - 160, h(p[0], p[2]) + 40, p[2] + 120], text: 'Where boulevards and ring roads cross the blue-green corridor they ride on cable-stayed bridges, each hung from a single white pylon with fans of steel stays.', minor: true }); }
+}
+
+/* ---------------------------------------------------------------- lake footbridge and cable car */
+function deckAlong(points, w, mat, railMat, city) {
+  const pos = [], uv = [], idx = [], n = points.length;
+  for (let i = 0; i < n; i++) { const p = points[i], q = points[Math.min(n - 1, i + 1)], o = points[Math.max(0, i - 1)]; let tx = q.x - o.x, tz = q.z - o.z; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; const nx = tz, nz = -tx;
+    pos.push(p.x + nx * w / 2, p.y, p.z + nz * w / 2, p.x - nx * w / 2, p.y, p.z - nz * w / 2); uv.push(0, i / 4, 1, i / 4); }
+  for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, mat); m.material.side = THREE.DoubleSide; m.castShadow = city.Q.shadows; m.receiveShadow = city.Q.shadows; city.scene.add(m);
+  const rails = []; for (let i = 0; i < n - 1; i += 1) for (const sd of [-1, 1]) { const a = new THREE.Vector3(pos[i * 6 + (sd > 0 ? 0 : 3)], pos[i * 6 + (sd > 0 ? 1 : 4)], pos[i * 6 + (sd > 0 ? 2 : 5)]), b = new THREE.Vector3(pos[(i + 1) * 6 + (sd > 0 ? 0 : 3)], pos[(i + 1) * 6 + (sd > 0 ? 1 : 4)], pos[(i + 1) * 6 + (sd > 0 ? 2 : 5)]); beamGeo([a.x, a.y + 1.1, a.z], [b.x, b.y + 1.1, b.z], 0.12, rails); }
+  if (rails.length) { const r = new THREE.Mesh(mergeGeometries(rails), railMat); city.scene.add(r); }
+  return pos;
+}
+function buildLakeBridgeAndCableCar(city, Q) {
+  const { ground, mats: M, scene } = city, h = ground.h, c = Math.cos(LAKE.rot), s = Math.sin(LAKE.rot);
+  const L2W = (lx, lz) => [LAKE.c[0] + lx * c - lz * s, LAKE.c[1] + lx * s + lz * c];
+  // a curved footbridge across the lake's narrow width
+  const pts = []; for (let i = 0; i <= 40; i++) { const t = i / 40, lz = lerp(-(LAKE.ry + 12), LAKE.ry + 12, t), lx = 28 * Math.sin(Math.PI * t); const [x, z] = L2W(lx, lz); pts.push(new THREE.Vector3(x, h(x, z) + 0.6 + 5 * Math.sin(Math.PI * t), z)); }
+  deckAlong(pts, 6, new THREE.MeshStandardMaterial({ map: city.T.granite, roughness: 0.7 }), M.cable, city);
+  const solid = [], cables = [], [px, pz] = L2W(-30, -(LAKE.ry + 22)), py = h(px, pz);
+  beamGeo([px, py, pz], [px + (LAKE.c[0] - px) * 0.18, py + 62, pz + (LAKE.c[1] - pz) * 0.18], 2.2, solid);
+  const tip = new THREE.Vector3(px + (LAKE.c[0] - px) * 0.18, py + 62, pz + (LAKE.c[1] - pz) * 0.18);
+  for (let i = 4; i <= 34; i += 3) { const p = pts[i], k = (i - 4) / 30; beamGeo([px + (tip.x - px) * (0.45 + 0.5 * k), py + 62 * (0.45 + 0.5 * k), pz + (tip.z - pz) * (0.45 + 0.5 * k)], [p.x, p.y, p.z], 0.16, cables); }
+  addMesh(city, mergeGeometries(solid), M.white); addMesh(city, mergeGeometries(cables), M.cable, false, false);
+  city.reserve(px, pz, 12);
+  // cable car along the lake's long axis, with a tower on an island in the middle
+  let ends = null; for (const [a, b] of [[40, 0], [25, 0], [40, 40], [40, -40], [25, 60], [25, -60], [10, 80], [10, -80]]) { const e = [L2W(-(LAKE.rx + a), b), L2W(LAKE.rx + a, -b)]; if (e.every(([x, z]) => !onRoad(x, z, 14) && city.nearTrack(x, z) > 30 && !inLake(x, z, 4))) { ends = e; break; } }
+  if (ends) {
+    const sts = [], twr = []; const yTop = 34;
+    ends.forEach(([x, z], k) => { const y = h(x, z), b = new THREE.BoxGeometry(18, 10, 14); b.rotateY(-LAKE.rot); b.translate(x, y + yTop - 6, z); sts.push(b); const leg = new THREE.BoxGeometry(6, yTop - 11, 6); leg.translate(x, y + (yTop - 11) / 2, z); sts.push(leg); city.reserve(x, z, 16); });
+    const [mx, mz] = L2W(0, 0), my = h(mx, mz) - WATER_DROP; beamGeo([mx, my, mz], [mx, my + yTop + 8, mz], 2.6, twr); const isl = new THREE.CylinderGeometry(9, 11, 2.4, 16); isl.translate(mx, my + 0.4, mz); twr.push(isl.toNonIndexed());
+    addMesh(city, mergeGeometries(sts.map((g) => g.index ? g.toNonIndexed() : g)), M.white); addMesh(city, mergeGeometries(twr), M.white);
+    const A = new THREE.Vector3(ends[0][0], h(...ends[0]) + yTop, ends[0][1]), B = new THREE.Vector3(ends[1][0], h(...ends[1]) + yTop, ends[1][1]), Mi = new THREE.Vector3(mx, my + yTop + 6, mz);
+    const lane = (sd) => { const dir = B.clone().sub(A).normalize(), nrm = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(3 * sd); return new THREE.CatmullRomCurve3([A.clone().add(nrm), Mi.clone().add(nrm), B.clone().add(nrm)], false, 'catmullrom', 0.1); };
+    const curves = [lane(1), lane(-1)], cab = []; const lines = []; curves.forEach((cv) => { const ps = cv.getSpacedPoints(40); for (let i = 0; i < 40; i++) beamGeo([ps[i].x, ps[i].y, ps[i].z], [ps[i + 1].x, ps[i + 1].y, ps[i + 1].z], 0.12, lines); });
+    addMesh(city, mergeGeometries(lines), M.metal, false, false);
+    const cg = []; { const b = new THREE.BoxGeometry(2.6, 2.6, 3); b.translate(0, -3.6, 0); cg.push(colorize(b.toNonIndexed(), [0.82, 0.18, 0.16])); const w = new THREE.BoxGeometry(2.7, 1.1, 3.1); w.translate(0, -3.2, 0); cg.push(colorize(w.toNonIndexed(), [0.08, 0.12, 0.15])); const hang = new THREE.BoxGeometry(0.15, 2.4, 0.15); hang.translate(0, -1.2, 0); cg.push(colorize(hang.toNonIndexed(), [0.4, 0.42, 0.45])); }
+    const n = 18, im = new THREE.InstancedMesh(mergeGeometries(cg), M.vehicle, n); im.frustumCulled = false; scene.add(im);
+    const tmpP = new THREE.Vector3();
+    city.movers.push(() => { for (let i = 0; i < n; i++) { const sd = i % 2, u0 = ((city.time * 0.012 + i / n) % 1), u = sd ? 1 - u0 : u0; curves[sd].getPointAt(u, tmpP); setYaw(im.instanceMatrix.array, i, tmpP.x, tmpP.y, tmpP.z, -LAKE.rot + Math.PI / 2); } im.instanceMatrix.needsUpdate = true; });
+    city.cableCar = Mi;
+  }
+  city.labels.push({ id: 'lake', name: 'Lake bridge and cable car', p: [LAKE.c[0], h(...LAKE.c) + 50, LAKE.c[1]], cam: [LAKE.c[0] - 300, 80, LAKE.c[1] - 200], text: 'A curved footbridge hangs from one leaning pylon across the lake, and a cable car glides along it to an island tower, so the parks on both banks are a short walk apart.', minor: true });
+}
+
+/* ---------------------------------------------------------------- observation wheel on the riverfront */
+function buildWheel(city, Q) {
+  const { ground, mats: M, scene } = city, h = ground.h, C = CORRIDOR(), F = frames(C, false);
+  let best = null; for (let i = 8; i < C.length - 8; i += 2) { const x = C[i][0] + F.N[i][0] * (RIVER_HALF + 62), z = C[i][1] + F.N[i][1] * (RIVER_HALF + 62); if (onRoad(x, z, 70) || city.nearTrack(x, z) < 90 || inLake(x, z, 80) || stationInfo().inFoot(x, z, 60)) continue; const sc = Math.abs(x - 700); if (!best || sc < best.sc) best = { x, z, i, sc }; }
+  if (!best) return;
+  const { x, z, i } = best, y = h(x, z), Rw = 56, hub = Rw + 10, N = F.N[i], grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = Math.atan2(-N[1], N[0]); scene.add(grp);
+  const legs = []; for (const sx of [-1, 1]) for (const sz of [-1, 1]) beamGeo([sx * 10, 0, sz * 30], [sx * 4, hub, 0], 1.8, legs); beamGeo([-6, hub, 0], [6, hub, 0], 2.6, legs);
+  grp.add(new THREE.Mesh(mergeGeometries(legs), M.white));
+  const rim = new THREE.Group(); rim.position.y = hub; grp.add(rim);
+  const led = new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.3, metalness: 0.4, emissive: 0x7ff3ff, emissiveIntensity: 0 });
+  for (const sx of [-2.5, 2.5]) { const t = new THREE.Mesh(new THREE.TorusGeometry(Rw, 0.7, 8, 96), led); t.rotation.y = Math.PI / 2; t.position.x = sx; rim.add(t); }
+  const sp = []; for (let k = 0; k < 24; k++) { const a = k / 24 * TAU; for (const sx of [-2.5, 2.5]) beamGeo([0, 0, 0], [sx, Math.sin(a) * Rw, Math.cos(a) * Rw], 0.25, sp); } rim.add(new THREE.Mesh(mergeGeometries(sp), M.cable));
+  const podG = new THREE.SphereGeometry(2.4, 16, 10); podG.scale(1.4, 1, 1);
+  const pods = new THREE.InstancedMesh(podG, new THREE.MeshPhysicalMaterial({ color: 0xbfe8ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.8, emissive: 0xffd7a0, emissiveIntensity: 0 }), 28); grp.add(pods);
+  city.nightHooks.push((night) => { led.emissiveIntensity = 1.6 * night; led.emissive.setHSL((city.time * 0.03) % 1, 0.8, 0.55); pods.material.emissiveIntensity = 0.5 * night; });
+  city.movers.push(() => { const a0 = city.time * 0.035; rim.rotation.x = a0; for (let k = 0; k < 28; k++) { const a = a0 + k / 28 * TAU; setYaw(pods.instanceMatrix.array, k, 0, hub + Math.sin(a) * (Rw + 3) - 3, Math.cos(a) * (Rw + 3), Math.PI / 2); } pods.instanceMatrix.needsUpdate = true; });
+  city.reserve(x, z, 45); city.wheelPos = [x, y + hub, z];
+  city.labels.push({ id: 'wheel', name: 'Hirakhand Eye', or: 'ହୀରାଖଣ୍ଡ ଚକ୍', p: [x, y + 2 * Rw + 20, z], cam: [x - N[0] * 220 + F.T[i][0] * 120, y + 70, z - N[1] * 220 + F.T[i][1] * 120], text: 'A 120 m observation wheel on the riverfront promenade, with 28 glass pods. Its rim lights change colour at night over the ghats.' });
+}
+
+/* ---------------------------------------------------------------- ferry ghat, canal and boats to Sambalpur and Sonepur */
+function catamaranGeometry() {
+  const parts = [], WH = [0.96, 0.97, 0.98], BL = [0.08, 0.28, 0.55], RD = [0.66, 0.17, 0.16], DK = [0.07, 0.1, 0.13];
+  for (const s of [-3.4, 3.4]) { const hl = new THREE.BoxGeometry(2.4, 2.2, 30); { const p = hl.attributes.position; for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0) p.setX(i, s + (p.getX(i) - s) * (1 - p.getZ(i) / 22)); } hl.translate(0, 0.4, 0); parts.push(colorize(hl.toNonIndexed(), WH)); const st = new THREE.BoxGeometry(2.45, 0.35, 30); st.translate(s, 1.0, 0); parts.push(colorize(st.toNonIndexed(), RD)); }
+  const dk = new THREE.BoxGeometry(9.6, 0.6, 26); dk.translate(0, 1.7, -1); parts.push(colorize(dk.toNonIndexed(), WH));
+  const cab = new THREE.BoxGeometry(8.4, 2.8, 18); cab.translate(0, 3.4, -2); parts.push(colorize(cab.toNonIndexed(), WH));
+  const win = new THREE.BoxGeometry(8.5, 1.1, 17); win.translate(0, 3.6, -2); parts.push(colorize(win.toNonIndexed(), DK));
+  const up = new THREE.BoxGeometry(6, 2.2, 9); up.translate(0, 5.9, 1); parts.push(colorize(up.toNonIndexed(), WH));
+  const bw = new THREE.BoxGeometry(6.1, 0.9, 8.6); bw.translate(0, 6.1, 1); parts.push(colorize(bw.toNonIndexed(), BL));
+  return mergeGeometries(parts);
+}
+function buildFerry(city, Q) {
+  const { ground, mats: M, scene, T } = city, h = ground.h, wl = (x, z) => h(x, z) - WATER_DROP, Cn = CANAL();
+  // canal water and stone banks
+  const wm = new THREE.Mesh(ribbon(Cn, false, -27, 27, wl, 0, 30, { across: 2 }), M.water); { const p = wm.geometry.attributes.position, u = wm.geometry.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 45, p.getZ(i) / 45); } scene.add(wm);
+  const bank = new Acc(); for (const sd of [1, -1]) { wallStrip(Cn, false, sd * 26, -WATER_DROP - 0.6, 0.35, h, 3, bank, hex('#cbb08c'), sd < 0); wallStrip(Cn, false, sd * 26, -WATER_DROP - 0.6, 0.35, h, 3, bank, hex('#cbb08c'), sd > 0); }
+  addMesh(city, bank.geometry(), M.stoneV, false, true);
+  // the ghat: terminal hall with a wave roof, sign and three floating jetties
+  const C = CORRIDOR(), F = frames(C, false); let best = null;
+  for (let i = Math.floor(C.length * 0.55); i < C.length - 6; i += 2) { const x = C[i][0] + F.N[i][0] * (RIVER_HALF + 48), z = C[i][1] + F.N[i][1] * (RIVER_HALF + 48); if (onRoad(x, z, 50) || city.nearTrack(x, z) < 60 || stationInfo().inFoot(x, z, 30) || (city.wheelPos && Math.hypot(x - city.wheelPos[0], z - city.wheelPos[2]) < 180)) continue; best = { x, z, i }; break; }
+  if (!best) return;
+  const { x, z, i } = best, N = F.N[i], Tg = F.T[i], y = h(x, z), grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = Math.atan2(Tg[0], Tg[1]); scene.add(grp);
+  // local frame: z along the river, x = -N (towards the water)
+  const hall = new THREE.Mesh(new THREE.BoxGeometry(26, 9, 96), M.glassHall); hall.position.set(0, 4.5, 0); grp.add(hall);
+  const wave = new THREE.Mesh(new THREE.CylinderGeometry(17, 17, 104, 24, 1, true, -Math.PI / 2, Math.PI), M.white); wave.geometry.rotateX(-Math.PI / 2); wave.scale.set(1, 0.32, 1); wave.position.set(0, 9, 0); grp.add(wave);
+  const signT = canvasTex(1024, 128, (g) => { g.fillStyle = '#0c3b36'; g.fillRect(0, 0, 1024, 128); g.drawImage(T.ikat.image, 0, 0, 1024, 16); g.fillStyle = '#ffd27a'; g.font = 'bold 54px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FERRY GHAT  ·  SAMBALPUR  ·  SONEPUR', 512, 74); });
+  for (const sd of [-1, 1]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(60, 7.5), new THREE.MeshBasicMaterial({ map: signT })); sg.position.set(sd * 13.1, 6, 0); sg.rotation.y = sd * Math.PI / 2; grp.add(sg); }
+  const jet = []; [-30, 0, 30].forEach((zz) => { const b = new THREE.BoxGeometry(48, 1.2, 7); b.translate(-36, -WATER_DROP + 0.5, zz); jet.push(b.toNonIndexed()); const r = new THREE.BoxGeometry(48, 2.6, 0.3); r.translate(-36, -WATER_DROP + 1.6, zz + 3.4); jet.push(r.toNonIndexed()); });
+  const jm = new THREE.Mesh(mergeGeometries(jet), M.concrete); grp.add(jm);
+  grp.traverse((o) => { if (o.isMesh) { o.castShadow = Q.shadows; o.receiveShadow = Q.shadows; } }); city.reserve(x, z, 70);
+  // ferry route: from the jetties into mid-channel, down the corridor and out along the canal
+  const route = [[x - N[0] * (RIVER_HALF + 2), z - N[1] * (RIVER_HALF + 2)]];
+  for (let k = i; k < C.length; k++) route.push(C[k]); for (let k = 1; k < Cn.length; k++) route.push(Cn[k]);
+  const path = pathLookup(resample(route, 8, false)), im = new THREE.InstancedMesh(catamaranGeometry(), M.vehicle, 4); im.frustumCulled = false; im.castShadow = Q.shadows; scene.add(im);
+  const boats = []; for (let k = 0; k < 4; k++) boats.push({ s: k * path.len / 4, dir: k % 2 ? -1 : 1, wait: 0, lane: k % 2 ? -9 : 9 });
+  const tmp = [0, 0, 0, 0];
+  city.movers.push((dt) => { boats.forEach((b, k) => { if (b.wait > 0) b.wait -= dt; else { const v = b.s < 120 || b.s > path.len - 120 ? 4 : 9; b.s += v * dt * b.dir; if (b.s >= path.len - 2) { b.dir = -1; b.wait = 6; } if (b.s <= 2) { b.dir = 1; b.wait = 22; } }
+    b.lane += ((b.dir > 0 ? 9 : -9) - b.lane) * Math.min(1, dt * 0.4); path.at(b.s, tmp); const px = tmp[0] + tmp[3] * b.lane * clamp(b.s / 60, 0, 1), pz = tmp[1] - tmp[2] * b.lane * clamp(b.s / 60, 0, 1);
+    setYaw(im.instanceMatrix.array, k, px, wl(px, pz) + 0.2, pz, Math.atan2(tmp[2], tmp[3]) + (b.dir < 0 ? Math.PI : 0)); }); im.instanceMatrix.needsUpdate = true; });
+  city.trackers.ferry = () => { const b = boats[1]; path.at(b.s, tmp); const v = new THREE.Vector3(tmp[0], h(tmp[0], tmp[1]), tmp[1]); v.userData = { yaw: Math.atan2(tmp[2], tmp[3]) }; return v; };
+  city.ferryGhat = [x, y, z];
+  city.labels.push({ id: 'ferry', name: 'Ferry ghat', or: 'ଡଙ୍ଗା ଘାଟ୍', p: [x, y + 30, z], cam: [x - N[0] * 220 + Tg[0] * 160, y + 60, z - N[1] * 220 + Tg[1] * 160], text: 'Catamaran ferries leave the riverfront for Sambalpur and Sonepur. They run east down the blue-green corridor and along a proposed canal to the Mahanadi, then upstream to Sambalpur or downstream to Sonepur. The city is not on the Mahanadi itself, so the canal is part of the proposal.' });
+}
+
+/* ---------------------------------------------------------------- smart expressway, EV plaza */
+function buildSmartHighway(city, Q) {
+  const { ground, mats: M, scene } = city, h = ground.h, solid = [], signs = [], studs = [];
+  const mkSign = (lines) => canvasTex(512, 128, (g) => { g.fillStyle = '#0f4a2f'; g.fillRect(0, 0, 512, 128); g.strokeStyle = '#f4f4f4'; g.lineWidth = 4; g.strokeRect(6, 6, 500, 116); g.fillStyle = '#ffffff'; g.font = 'bold 36px sans-serif'; g.textAlign = 'center'; lines.forEach((l, i) => g.fillText(l, 256, 52 + i * 44)); });
+  const led = canvasTex(256, 128, (g) => { g.fillStyle = '#05070a'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#ffb020'; g.font = 'bold 40px monospace'; g.textAlign = 'center'; g.fillText('100', 70, 80); g.fillStyle = '#5dff7a'; g.fillText('↓ ↓', 180, 80); });
+  const signMats = { e: new THREE.MeshBasicMaterial({ map: mkSign(['Sonepur  ·  Boudh  →', 'Smart expressway']) }), w: new THREE.MeshBasicMaterial({ map: mkSign(['Bargarh  ·  Padampur  →', 'Smart expressway']) }), led: new THREE.MeshBasicMaterial({ map: led, toneMapped: false }) };
+  const signGeo = { e: [], w: [], led: [] }, solar = new Acc();
+  HIGHWAYS.filter((hw) => hw.id === 'e' || hw.id === 'w').forEach((hw) => {
+    const P = hw.road, F = frames(P, false), offs = laneOffsets('hwy');
+    let next = 380; for (let i = 0; i < P.length; i++) { if (F.S[i] < next) continue; next += 700; const [x, z] = P[i], N = F.N[i], y = h(x, z), Wd = HWY_W / 2 + 2.2;
+      const at = (lat, yy) => [x + N[0] * lat, y + yy, z + N[1] * lat];
+      beamGeo(at(Wd, 0), at(Wd, 8.5), 0.6, solid); beamGeo(at(-Wd, 0), at(-Wd, 8.5), 0.6, solid); beamGeo(at(-Wd, 8.2), at(Wd, 8.2), 0.8, solid, 1.6);
+      const yaw = Math.atan2(F.T[i][0], F.T[i][1]); (city.gantries = city.gantries || []).push({ hw: hw.id, x, z, y, T: F.T[i], N, s: F.S[i] });
+      [[-9, hw.id], [3, 'led'], [9, 'led']].forEach(([lat, k], j) => { const g = new THREE.PlaneGeometry(k === 'led' ? 4.5 : 9, k === 'led' ? 2.4 : 3.6); g.rotateY(yaw + Math.PI); const [sx, sy, sz] = at(lat, 7.2); g.translate(sx - F.T[i][0] * 0.9, sy, sz - F.T[i][1] * 0.9); signGeo[k].push(g); });
+    }
+    for (let i = 0; i < P.length; i += 2) { if (F.S[i] < 60) continue; const [x, z] = P[i], N = F.N[i]; offs.forEach((o, j) => { if (j === offs.length - 1) return; const oo = (o + offs[j + 1]) / 2; if (Math.abs(offs[j + 1] - o) > 5) return; studs.push(x + N[0] * oo, h(x, z) + 0.35, z + N[1] * oo); }); }
+    // solar noise barriers on the first stretch outside the ring
+    const stretch = P.filter((p, i) => F.S[i] > 120 && F.S[i] < 1500);
+    if (stretch.length > 2) for (const sd of [1, -1]) wallStrip(stretch, false, sd * (HWY_W / 2 + 3.4), 0.6, 4.4, h, 6, solar, [1, 1, 1], sd < 0);
+  });
+  if (solid.length) addMesh(city, mergeGeometries(solid), M.metal);
+  Object.entries(signGeo).forEach(([k, list]) => { if (!list.length) return; const m = new THREE.Mesh(mergeGeometries(list), signMats[k]); scene.add(m); });
+  if (solar.count) { const sm = addMesh(city, solar.geometry(), M.solar.clone()); sm.material.side = THREE.DoubleSide; }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(studs, 3));
+  const smat = new THREE.PointsMaterial({ map: city.T.glow, color: 0x6ff7ff, size: 2.2, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }); const sp = new THREE.Points(sg, smat); sp.frustumCulled = false; scene.add(sp);
+  city.nightHooks.push((night) => { smat.opacity = 0.9 * night; });
+  // EV charging plaza with solar canopies beside the eastern expressway
+  const hw = HIGHWAYS.find((x) => x.id === 'e'), P = hw.road, F = frames(P, false); let k = 0; while (k < P.length - 1 && F.S[k] < 1500) k++;
+  const N = F.N[k], [ex, ez] = [P[k][0] + N[0] * (HWY_W / 2 + 48), P[k][1] + N[1] * (HWY_W / 2 + 48)];
+  if (!onRoad(ex, ez, 30)) { const ey = h(ex, ez), grp = new THREE.Group(); grp.position.set(ex, ey, ez); grp.rotation.y = Math.atan2(F.T[k][0], F.T[k][1]); scene.add(grp);
+    { const ap = new THREE.Mesh(flatStrip(70, 130), M.apron); ap.position.y = 0.25; grp.add(ap); }
+    const canG = [], posts = []; for (let r2 = 0; r2 < 3; r2++) { const g = new THREE.BoxGeometry(14, 0.3, 110); g.rotateZ(0.12); g.translate(-22 + r2 * 22, 5.2, 0); canG.push(g.toNonIndexed()); for (let zz = -48; zz <= 48; zz += 24) beamGeo([-22 + r2 * 22, 0, zz], [-22 + r2 * 22, 5, zz], 0.4, posts); }
+    const cm = new THREE.Mesh(mergeGeometries(canG), M.solar); cm.castShadow = Q.shadows; grp.add(cm); grp.add(new THREE.Mesh(mergeGeometries(posts), M.metal));
+    const shop = new THREE.Mesh(new THREE.BoxGeometry(22, 6, 30), M.glassHall); shop.position.set(26, 3, 40); grp.add(shop);
+    const cars = new THREE.InstancedMesh(trafficCarGeometry('car'), M.vehicle, 18); const pal = ['#f4f4f2', '#1d1f22', '#c7ccd1', '#8a1f24', '#1f3f7a'].map((c) => new THREE.Color(c));
+    for (let n = 0; n < 18; n++) { const r2 = n % 3, zz = -45 + Math.floor(n / 3) * 18; setYaw(cars.instanceMatrix.array, n, -22 + r2 * 22 + 3, 0.25, zz, Math.PI / 2); cars.setColorAt(n, pal[n % 5]); } grp.add(cars);
+    city.reserve(ex, ez, 80); city.evPlaza = [ex, ey, ez]; }
+  const G0 = (city.gantries || []).filter((g) => g.hw === 'e' && g.s > 900)[0], gx = G0 ? G0.x : -1800, gz = G0 ? G0.z : 0;
+  city.labels.push({ id: 'smart', name: 'Smart expressway', p: [gx, h(gx, gz) + 30, gz], cam: G0 ? [gx - G0.T[0] * 140 + G0.N[0] * 40, h(gx, gz) + 30, gz - G0.T[1] * 140 + G0.N[1] * 40] : [gx + 160, 40, gz - 90], text: 'The east-west expressway has overhead gantries with variable speed signs, glowing lane studs for night driving, solar panels along the noise barriers and an EV charging plaza under solar canopies.', minor: true });
+}
+
+/* ---------------------------------------------------------------- wind and solar */
+function buildRenewables(city, Q) {
+  const { ground, mats: M, scene } = city, h = ground.h;
+  // solar farm south-west of the city, panels tilted south at the site's latitude
+  const sc = polar(3400, 222), rows = [], ang = 0; city.reserve(sc[0], sc[1], 430);
+  for (let r = -30; r <= 30; r++) for (let c = -26; c <= 26; c++) { const x = sc[0] + c * 13.5, z = sc[1] + r * 7.5; if (Math.hypot(x - sc[0], (z - sc[1]) * 1.4) > 360 || onRoad(x, z, 10) || inWater(x, z)) continue; rows.push([x, z]); }
+  const pg = new THREE.BoxGeometry(12, 0.15, 4); pg.rotateX(21 * D2R); pg.translate(0, 1.6, 0);
+  const pim = new THREE.InstancedMesh(pg, M.solar, rows.length); rows.forEach(([x, z], i) => setYaw(pim.instanceMatrix.array, i, x, h(x, z), z, ang)); pim.receiveShadow = Q.shadows; scene.add(pim);
+  // wind turbines on the higher ground to the west
+  const sites = []; for (let k = 0; k < 14; k++) { const [x, z] = polar(4700 + (k % 3) * 650, 245 + k * 5.2); if (city.blocked(x, z, 60, { country: true }) || onRoad(x, z, 40)) continue; sites.push([x, z]); city.reserve(x, z, 70); }
+  const towerG = new THREE.CylinderGeometry(1.4, 2.4, 92, 12); towerG.translate(0, 46, 0); const nacG = new THREE.BoxGeometry(3.4, 3.6, 10); nacG.translate(0, 93.5, -1.5);
+  const tw = new THREE.InstancedMesh(mergeGeometries([towerG.toNonIndexed(), nacG.toNonIndexed()]), M.marble, sites.length); const face = 230 * D2R; sites.forEach(([x, z], i) => setYaw(tw.instanceMatrix.array, i, x, h(x, z), z, face)); tw.castShadow = Q.shadows; scene.add(tw);
+  const bladeG = new THREE.BoxGeometry(2.2, 46, 0.5); { const p = bladeG.attributes.position; for (let i = 0; i < p.count; i++) { const yy = p.getY(i); p.setX(i, p.getX(i) * (1 - (yy + 23) / 46 * 0.75)); } } bladeG.translate(0, 23, 0);
+  const bl = new THREE.InstancedMesh(bladeG, M.marble, sites.length * 3); bl.frustumCulled = false; scene.add(bl);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), qa = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
+  city.movers.push(() => { sites.forEach(([x, z], i) => { const fx = Math.sin(face), fz = Math.cos(face); for (let b = 0; b < 3; b++) { const a = city.time * 1.1 + i * 0.7 + b * TAU / 3; e.set(0, face, 0); q.setFromEuler(e); qa.setFromAxisAngle(v.set(0, 0, 1), a); q.multiply(qa); m4.compose(v.set(x + fx * 4, h(x, z) + 93.5, z + fz * 4), q, one); bl.setMatrixAt(i * 3 + b, m4); } }); bl.instanceMatrix.needsUpdate = true; });
+  city.energy = { solar: sc, wind: sites[Math.floor(sites.length / 2)] || sc };
+  city.labels.push({ id: 'energy', name: 'Solar and wind farms', p: [sc[0], h(...sc) + 40, sc[1]], cam: [sc[0] + 420, 160, sc[1] - 380], text: 'A solar farm on the plain south-west of the city and a line of wind turbines on the higher ground to the west supply clean power to the metro, the trams and the street lights.', minor: true });
 }
 
 /* ================================================================ city view page */
@@ -1442,12 +1831,19 @@ function tourShots(city) {
     { name: 'The civic square', sub: 'Twelve pavilions with pidha roofs and a shaded ceremonial axis', dur: 11, fn: (t) => { const r = lerp(560, 230, ease(t)); return { p: V(0, h(0, r) + lerp(22, 30, t), r), l: V(0, h(0, 0) + 50, 0) }; } },
     { name: 'The city tram', sub: 'Trams run on the inner ring, with stops at every boulevard', dur: 11, fn: (t) => { const p = city.trackers.tram ? city.trackers.tram() : V(0, 0, -R.inner), yaw = p.userData ? p.userData.yaw : 0, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 34 + fz * 22, p.y + 13, p.z - fz * 34 - fx * 22), l: V(p.x + fx * 30, p.y + 2, p.z + fz * 30) }; } },
     { name: 'Hira Tower', sub: 'A diamond crown beside Central station', dur: 12, fn: (t) => { const c = HIRA_TOWER, a = lerp(120, 200, t) * D2R, gy = h(c[0], c[1]); return { p: V(c[0] + Math.sin(a) * 210, gy + lerp(40, 330, ease(t)), c[1] - Math.cos(a) * 210), l: V(c[0], gy + lerp(120, 250, t), c[1]) }; } },
-    { name: 'Central station', sub: 'The bullet train from Bhawanipatna to Sundargarh stops here', dur: 12, fn: (t) => { const p = city.trackers.bullet(), yaw = p.userData.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 90 + fz * 60, p.y + 28, p.z - fz * 90 - fx * 60), l: V(p.x + fx * 40, p.y, p.z + fz * 40) }; } },
+    { name: 'Central station', sub: 'A field of folded white diamonds over the concourse, each with a Saptapari skylight', dur: 13, fn: (t) => { const SI = stationInfo(), c = SI.world(0, 0), a = lerp(200, 290, t) * D2R, gy = h(c[0], c[1]), r = lerp(420, 300, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(150, 95, ease(t)), c[1] - Math.cos(a) * r), l: V(c[0], gy + 18, c[1]) }; } },
+    { name: 'The bullet train', sub: 'From Bhawanipatna to Sundargarh, stopping at Central station', dur: 10, fn: (t) => { const p = city.trackers.bullet(), yaw = p.userData.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 90 + fz * 60, p.y + 28, p.z - fz * 90 - fx * 60), l: V(p.x + fx * 40, p.y, p.z + fz * 40) }; } },
+    { name: 'City metro', sub: 'A driverless elevated loop on the third ring road', dur: 11, fn: (t) => { const p = city.trackers.metro(), yaw = p.userData.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 70 - fz * 40, p.y + 22, p.z - fz * 70 + fx * 40), l: V(p.x + fx * 30, p.y, p.z + fz * 30) }; } },
     { name: 'The blue-green corridor', sub: 'Ponds, a lake and a planted channel hold monsoon water on the lowest ground', dur: 13, fn: (t) => { const s = lerp(0.22, 0.6, t) * CP.len; CP.at(s, tmp); const x = tmp[0], z = tmp[1], fx = tmp[2], fz = tmp[3]; CP.at(s + 160, tmp); return { p: V(x - fz * 30, h(x, z) + 26, z + fx * 30), l: V(tmp[0], h(tmp[0], tmp[1]) + 4, tmp[1]) }; } },
+    { name: 'Hirakhand Eye and the ferry ghat', sub: 'An observation wheel on the riverfront, and catamarans for Sambalpur and Sonepur', dur: 13, fn: (t) => { const w = city.wheelPos || [0, 0, 0], F = city.labels.find((q) => q.id === 'ferry'), g = F ? F.p : w, c = [(w[0] + g[0]) / 2, (w[2] + g[2]) / 2], gy = h(c[0], c[1]), a = lerp(140, 200, t) * D2R, r = lerp(470, 400, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(95, 120, t), c[1] - Math.cos(a) * r), l: V(c[0], gy + 35, c[1]) }; } },
+    { name: 'Cable-stayed bridges', sub: 'White pylons carry the boulevards over the corridor', dur: 10, fn: (t) => { const p = city.pylons && city.pylons[0] || [0, 0, 0], a = lerp(200, 260, t) * D2R; return { p: V(p[0] + Math.sin(a) * 200, h(p[0], p[2]) + 45, p[2] - Math.cos(a) * 200), l: V(p[0], h(p[0], p[2]) + 25, p[2]) }; } },
     { name: 'University and health quarter', sub: 'Courtyards in laterite red, a clock tower and a teaching hospital', dur: 10, fn: orbit(polar(880, 90), 380, 330, 170, 120, 30, 75, 20) },
-    { name: 'The airport', sub: 'Runways set across the approach so flights miss the city', dur: 12, fn: (t) => { const p = city.trackers.plane(); const c = AIRPORT.rw[0]; return { p: V(c[0] - AIRPORT.u[0] * 760 + AIRPORT.v[0] * 150, h(c[0], c[1]) + 150, c[1] - AIRPORT.u[1] * 760 + AIRPORT.v[1] * 150), l: p }; } },
+    { name: 'The Saptapari airport', sub: 'Four stepped-cross terminals around a loop road, in the shape of the Koshal emblem', dur: 14, fn: (t) => { const c = AIRPORT.cta, gy = h(c[0], c[1]), a = (lerp(-20, 50, t) + 225) * D2R, r = lerp(1150, 900, ease(t)); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(720, 520, ease(t)), c[1] - Math.cos(a) * r), l: V(c[0], gy, c[1]) }; } },
+    { name: 'Departures', sub: 'Two parallel runways beyond the terminals, away from the city', dur: 10, fn: (t) => { const p = city.trackers.plane(); const c = AIRPORT.rw[0]; return { p: V(c[0] - AIRPORT.u[0] * 760 + AIRPORT.v[0] * 150, h(c[0], c[1]) + 150, c[1] - AIRPORT.u[1] * 760 + AIRPORT.v[1] * 150), l: p }; } },
     { name: 'Garden neighbourhoods', sub: 'Homes, schools and markets within a short walk of the tram', dur: 11, fn: (t) => { const r = lerp(640, 1150, t), a = 240 * D2R + 0.02; return { p: V(Math.sin(a) * r, h(0, -r) + 11, -Math.cos(a) * r), l: V(Math.sin(a) * (r + 120), h(0, -r) + 8, -Math.cos(a) * (r + 120)) }; } },
     { name: 'Cricket stadium', sub: 'Beside the east-west expressway, outside the outer ring', dur: 10, fn: orbit(STADIUM.c, 330, 280, 160, 110, 300, 350, 10) },
+    { name: 'Smart expressway', sub: 'Gantries, glowing lane studs, solar noise barriers and EV charging', dur: 10, fn: (t) => { const g = (city.gantries || []).filter((q) => q.hw === 'e' && q.s > 900)[0]; if (!g) return { p: V(2400, 80, 300), l: V(2800, 10, 0) }; const d = lerp(170, 40, ease(t)); return { p: V(g.x - g.T[0] * d + g.N[0] * 9, g.y + lerp(22, 12, t), g.z - g.T[1] * d + g.N[1] * 9), l: V(g.x + g.T[0] * 160, g.y + 6, g.z + g.T[1] * 160) }; } },
+    { name: 'Solar and wind', sub: 'Clean power for the metro, the trams and the street lights', dur: 11, fn: (t) => { const L = city.labels.find((q) => q.id === 'energy'); const p = L ? L.p : [-2275, 0, 2527], gy = h(p[0], p[2]), a = lerp(185, 235, t) * D2R, r = lerp(430, 330, t); return { p: V(p[0] + Math.sin(a) * r, gy + lerp(110, 70, t), p[2] - Math.cos(a) * r), l: V(p[0], gy + 4, p[2]) }; } },
     { name: 'Hirakhand by night', sub: 'Lit windows, street lights and the Assembly\'s floodlit spire', dur: 13, fn: orbit([0, 0], 1500, 1200, 520, 380, 120, 160, 40), night: true }
   ];
   return shots;
@@ -1512,7 +1908,7 @@ function mountCity(root, opts = {}) {
     const grid = el('div', { class: 'hkCards' });
     city.labels.filter((l) => !l.id.startsWith('pav') || l.id === 'pav1').forEach((lab) => grid.appendChild(el('article', { class: 'hkCard', 'data-id': lab.id }, el('h3', null, lab.name, lab.or ? el('small', { lang: 'spv' }, lab.or) : null), el('p', null, lab.text), el('button', { type: 'button', class: 'hkBtn hkSmall', onclick: () => flyTo(lab) }, tr('fly', L)))));
     info.appendChild(grid);
-    info.appendChild(el('p', { class: 'hkNote' }, 'An interpretive 3D concept built from the master plan on the ', el('a', { href: '#/capital' }, 'Capital page'), ': a civic centre around a public garden, an inner and an outer ring road, twelve boulevards, Central station, the northeast airport, the university and health quarter and the blue-green corridor. The ground is the real terrain of the site at 21.055° N, 83.459° E (SRTM elevation from Terrain Tiles on AWS, about 160 m above sea level). Buildings, landmarks and traffic are illustrations, not designs.'));
+    info.appendChild(el('p', { class: 'hkNote' }, 'An interpretive 3D concept built from the master plan on the ', el('a', { href: '#/capital' }, 'Capital page'), ': a civic centre around a public garden, an inner and an outer ring road, twelve boulevards, Central station, the northeast airport, the university and health quarter and the blue-green corridor. Added to it, borrowing the best of cities around the world: a Saptapari-shaped airport with terminals around a loop road, a station with a folded diamond roof, a driverless metro, cable-stayed bridges, a lake cable car, an observation wheel, a ferry ghat for Sambalpur and Sonepur by a proposed canal to the Mahanadi, a smart expressway and solar and wind farms. The ground is the real terrain of the site at 21.055° N, 83.459° E (SRTM elevation from Terrain Tiles on AWS, about 160 m above sea level). Buildings, landmarks and traffic are illustrations, not designs.'));
     boot.remove(); stage.classList.add('hkReady');
     last = performance.now(); loop();
   }
@@ -1745,7 +2141,7 @@ function mountRace(root, opts = {}) {
       const s0 = trackAt(tk, sd > 0 ? 40 : -45, {}), px = s0.x + s0.nx * sd * (TRACK_HALF + 6), pz = s0.z + s0.nz * sd * (TRACK_HALF + 6); st.position.set(px, h(px, pz), pz); st.rotation.y = Math.atan2(s0.tx, s0.tz) + Math.PI / 2 * sd; st.rotation.y = Math.atan2(-s0.nx * sd, -s0.nz * sd); scene.add(st); }
     // checkpoint arches
     const archM = city.mats.ikatPanel;
-    for (let q = 1; q < 4; q++) { const a = trackAt(tk, tk.len * q / 4, {}), ar = new THREE.Mesh(new THREE.TorusGeometry(TRACK_HALF + 1.2, 0.7, 8, 32, Math.PI), archM); ar.position.set(a.x, h(a.x, a.z), a.z); ar.rotation.y = Math.atan2(a.tx, a.tz) + Math.PI / 2; ar.castShadow = Q.shadows; scene.add(ar); }
+    for (let q = 1; q < 4; q++) { const a = trackAt(tk, tk.len * q / 4, {}), ar = new THREE.Mesh(new THREE.TorusGeometry(TRACK_HALF + 1.2, 0.7, 8, 32, Math.PI), archM); ar.position.set(a.x, h(a.x, a.z), a.z); ar.rotation.y = Math.atan2(a.tx, a.tz); ar.castShadow = Q.shadows; scene.add(ar); }
     // boost pads on the straights
     const padTex = canvasTex(64, 128, (g) => { g.fillStyle = 'rgba(0,0,0,0)'; g.clearRect(0, 0, 64, 128); g.strokeStyle = '#7ff3ff'; g.lineWidth = 10; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(6, 40 + i * 34); g.lineTo(32, 14 + i * 34); g.lineTo(58, 40 + i * 34); g.stroke(); } }, { clamp: true });
     const padM = new THREE.MeshBasicMaterial({ map: padTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, color: 0x9ff8ff, polygonOffset: true, polygonOffsetFactor: -7, polygonOffsetUnits: -7 });
@@ -1988,7 +2384,7 @@ function mountRace(root, opts = {}) {
   const ro = new ResizeObserver(() => { if (city) city.resize(stage.clientWidth, stage.clientHeight); }); ro.observe(stage);
   renderMenu();
   setTimeout(() => { if (!alive) return; try { ensureWorld(); city.setHour(TRACKS[sel.track].hour); } catch (e) { console.error(e); menu.prepend(el('p', { class: 'hrKeysHelp' }, 'Your browser could not start 3D graphics.')); return; } menuCam(); }, 80);
-  function menuCam() { if (!alive) return; if (state === 'menu' && city && !cars.length) { const t = performance.now() / 1000, a = trackAt(track, 0, {}), r = 60; city.camera.position.set(a.x + Math.sin(t * 0.12) * r, city.ground.h(a.x, a.z) + 22, a.z + Math.cos(t * 0.12) * r); city.camera.lookAt(a.x, city.ground.h(a.x, a.z) + 4, a.z); city.focus.set(a.x, 0, a.z); } setTimeout(menuCam, 30); }
+  function menuCam() { if (!alive) return; if (state === 'menu' && city && !cars.length) { const t = performance.now() / 1000, mc = /menucp=(\d)/.exec(location.hash), a = trackAt(track, mc ? track.len * (+mc[1]) / 4 : 0, {}), r = 60; city.camera.position.set(a.x + Math.sin(t * 0.12) * r, city.ground.h(a.x, a.z) + 22, a.z + Math.cos(t * 0.12) * r); city.camera.lookAt(a.x, city.ground.h(a.x, a.z) + 4, a.z); city.focus.set(a.x, 0, a.z); } setTimeout(menuCam, 30); }
   lastFrame = performance.now(); frame();
   return {
     destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur); if (audio) audio.close(); if (city) city.destroy(); root.innerHTML = ''; },
@@ -2008,4 +2404,9 @@ export function __test(canvas, o = {}) {
   for (let i = 0; i < (o.steps || 3); i++) city.update(0.5);
   city.render();
   return { build: Math.round(t1 - t0), render: Math.round(performance.now() - t1), trees: city.treeCount, lamps: city.lampCount, traffic: city.trafficCount, buildings: city.buildings.length, tris: city.renderer.info.render.triangles, calls: city.renderer.info.render.calls };
+}
+export function __info(canvas) {
+  const city = createCity(canvas, { hour: 15, quality: { shadows: false, bloom: false } });
+  const SI = stationInfo();
+  return { station: [Math.round(SI.x), Math.round(SI.z), +SI.dev.toFixed(2), +(SI.ang / D2R).toFixed(1)], wheel: city.wheelPos && city.wheelPos.map(Math.round), ferry: city.ferryGhat && city.ferryGhat.map(Math.round), pylons: (city.pylons || []).map((p) => p.map(Math.round)), runs: (city.bridgeRuns || []).map((b) => b.key + ':' + Math.round(frames(b.pts, false).len)), ev: city.evPlaza && city.evPlaza.map(Math.round), energy: city.energy, cable: !!city.cableCar, labels: city.labels.map((l) => l.id + '@' + l.cam.map(Math.round).join(',') + '>' + l.p.map(Math.round).join(',')) };
 }

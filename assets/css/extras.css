@@ -393,7 +393,7 @@
 .gmShieldNow{background:#f7d26a!important;color:#2b2208!important;border:1.5px solid #2b2208}
 .gmShieldPlan{background:#0b2624!important;color:#ffb25a!important;border:1.5px solid #ffb25a}
 .gmFar .gmShieldPlan,.gmFar .gmLabHub.gmHub-heli{opacity:0;pointer-events:none}
-.gmNoHubs .gmLabHub,.gmNoHwy .gmShieldNow,.gmNoPlan .gmShieldPlan{display:none!important}
+.gmLabFerry i{background:#14a394}.gmNoFerry .gmLabFerry,.gmNoHubs .gmLabHub:not(.gmLabFerry),.gmNoHwy .gmShieldNow,.gmNoPlan .gmShieldPlan{display:none!important}
 .gmStatus{display:inline-block;margin:2px 0 8px!important;padding:3px 10px;border-radius:20px;font-size:.76rem!important;font-weight:720}
 .gmStatus.gmSt-now{background:#fdf1c8;color:#6b5418}.gmStatus.gmSt-build{background:#2b2b2b;color:#ffd23a}.gmStatus.gmSt-plan{background:#ffe3d1;color:#8a3a10}
 
