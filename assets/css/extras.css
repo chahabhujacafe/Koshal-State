@@ -285,11 +285,11 @@
 .knGroupsRow{margin-bottom:20px}.knGroupsRow .chips{margin:0}
 .knGroups button{font-size:.86rem;padding:8px 13px}
 .knBtn3d{white-space:nowrap}
-.knLayout{grid-template-columns:minmax(0,1.6fr) minmax(260px,.62fr)}
+.knLayout{grid-template-columns:minmax(0,2fr) minmax(250px,.6fr)}
 .knMapBox{background:#e9efe9;padding:10px}
-.knMap{display:block;width:100%;height:auto;max-height:86vh;border-radius:calc(var(--radius) - 8px);background:#dfe8e1}
+.knMap{display:block;width:100%;height:auto;border-radius:calc(var(--radius) - 8px);background:#dfe8e1}
 .knRelief{opacity:.82;filter:saturate(.3) brightness(1.08) contrast(.9)}
-.knDistricts path{fill:#fbfaf3;fill-opacity:.38;stroke:#5f7f75;stroke-width:1.6;stroke-dasharray:6 4}
+.knDistricts path{fill:#fbfaf3;fill-opacity:.5;stroke:#5f7f75;stroke-width:1.6;stroke-dasharray:6 4}
 .knRivers polyline{fill:none;stroke:#5fb4c8;stroke-linejoin:round;stroke-linecap:round}
 .knLine{cursor:pointer;transition:opacity .2s}
 .knLine:focus-visible{outline:none}

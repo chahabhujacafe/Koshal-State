@@ -399,9 +399,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   };
   const STYLE = it => {
     const k = it.kind, st = it.status;
-    if (k === 'rail') return st === 'now' ? { w: it.tracks >= 2 ? 0.95 : 0.6, tex: TEX.rail(it.tracks >= 2 ? 2 : 1), tile: 1.2, lift: 0.16, bank: 0x857563, group: 'railnet' }
-      : st === 'build' ? { w: 0.75, tex: TEX.railBuild(), tile: 1.6, lift: 0.17, bank: 0x9c7b58, group: 'railnet' }
-        : { w: it.tracks >= 2 ? 1.0 : 0.68, tex: TEX.railNew(it.tracks >= 2 ? 2 : 1), tile: 1.2, lift: 0.19, bank: 0xb5aa98, group: 'railnet', newRail: true };
+    if (k === 'rail') return st === 'now' ? { w: it.tracks >= 2 ? 0.95 : 0.6, tex: TEX.rail(it.tracks >= 2 ? 2 : 1), tile: 1.2, lift: 0.16, bank: 0x6f6658, group: 'railnet' }
+      : st === 'build' ? { w: 0.75, tex: TEX.railBuild(), tile: 1.6, lift: 0.17, bank: 0x8a6c4d, group: 'railnet' }
+        : { w: it.tracks >= 2 ? 1.0 : 0.68, tex: TEX.railNew(it.tracks >= 2 ? 2 : 1), tile: 1.2, lift: 0.19, bank: 0x7d7568, group: 'railnet', newRail: true };
     if (st === 'build') return { w: 1.9, tex: TEX.build(), tile: 4, lift: 0.2, bank: 0x8f6a45, group: 'plan' };
     if (k === 'nh') return it.lanes >= 4 ? { w: 1.65, tex: TEX.nh4(), tile: 6, lift: 0.12, bank: 0x7f7a5c, group: 'hwy' } : { w: 1.15, tex: TEX.nh2(), tile: 5, lift: 0.1, bank: 0x7f7a5c, group: 'hwy' };
     if (k === 'sx') return { w: 1.9, tex: TEX.nh4(), tile: 6, lift: 0.14, bank: 0x7c7a52, group: 'hwy' };
@@ -420,7 +420,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       if (pts.length >= 4 && !closed) pts = smooth(pts);
       if (it.status !== 'now' || it.kind === 'nh' || it.kind === 'sx' || it.kind === 'rail') pts = bridgeLift(pts, riverSegs, (S.group === 'railnet' ? 0.8 : 0.9) + ex * 0.045);
       grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
-      if (!S.thin) grp.add(skirts(pts, S.w, 0.45 + ex * 0.015, S.bank, 0.55));
+      if (!S.thin) grp.add(skirts(pts, S.w, S.group === 'railnet' ? 0.3 + ex * 0.01 : 0.45 + ex * 0.015, S.bank, S.group === 'railnet' ? 0.35 : 0.55));
       grp.add(piers(pts, 0.9, S.group === 'railnet' ? 0xcfcac0 : 0xbdb8ad, S.group === 'railnet' ? 0.12 : 0.15));
       if (NET_TRAFFIC.has(it.id)) addTraffic(grp, pts, S.w, 16);
       if (NET_TRAINS[it.id]) addFreight(grp, pts, NET_TRAINS[it.id]);
@@ -448,7 +448,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
   }
   function airport(it) { // runway, taxiway, apron, terminal and tower; size 1 airstrip … 3 main airport
-    const g = new THREE.Group(), L2 = [0, 3.2, 4.6, 6.2][it.size || 1], W2 = it.size >= 3 ? 0.55 : 0.42;
+    const g = new THREE.Group(), L2 = [0, 2.2, 3.0, 3.8][it.size || 1], W2 = it.size >= 3 ? 0.55 : 0.42;
     const rw = new THREE.Mesh(new THREE.PlaneGeometry(W2, L2), new THREE.MeshStandardMaterial({ map: TEX.runway(), roughness: 0.9 })); rw.rotation.x = -Math.PI / 2; g.add(rw);
     const tw = new THREE.Mesh(new THREE.PlaneGeometry(0.16, L2 * 0.8), new THREE.MeshStandardMaterial({ color: 0x505356, roughness: 1 })); tw.rotation.x = -Math.PI / 2; tw.position.set(0.55, 0.01, 0); g.add(tw);
     const ap = new THREE.Mesh(new THREE.PlaneGeometry(0.9, L2 * 0.3), new THREE.MeshStandardMaterial({ color: 0x6d7073, roughness: 1 })); ap.rotation.x = -Math.PI / 2; ap.position.set(1.1, 0.01, 0); g.add(ap);
@@ -465,7 +465,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       body.rotation.z = Math.PI / 2; pl.add(body); const wing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.32), new THREE.MeshStandardMaterial({ color: 0xdadde0 })); pl.add(wing);
       pl.position.set(1.15, 0.05, (i - (it.size || 1) / 2) * 0.34); g.add(pl);
     }
-    g.rotation.y = (it.id.charCodeAt(2) % 5) * 0.35 + 0.6; return g;
+    g.rotation.y = -((it.hdg != null ? it.hdg : 30 + (it.id.charCodeAt(2) % 5) * 25) * Math.PI / 180); return g; // runway heading, degrees from north
   }
   function logisticsPark(it) { // sheds, a rail siding and container stacks
     const g = new THREE.Group(), shed = new THREE.MeshStandardMaterial({ color: 0xdfe2e4, roughness: 0.6, metalness: 0.2 }), roof = new THREE.MeshStandardMaterial({ color: 0x3b6ea5, roughness: 0.5 });

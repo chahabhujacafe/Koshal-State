@@ -40,7 +40,7 @@
     ['hub', ['Logistics parks', 'ମାଲ୍ ପାର୍କ'], ['hub'], '#7a4fb0'], ['heli', ['Helipads', 'ହେଲିପ୍ୟାଡ୍'], ['heli'], '#d23c3c']
   ];
   var GAPS = [
-    ['No direct road from Kalahandi to Boudh.', 'Trips go round through Balangir and Sonepur because there is no Tel bridge between Kantamal and Narla.', 'tel-valley'],
+    ['No direct road from Kalahandi to Boudh.', 'Trips go round through Balangir and Sonepur, because no highway runs through Narla and Kantamal.', 'tel-valley'],
     ['Nuapada and Kalahandi meet only on narrow roads.', 'There is no fast road from Khariar to Titlagarh and Kesinga.', 'south-lateral'],
     ['The Hirakud reservoir is a 60 km wall.', 'Bargarh’s farms reach the Ib valley mines and plants only by going round through Sambalpur.', 'hirakud-bridge'],
     ['The east side has no north–south highway.', 'Bonaigarh, Deogarh and Athmallik are linked only by two-lane roads through the hills.', 'east-spine'],
@@ -152,7 +152,7 @@
       if (st === 'build' && k !== 'rail') return [['#2b2b2b', 9.5], ['url(#knHatch)', 6.5]];
       if (k === 'xway') return [['#fffdf6', 15], ['#6b2f14', 11.5], ['#f6a75a', 8.5], ['#fff8ec', 1.4, '7 6']];
       if (k === 'corr' || k === 'ring') return [['#fffdf6', 12], ['#7a3510', 9], ['#ff9b5c', 6.4], ['#fff8ec', 1.1, '6 6']];
-      if (k === 'rural') return [['#fffdf6', 6.8], ['#8b6a43', 4.6], ['#fff1d8', 2.6]];
+      if (k === 'rural') return [['#fffdf6', 7.6], ['#9a6430', 5.4], ['#ffe2b8', 2.6]];
       if (k === 'bullet') return [['#fffdf6', 12], ['#1c3f9e', 7], ['#ffffff', 3.4, '10 10']];
       if (k === 'rail') {
         if (st === 'now') return it.tracks >= 2 ? [['#fffdf6', 8], ['#2a2a2a', 5.4], ['#fffdf6', 2.6, '9 9']] : [['#fffdf6', 6.4], ['#2a2a2a', 4], ['#fffdf6', 1.8, '8 8']];

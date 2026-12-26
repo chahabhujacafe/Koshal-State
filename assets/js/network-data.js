@@ -11,7 +11,7 @@ window.KoshalNet = (function () {
     'Borigumma side': [82.55, 19.05], 'Ambapani': [82.62, 19.60], 'Nabarangpur side': [82.55, 19.24], 'Lahunipada': [84.95, 21.98],
     'Chakradharpur side': [85.35, 22.45], 'Bimlagarh': [85.05, 22.07], 'Barsuan side': [85.30, 22.00], 'Talcher side': [85.22, 20.95],
     'Muniguda side': [83.40, 19.55], 'Lanjigarh Road': [83.36, 19.84], 'Barbil side': [85.35, 21.95], 'Thuamul Rampur': [83.38, 19.56],
-    'Jharsuguda airport': [84.05, 21.91], 'Rourkela airport': [84.81, 22.26], 'Utkela airport': [83.19, 20.09],
+    'Jharsuguda airport': [84.072, 21.926], 'Rourkela airport': [84.81, 22.26], 'Utkela airport': [83.19, 20.09],
     'Jamadarpali': [83.93, 21.41], 'Satibhata': [83.62, 21.36], 'Gotma': [82.56, 20.84], 'Hirakhand airport': [83.30, 21.06],
     'Maneswar': [84.03, 21.46], 'Gosala': [83.90, 21.42], 'Jayantpur': [84.05, 21.53], 'Kalunga': [84.76, 22.24],
     'Badrama': [84.33, 21.58], 'Khandadhar': [85.117, 21.761], 'Vikramkhol': [83.74, 21.84], 'Pradhanpat': [84.715, 21.548],
@@ -34,7 +34,7 @@ window.KoshalNet = (function () {
     { id: 'sbp-ring', kind: RG, status: 'build', lanes: 4, name: 'Sambalpur outer ring road', path: ['Gosala', [83.97, 21.38], [84.03, 21.40], 'Maneswar', [84.07, 21.50], 'Jayantpur'], km: 35, note: 'Four-lane bypass from the Bargarh road near Gosala, through Gunderpur and Maneswar to NH 53 at Jayantpur. Awarded in 2026, due by March 2029.' },
     /* ---------------- proposed: six-lane grid (the portal's earlier six corridors are added from the map data) */
     { id: 'hirakud-bridge', kind: CO, status: 'plan', phase: 2, lanes: 4, name: 'Hirakud Lake bridge road', path: ['Bargarh', 'Ambabhona', [83.62, 21.70], 'Lakhanpur', 'Belpahar'], note: 'A long bridge over the Hirakud reservoir joins Bargarh’s farm belt to the Ib valley coal and power towns, cutting the detour through Sambalpur by about 60 km.' },
-    { id: 'tel-valley', kind: CO, status: 'plan', phase: 2, lanes: 4, name: 'Tel valley corridor', path: ['Junagarh', 'Bhawanipatna', 'Narla', [83.70, 20.30], 'Kantamal', 'Boudh'], note: 'Kalahandi to Boudh with a new Tel bridge near Kantamal. Today the trip goes round through Balangir and Sonepur.' },
+    { id: 'tel-valley', kind: CO, status: 'plan', phase: 2, lanes: 4, name: 'Tel valley corridor', path: ['Junagarh', 'Bhawanipatna', 'Narla', [83.70, 20.30], 'Kantamal', 'Boudh'], note: 'A direct road from Kalahandi to Boudh through Narla and Kantamal, with new bridges where it crosses rivers. Today the trip goes round through Balangir and Sonepur.' },
     { id: 'south-lateral', kind: CO, status: 'plan', phase: 1, lanes: 4, name: 'Southern lateral', path: ['Khariar', 'Belpara', 'Titlagarh', 'Kesinga'], note: 'Joins NH 353 at Khariar with NH 26 at Titlagarh and Kesinga, so Nuapada traffic reaches Kalahandi without going north.' },
     { id: 'east-spine', kind: CO, status: 'plan', phase: 2, lanes: 4, name: 'Eastern spine', path: ['Bonaigarh', 'Barkot', 'Deogarh', 'Riamal', 'Kishorenagar', 'Athmallik'], note: 'A north–south road on the eastern side, from the Sundargarh iron belt through Deogarh to the Mahanadi at Athmallik.' },
     { id: 'rvec-link', kind: CO, status: 'plan', phase: 2, lanes: 4, name: 'Kalahandi–Vizag link', path: ['Dharamgarh', [82.62, 19.42], 'Nabarangpur side'], note: 'Ties Dharamgarh to the Raipur–Visakhapatnam Economic Corridor in Nabarangpur district, giving Kalahandi a fast road to the Vizag port.' },
@@ -83,7 +83,7 @@ window.KoshalNet = (function () {
     { id: 'rp-hk', kind: RL, status: 'plan', phase: 1, tracks: 2, name: 'Hirakhand City link', path: ['Bijepur', 'Hirakhand City', 'Dunguripali'], note: 'Puts the capital on both the Bargarh–Nuapada line and the Bargarh–Balangir line.' },
     { id: 'rp-kd', kind: RL, status: 'plan', phase: 3, tracks: 1, name: 'Khariar Road–Dharamgarh line', path: ['Khariar Road', 'Komna', 'Khariar', 'Sinapali', 'Dharamgarh'], note: 'Completes a western north–south rail spine from Bargarh to Nabarangpur.' },
     /* ---------------- airports and airstrips */
-    { id: 'a-jrg', kind: AIR, status: 'now', name: 'Veer Surendra Sai Airport, Jharsuguda', at: 'Jharsuguda airport', size: 3, note: 'The region’s main airport. Plan: night landing, a longer runway and an air-cargo terminal.' },
+    { id: 'a-jrg', kind: AIR, status: 'now', name: 'Veer Surendra Sai Airport, Jharsuguda', at: 'Jharsuguda airport', size: 3, hdg: 60, note: 'The region’s main airport. Plan: night landing, a longer runway and an air-cargo terminal.' },
     { id: 'a-rkl', kind: AIR, status: 'now', name: 'Rourkela Airport', at: 'Rourkela airport', size: 2, note: 'Regional (UDAN) flights.' },
     { id: 'a-utk', kind: AIR, status: 'now', name: 'Utkela airstrip, Kalahandi', at: 'Utkela airport', size: 1, note: 'Licensed for small regional flights.' },
     { id: 'a-jmd', kind: AIR, status: 'build', name: 'Jamadarpali airstrip, Sambalpur', at: 'Jamadarpali', size: 1, note: 'One of four new western Odisha airstrips announced by the state in 2025.' },
@@ -92,7 +92,7 @@ window.KoshalNet = (function () {
     { id: 'a-tsr', kind: AIR, status: 'build', name: 'Tusura airstrip, Balangir', at: 'Tushara', size: 1, note: 'Announced by the state in 2025.' },
     { id: 'a-hk', kind: AIR, status: 'plan', phase: 3, name: 'Hirakhand City international airport', at: 'Hirakhand airport', size: 3, note: 'From the capital plan: an international airport with an airport train to the city and the bullet train.' },
     /* ---------------- logistics parks */
-    { id: 'h-jsg', kind: HUB, status: 'plan', phase: 1, name: 'Jharsuguda multimodal logistics park', at: [84.02, 21.86], note: 'Air, rail and road freight beside the airport, for aluminium, power and steel.' },
+    { id: 'h-jsg', kind: HUB, status: 'plan', phase: 1, name: 'Jharsuguda multimodal logistics park', at: [84.1, 21.875], note: 'Air, rail and road freight beside the airport, for aluminium, power and steel.' },
     { id: 'h-sbp', kind: HUB, status: 'plan', phase: 1, name: 'Sambalpur logistics park', at: 'Maneswar', note: 'On the outer ring road where NH 53 and NH 55 meet.' },
     { id: 'h-rkl', kind: HUB, status: 'plan', phase: 2, name: 'Rourkela freight terminal', at: 'Kalunga', note: 'Steel and iron ore, beside the main line.' },
     { id: 'h-bgh', kind: HUB, status: 'plan', phase: 1, name: 'Attabira agri and cold-chain park', at: 'Attabira', note: 'Rice, vegetables and cold storage for the Hirakud command area.' },
