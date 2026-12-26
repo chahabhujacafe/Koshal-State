@@ -1,0 +1,34 @@
+# Re-applies the Koshal extras to the original portal bundle.
+# Usage: python3 tools/patch_app.py tools/source/app.original.js assets/js/app.js
+import sys,json
+src,dst=sys.argv[1],sys.argv[2]
+a=open(src,encoding='utf-8').read()
+def rep(old,new,count=1):
+    global a
+    n=a.count(old)
+    assert n==count, (old[:80],n)
+    a=a.replace(old,new)
+# 1. new routes
+rep('ra==="search"?s(bL,null):null','ra==="search"?s(bL,null):ra==="places"?s(KX,{kind:"places"}):ra==="landmarks"?s(KX,{kind:"landmarks"}):null')
+# 2. extras React bridge components, defined before CL
+bridge=('function KX({kind:a}){let e=(0,ta.useRef)(),t=window.KoshalExtras?window.KoshalExtras.meta(a):{title:a};'
+ '(0,ta.useEffect)(()=>{let l=window.KoshalExtras&&window.KoshalExtras.mount(a,e.current,{districts:j,rivers:Z2});return()=>{l&&l()}},[]);'
+ 'return s(A,null,s(qe,{title:t.title,desc:t.desc,trail:t.trail}),s("div",{ref:e,className:"wrap section kxHost"}))}'
+ 'function KXH(){let a=(0,ta.useRef)();(0,ta.useEffect)(()=>{let e=window.KoshalExtras&&window.KoshalExtras.mount("home",a.current,{districts:j});return()=>{e&&e()}},[]);return s("section",{ref:a,className:"kxHomeHost"})}')
+rep('function CL(){',bridge+'function CL(){')
+# 3. home: add Visit band before the districts gallery heading
+rep('s("div",{className:"wrap homeContent"},s(fi,null),','s("div",{className:"wrap homeContent"},s(fi,null),s(KXH,null),')
+# 4. navigation: a Visit menu between Capital and Explore
+rep('["Capital","/capital"],','["Capital","/capital"],["Visit","/places",[["Places to visit","/places"],["Koshal in 3D","/landmarks"],["Suggested trails","/places?trail=mahanadi"],["Explore by theme","/explore"]]],')
+# 5. footer
+rep('["Districts","/districts"],["Explore Koshal","/explore"],','["Districts","/districts"],["Places to visit","/places"],["Koshal in 3D","/landmarks"],["Explore Koshal","/explore"],')
+# 6. search
+rep('...Kc(a,me),...Uc(a,me),...ef(a,me)]','...Kc(a,me),...Uc(a,me),...ef(a,me),...(window.KoshalExtras?window.KoshalExtras.search(a):[])]')
+# 7. original story page loads its own file instead of a 145 KB inline string
+old_dc=a[a.find('function Dc(){'):a.find('var Ge=ge(Pa(),1);')]
+assert 'KoshalOriginal' in old_dc
+a=a.replace(old_dc,'function Dc(){document.title="Kosal 10D \\xB7 Chaha Bhuja Cafe";return no.default.createElement("iframe",{title:"Original Kosal 10D",src:"story-original.html",style:{width:"100%",height:"100dvh",display:"block",border:"0"}})}')
+# 8. images: decode off the main thread
+rep('l&&(e={...e,src:l})}','l&&(e={decoding:"async",...e,src:l})}')
+open(dst,'w',encoding='utf-8').write(a)
+print('patched ok',len(a))
