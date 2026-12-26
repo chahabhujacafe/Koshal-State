@@ -1,0 +1,40 @@
+"""Build dist/Koshal.html: the whole site in one file, for sharing offline or by message.
+
+Usage: python3 tools/build_single_file.py
+The 3D page still needs a browser with WebGL. Everything else works with no connection.
+"""
+import base64, json, mimetypes, os, re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def rd(p, mode='r'): return open(os.path.join(ROOT, p), mode, **({} if 'b' in mode else {'encoding': 'utf-8'})).read()
+def data_uri(path, mime=None):
+    mime = mime or mimetypes.guess_type(path)[0] or 'application/octet-stream'
+    if path.endswith('.woff2'): mime = 'font/woff2'
+    if path.endswith('.webp'): mime = 'image/webp'
+    return 'data:%s;base64,%s' % (mime, base64.b64encode(rd(path, 'rb')).decode())
+def js_string(s): return json.dumps(s).replace('</', '<\\/')
+
+css = rd('assets/css/site.css') + '\n' + rd('assets/css/extras.css')
+css = re.sub(r'url\(\.\./(fonts|img)/([^)]+)\)', lambda m: 'url(%s)' % data_uri('assets/%s/%s' % (m.group(1), m.group(2))), css)
+
+files = {}
+for k, v in json.loads(rd('assets/js/files.js').split('window.KoshalFiles=', 1)[1].rstrip().rstrip(';')).items():
+    files[k] = data_uri(v)
+
+three = data_uri('assets/vendor/three/three.module.min.js', 'text/javascript')
+orbit = data_uri('assets/vendor/three/addons/OrbitControls.js', 'text/javascript')
+bgu = data_uri('assets/vendor/three/addons/BufferGeometryUtils.js', 'text/javascript')
+land = data_uri('assets/js/landmarks3d.js', 'text/javascript')
+importmap = json.dumps({'imports': {'three': three, 'three/addons/OrbitControls.js': orbit, 'three/addons/BufferGeometryUtils.js': bgu}})
+
+app = rd('assets/js/app.js').replace('src:"story-original.html"', 'srcDoc:window.KoshalOriginal')
+head = rd('index.html').split('<link rel="preload"')[0].replace('href="assets/img/favicon.svg"', 'href="%s"' % data_uri('assets/img/favicon.svg', 'image/svg+xml'))
+out = (head + '<style>' + css + '</style>\n<script type="importmap">' + importmap + '</script>\n</head>\n<body>\n<div id="root"></div>\n'
+       '<noscript>Open Koshal in your browser with JavaScript enabled.</noscript>\n'
+       '<script>window.KoshalFiles=' + json.dumps(files) + ';window.KoshalOriginal=' + js_string(rd('story-original.html')) +
+       ';window.KoshalLandmarksURL=' + json.dumps(land) + ';</script>\n'
+       '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
+       '<script>' + app + '</script>\n</body>\n</html>\n')
+os.makedirs(os.path.join(ROOT, 'dist'), exist_ok=True)
+open(os.path.join(ROOT, 'dist', 'Koshal.html'), 'w', encoding='utf-8').write(out)
+print('dist/Koshal.html', round(len(out) / 1e6, 1), 'MB')
