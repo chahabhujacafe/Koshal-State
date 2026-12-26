@@ -271,7 +271,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const nodeLL = name => { const n = NODES[name]; return n ? toLL(n.x, n.y) : null; };
   const movers = [];
   function buildOverlays() {
-    overlay.clear(); movers.length = 0;
+    overlay.clear(); movers.length = 0; traffic.length = 0; trains.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -293,28 +293,163 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     // rivers
     const gR = G('rivers');
     RIVERS.forEach((r, i) => gR.add(ribbon(drape(r, 1.2, 0.05), i ? 1.6 : 2.6, 0x56c2e6, 0.95)));
-    // expressways
+    // expressways: textured six-lane roads with a median, shoulders, embankments,
+    // bridges where they cross rivers, cloverleaf interchanges and moving traffic
     const gE = G('routes');
+    const riverSegs = RIVERS.map(r => r.map(([lo, la]) => [lonToX(lo), latToZ(la)]));
+    const nodeUse = {};
+    EXP.forEach(([, stops]) => stops.forEach(n => { nodeUse[n] = (nodeUse[n] || 0) + 1; }));
     EXP.forEach(([name, stops]) => {
       const ll = stops.map(nodeLL).filter(Boolean); if (ll.length < 2) return;
-      const pts = smooth(drape(ll, 1.5, 0.6));
-      gE.add(ribbon(pts, 3.2, 0x3a1a0f, 0.55)); gE.add(ribbon(pts.map(p => p.clone().setY(p.y + 0.05)), 2.0, 0xff7a45));
-      addMovers(gE, pts, 0xffd2b8, 3, 0.55);
+      let pts = smooth(drape(ll, 1.0, 0.25));
+      pts = bridgeLift(pts, riverSegs, 1.1 + ex * 0.05);
+      gE.add(roadStrip(pts, ROAD_W, roadTex(), 9));
+      gE.add(skirts(pts, ROAD_W, 0.75 + ex * 0.02, 0x7c7a52, 1.1));
+      gE.add(piers(pts, 0.9, 0xbdb8ad, 0.18));
+      addTraffic(gE, pts, ROAD_W);
     });
-    // bullet train on a raised viaduct
+    Object.entries(nodeUse).forEach(([n, c]) => { if (c >= 2 && n !== 'Hirakhand City') { const l = nodeLL(n); if (l) gE.add(cloverleaf(l)); } });
+    const cap = nodeLL('Hirakhand City'); if (cap) gE.add(cloverleaf(cap, 1.35));
+    // bullet train: concrete viaduct with twin tracks, pylons and a moving train
     const gT = G('rail');
     const bl = BULLET.map(nodeLL).filter(Boolean);
     if (bl.length > 1) {
-      const pts = smooth(drape(bl, 1.5, 2.2 + ex * 0.08));
-      gT.add(ribbon(pts, 2.2, 0x6ea8ff)); gT.add(ribbon(pts.map(p => p.clone().setY(p.y - 0.15)), 3.4, 0x102850, 0.6));
-      const pyl = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 1, 6), new THREE.MeshStandardMaterial({ color: 0xc9d6e8 }), Math.ceil(pts.length / 6));
-      const o = new THREE.Object3D(); let c = 0;
-      for (let i = 0; i < pts.length; i += 6) { const p = pts[i], gy = yAt(xToLon(p.x), zToLat(p.z)); const hgt = Math.max(0.2, p.y - gy); o.position.set(p.x, gy + hgt / 2, p.z); o.scale.set(1, hgt, 1); o.updateMatrix(); pyl.setMatrixAt(c++, o.matrix); }
-      pyl.count = c; gT.add(pyl);
-      addMovers(gT, pts, 0xffffff, 2, 0.9, 1.6);
+      const pts = smooth(drape(bl, 1.0, 2.0 + ex * 0.09));
+      gT.add(roadStrip(pts, 1.25, railTex(), 6));
+      gT.add(skirts(pts, 1.25, 0.32, 0xd9d4ca));
+      gT.add(piers(pts, 1.6, 0xcfcac0, 0.22, true));
+      addTrain(gT, pts);
     }
     applyLayers();
   }
+
+  const ROAD_W = 2.6;
+  let _roadTex = null, _railTex = null, _rampTex = null;
+  function roadTex() { // across: shoulder | 3 lanes | median | 3 lanes | shoulder ; along: dashed lane lines
+    if (_roadTex) return _roadTex;
+    const c = document.createElement('canvas'); c.width = 128; c.height = 512; const g = c.getContext('2d');
+    g.fillStyle = '#3a3c3f'; g.fillRect(0, 0, 128, 512);
+    for (let i = 0; i < 2600; i++) { const v = 40 + Math.random() * 40; g.fillStyle = `rgba(${v},${v},${v + 4},.5)`; g.fillRect(Math.random() * 128, Math.random() * 512, 1.5, 1.5); }
+    g.fillStyle = '#8b877d'; g.fillRect(0, 0, 8, 512); g.fillRect(120, 0, 8, 512);            // paved shoulders
+    g.fillStyle = '#4f7a3a'; g.fillRect(58, 0, 12, 512);                                       // planted median
+    g.fillStyle = '#c9c6bd'; g.fillRect(63, 0, 2, 512);                                        // crash barrier
+    g.fillStyle = '#f4f1e6'; g.fillRect(8, 0, 2, 512); g.fillRect(118, 0, 2, 512);             // edge lines
+    g.fillStyle = '#e8c547'; g.fillRect(55, 0, 2, 512); g.fillRect(71, 0, 2, 512);             // inner edge lines
+    g.fillStyle = '#f4f1e6';
+    for (const x of [24, 40, 87, 103]) for (let y = 0; y < 512; y += 128) g.fillRect(x, y, 2, 64); // lane dashes
+    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return (_roadTex = t);
+  }
+  function rampTex() {
+    if (_rampTex) return _rampTex;
+    const c = document.createElement('canvas'); c.width = 32; c.height = 128; const g = c.getContext('2d');
+    g.fillStyle = '#3d3f42'; g.fillRect(0, 0, 32, 128); g.fillStyle = '#8b877d'; g.fillRect(0, 0, 4, 128); g.fillRect(28, 0, 4, 128);
+    g.fillStyle = '#f4f1e6'; g.fillRect(4, 0, 2, 128); g.fillRect(26, 0, 2, 128);
+    const t = new THREE.CanvasTexture(c); t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return (_rampTex = t);
+  }
+  function railTex() { // concrete deck, ballast, sleepers and two pairs of rails
+    if (_railTex) return _railTex;
+    const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#d8d3c8'; g.fillRect(0, 0, 128, 256);
+    for (const x0 of [14, 70]) {
+      g.fillStyle = '#7d766c'; g.fillRect(x0, 0, 44, 256);
+      g.fillStyle = '#b8b0a2'; for (let y = 0; y < 256; y += 10) g.fillRect(x0 + 3, y, 38, 5);
+      g.fillStyle = '#e9edf2'; g.fillRect(x0 + 10, 0, 3, 256); g.fillRect(x0 + 31, 0, 3, 256);
+    }
+    g.fillStyle = '#9aa3ad'; g.fillRect(0, 0, 5, 256); g.fillRect(123, 0, 5, 256);
+    const t = new THREE.CanvasTexture(c); t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return (_railTex = t);
+  }
+  function stripFrame(pts, width) { // left/right edge points and cumulative length
+    const n = pts.length, L = [], R = [], len = [0];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l * width / 2, nz = dx / l * width / 2;
+      L.push(new THREE.Vector3(pts[i].x + nx, pts[i].y, pts[i].z + nz)); R.push(new THREE.Vector3(pts[i].x - nx, pts[i].y, pts[i].z - nz));
+      if (i) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]));
+    }
+    return { L, R, len };
+  }
+  function roadStrip(pts, width, tex, tileKm) {
+    const { L, R, len } = stripFrame(pts, width), n = pts.length;
+    const p = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx = [];
+    for (let i = 0; i < n; i++) {
+      p.set([L[i].x, L[i].y, L[i].z, R[i].x, R[i].y, R[i].z], i * 6);
+      uv.set([0, len[i] / tileKm, 1, len[i] / tileKm], i * 4);
+      if (i < n - 1) { const q = i * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  }
+  function skirts(pts, width, depth, color, spread = 0) { // embankment slopes (spread > 0) or deck sides down from both edges
+    const { L, R } = stripFrame(pts, width), W2 = stripFrame(pts, width + spread * 2), n = pts.length, p = [], idx = [];
+    // over a bridge the sides become a thin deck slab instead of an earth bank
+    const clearance = pts.map(q => q.y - (yAt(xToLon(q.x), zToLat(q.z)) + lift()));
+    [[L, W2.L], [R, W2.R]].forEach(([E, F]) => {
+      const b = p.length / 3;
+      for (let i = 0; i < n; i++) {
+        const bridge = spread > 0 && clearance[i] > 0.7, dd = bridge ? 0.28 : depth, G2 = bridge ? E[i] : F[i];
+        p.push(E[i].x, E[i].y, E[i].z, G2.x, E[i].y - dd, G2.z); if (i < n - 1) { const q = b + i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+      }
+    });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
+  }
+  function piers(pts, everyKm, color, radius, always = false) { // columns wherever the deck stands clear of the ground
+    const list = []; let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      acc += pts[i].distanceTo(pts[i - 1]); if (acc < everyKm) continue; acc = 0;
+      const p = pts[i], gy = yAt(xToLon(p.x), zToLat(p.z)) + lift() * 0.5, hgt = p.y - gy;
+      if (always ? hgt > 0.15 : hgt > 0.6) list.push([p, gy, hgt]);
+    }
+    const m = new THREE.InstancedMesh(new THREE.CylinderGeometry(radius, radius * 1.3, 1, 8), new THREE.MeshStandardMaterial({ color, roughness: 0.9 }), Math.max(1, list.length));
+    const o = new THREE.Object3D();
+    list.forEach(([p, gy, hgt], i) => { o.position.set(p.x, gy + hgt / 2, p.z); o.scale.set(1, hgt, 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+    m.count = list.length; return m;
+  }
+  function segX(a, b, c, d) { // 2D segment intersection -> point or null
+    const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0];
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1]] : null;
+  }
+  function bridgeLift(pts, rivers, clear) { // raise the deck over river crossings, with ramps either side
+    const xs = [];
+    for (let i = 1; i < pts.length; i++) for (const r of rivers) for (let k = 1; k < r.length; k++) {
+      const hit = segX([pts[i - 1].x, pts[i - 1].z], [pts[i].x, pts[i].z], r[k - 1], r[k]); if (hit) xs.push(hit);
+    }
+    if (!xs.length) return pts;
+    return pts.map(p => {
+      let best = 1e9, deck = 0;
+      for (const [x, z] of xs) { const d = Math.hypot(p.x - x, p.z - z); if (d < best) { best = d; deck = yAt(xToLon(x), zToLat(z)) + lift() + clear; } }
+      const w = best < 2.2 ? 1 : best > 5 ? 0 : 1 - (best - 2.2) / 2.8, s = w * w * (3 - 2 * w);
+      return p.clone().setY(Math.max(p.y, p.y * (1 - s) + deck * s));
+    });
+  }
+  function cloverleaf([lo, la], k = 1) { // ring ramp with four loops where expressways meet
+    const g = new THREE.Group(), cx = lonToX(lo), cz = latToZ(la);
+    const ring = (ox, oz, r, n = 40) => { const pts = []; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, x = cx + ox + Math.cos(a) * r, z = cz + oz + Math.sin(a) * r; pts.push(new THREE.Vector3(x, yAt(xToLon(x), zToLat(z)) + lift() + 0.55, z)); } return pts; };
+    g.add(roadStrip(ring(0, 0, 2.3 * k), 0.75, rampTex(), 2));
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) g.add(roadStrip(ring(sx * 2.2 * k, sz * 2.2 * k, 1.1 * k, 24), 0.55, rampTex(), 1.5));
+    return g;
+  }
+  const VEH_COL = [0xf2f2f2, 0xd94a3a, 0x2f5fbf, 0x1d1d1f, 0xe8c547, 0x9aa0a6, 0x2e8b57, 0xf08a24];
+  function addTraffic(group, pts, width) {
+    const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength();
+    const per = Math.max(10, Math.round(len / 6)), lanes = [0.22, 0.31, 0.4].map(f => f * width);
+    const cars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.17, 0.55), new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }), per * 2);
+    const trucks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.3, 1.05), new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.ceil(per / 3) * 2);
+    const c = new THREE.Color(), list = [];
+    for (let i = 0; i < per * 2; i++) { cars.setColorAt(i, c.setHex(VEH_COL[i % VEH_COL.length])); list.push({ m: cars, i, dir: i % 2 ? 1 : -1, lane: lanes[i % 3 === 2 ? 1 : (i % 3)], off: Math.random(), v: (0.85 + Math.random() * 0.35) * 22 / len }); }
+    for (let i = 0; i < trucks.count; i++) { trucks.setColorAt(i, c.setHex([0xe9e4d8, 0x3b6ea5, 0xc0392b][i % 3])); list.push({ m: trucks, i, dir: i % 2 ? 1 : -1, lane: lanes[0] * 0.9, off: Math.random(), v: 0.7 * 22 / len }); }
+    group.add(cars, trucks); traffic.push({ curve, list });
+  }
+  function addTrain(group, pts) {
+    const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength(), carsN = 8;
+    const m = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.19, 0.75, 4, 10), new THREE.MeshStandardMaterial({ color: 0xf5f7fa, roughness: 0.3, metalness: 0.4 }), carsN);
+    const stripe = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4, 0.07, 0.8), new THREE.MeshStandardMaterial({ color: 0x2357d8, roughness: 0.5 }), carsN);
+    group.add(m, stripe); trains.push({ curve, m, stripe, carsN, gap: 1.02 / len, v: 30 / len });
+  }
+  const traffic = [], trains = [];
   function smooth(pts) { if (pts.length < 4) return pts; const c = new THREE.CatmullRomCurve3(pts, false, 'centripetal'); return c.getSpacedPoints(Math.max(20, pts.length)); }
   function addMovers(group, pts, color, count, speed, size = 1.1) {
     const curve = new THREE.CatmullRomCurve3(pts);
@@ -459,6 +594,22 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     controls.update();
     for (const mv of movers) { for (let i = 0; i < mv.count; i++) { const u = (mv.off + i / mv.count + t * mv.speed * 0.01) % 1; mo.position.copy(mv.curve.getPointAt(u)); mo.position.y += 0.4; mo.updateMatrix(); mv.m.setMatrixAt(i, mo.matrix); } mv.m.instanceMatrix.needsUpdate = true; }
+    for (const tr of traffic) for (const v of tr.list) {
+      let u = (v.off + t * v.v * 0.05) % 1; if (v.dir < 0) u = 1 - u;
+      const p = tr.curve.getPointAt(u), tg = tr.curve.getTangentAt(u).multiplyScalar(v.dir);
+      const side = new THREE.Vector3(-tg.z, 0, tg.x).normalize().multiplyScalar(v.lane);
+      mo.position.copy(p).add(side); mo.position.y += 0.1; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.updateMatrix(); v.m.setMatrixAt(v.i, mo.matrix);
+    }
+    for (const tr of traffic) { tr.list[0].m.instanceMatrix.needsUpdate = true; tr.list[tr.list.length - 1].m.instanceMatrix.needsUpdate = true; }
+    for (const tn of trains) {
+      const head = (t * tn.v * 0.05) % 1;
+      for (let i = 0; i < tn.carsN; i++) {
+        const u = (head - i * tn.gap + 1) % 1, p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
+        mo.position.copy(p); mo.position.y += 0.22; mo.lookAt(p.x + tg.x, mo.position.y + tg.y, p.z + tg.z); mo.rotateX(Math.PI / 2); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix);
+        mo.rotateX(-Math.PI / 2); mo.position.y -= 0.02; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix);
+      }
+      tn.m.instanceMatrix.needsUpdate = true; tn.stripe.instanceMatrix.needsUpdate = true;
+    }
     const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
     compass.style.transform = 'rotate(' + (az * 180 / Math.PI) + 'deg)';
     renderer.render(scene, camera);
@@ -481,11 +632,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   loading.querySelector('p').textContent = T('Loading sharper terrain…', 'ଆହୁରି ସଫା ନକ୍ସା ଲୋଡ୍ ହେଉଛେ…');
   const startDistrict = new URLSearchParams(location.hash.split('?')[1] || '').get('district');
   const startIdx = D.findIndex(d => d.slug === startDistrict);
-  setTimeout(() => startIdx >= 0 ? focusDistrict(startIdx) : flyHome(), 300);
+  const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
+  const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
+  setTimeout(goStart, 300);
   let alive = true;
   if (opts.liveTerrain !== false) {
     tileSampler(8, f => { loading.querySelector('.gmProg').textContent = Math.round(f * 100) + '%'; })
-      .then(s => { if (!alive) return; sample = s; buildHeights(); buildOverlays(); setSource('srtm'); loading.remove(); if (startIdx >= 0 && !card.hidden) focusDistrict(startIdx); })
+      .then(s => { if (!alive) return; sample = s; buildHeights(); buildOverlays(); setSource('srtm'); loading.remove(); goStart(); })
       .catch(() => { if (alive) loading.remove(); });
   } else loading.remove();
 

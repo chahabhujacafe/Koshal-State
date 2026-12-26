@@ -269,5 +269,5 @@
 .stateMap .kxRelief{opacity:.9;filter:saturate(.25) brightness(1.07) contrast(.92)}
 .stateMap .stateShape path{fill-opacity:.78;mix-blend-mode:multiply;stroke:#fffdf6}
 .stateMap .stateShape:hover path{fill-opacity:.95}
-.stateMap .routePaths polyline:last-child{filter:drop-shadow(0 2px 3px rgba(0,0,0,.28))}
+.stateMap .kxRoad,.stateMap .kxRail{filter:drop-shadow(0 2px 2px rgba(0,0,0,.25))}
 .mapPaper{background:radial-gradient(ellipse at 50% 40%,#fbf8ee,#eef1e7)}
