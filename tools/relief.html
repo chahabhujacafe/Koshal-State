@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>Relief generator</title>
+<!-- Renders a shaded-relief image aligned to the portal map (x = (lon-82.25)*280, y = (22.6-lat)*300)
+     from Terrain Tiles on AWS (Terrarium). Open through a web server; the result appears as an image to save. -->
+<canvas id="c"></canvas><script>
+const VB={x:-67,y:-6,w:1050,h:1072}, SCALE=2, Z=9, S=256;
+const W=VB.w*SCALE, H=VB.h*SCALE;
+const lonOf=x=>x/280+82.25, latOf=y=>22.6-y/300;
+const txy=(lon,lat)=>{const n=2**Z,r=lat*Math.PI/180;return[(lon+180)/360*n,(1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n]};
+async function run(){
+  const [ax,ay]=txy(lonOf(VB.x),latOf(VB.y)), [bx,by]=txy(lonOf(VB.x+VB.w),latOf(VB.y+VB.h));
+  const x0=Math.floor(ax),x1=Math.floor(bx),y0=Math.floor(ay),y1=Math.floor(by);
+  const mc=document.createElement('canvas');mc.width=(x1-x0+1)*S;mc.height=(y1-y0+1)*S;const mg=mc.getContext('2d');
+  const url=window.TILE||'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  const jobs=[];for(let ty=y0;ty<=y1;ty++)for(let tx=x0;tx<=x1;tx++)jobs.push(new Promise((res,rej)=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{mg.drawImage(im,(tx-x0)*S,(ty-y0)*S);res()};im.onerror=rej;im.src=url.replace('{z}',Z).replace('{x}',tx).replace('{y}',ty)}));
+  await Promise.all(jobs);
+  const md=mg.getImageData(0,0,mc.width,mc.height).data,MW=mc.width,MH=mc.height;
+  const E=(fx,fy)=>{const ix=Math.max(0,Math.min(MW-2,fx|0)),iy=Math.max(0,Math.min(MH-2,fy|0)),tx=fx-ix,ty=fy-iy;const g=i=>md[i*4]*256+md[i*4+1]+md[i*4+2]/256-32768;const i=iy*MW+ix;return(g(i)*(1-tx)+g(i+1)*tx)*(1-ty)+(g(i+MW)*(1-tx)+g(i+MW+1)*tx)*ty};
+  const el=new Float32Array(W*H);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const [fx,fy]=txy(lonOf(VB.x+i/SCALE),latOf(VB.y+j/SCALE));el[j*W+i]=Math.max(0,E((fx-x0)*S-.5,(fy-y0)*S-.5))}
+  const c=document.getElementById('c');c.width=W;c.height=H;const g=c.getContext('2d');const out=g.createImageData(W,H);
+  const cell=1000/(300*SCALE)*111; // metres per pixel (approx, north-south)
+  const az=315*Math.PI/180, alt=40*Math.PI/180, zf=4.5;
+  for(let j=1;j<H-1;j++)for(let i=1;i<W-1;i++){
+    const k=j*W+i, dzdx=((el[k+1]-el[k-1])/(2*cell))*zf, dzdy=((el[k+W]-el[k-W])/(2*cell))*zf;
+    const slope=Math.atan(Math.hypot(dzdx,dzdy)), aspect=Math.atan2(dzdy,-dzdx);
+    let hs=Math.cos(alt)*Math.cos(slope)+Math.sin(alt)*Math.sin(slope)*Math.cos(az-aspect); hs=Math.max(0,hs);
+    const e=el[k], t=Math.min(1,Math.max(0,(e-120)/800));
+    // hypsometric tint (plains sage, uplands ochre, hills umber) modulated by hillshade
+    const lo=[232,236,214], mid=[224,206,160], hi=[176,140,104], q=t<.5?t*2:(t-.5)*2, A=t<.5?lo:mid, B=t<.5?mid:hi;
+    const base=[A[0]+(B[0]-A[0])*q,A[1]+(B[1]-A[1])*q,A[2]+(B[2]-A[2])*q], s=Math.max(.42,Math.min(1.22,1+1.6*(hs-Math.cos(alt))));
+    out.data[k*4]=Math.min(255,base[0]*s);out.data[k*4+1]=Math.min(255,base[1]*s);out.data[k*4+2]=Math.min(255,base[2]*s);out.data[k*4+3]=255;
+    if(e<2){out.data[k*4]=196;out.data[k*4+1]=222;out.data[k*4+2]=228}
+  }
+  g.putImageData(out,0,0);document.title='done';
+}
+run().catch(e=>{document.title='error '+e});
+</script>

@@ -9,19 +9,25 @@ def rep(old,new,count=1):
     assert n==count, (old[:80],n)
     a=a.replace(old,new)
 # 1. new routes
-rep('ra==="search"?s(bL,null):null','ra==="search"?s(bL,null):ra==="places"?s(KX,{kind:"places"}):ra==="landmarks"?s(KX,{kind:"landmarks"}):null')
+rep('ra==="search"?s(bL,null):null','ra==="search"?s(bL,null):ra==="places"?s(KX,{kind:"places"}):ra==="landmarks"?s(KX,{kind:"landmarks"}):ra==="geomap"?s(KX,{kind:"geomap"}):null')
 # 2. extras React bridge components, defined before CL
 bridge=('function KX({kind:a}){let e=(0,ta.useRef)(),t=window.KoshalExtras?window.KoshalExtras.meta(a):{title:a};'
- '(0,ta.useEffect)(()=>{let l=window.KoshalExtras&&window.KoshalExtras.mount(a,e.current,{districts:j,rivers:Z2});return()=>{l&&l()}},[]);'
+ '(0,ta.useEffect)(()=>{let l=window.KoshalExtras&&window.KoshalExtras.mount(a,e.current,{districts:j,rivers:Z2,nodes:Fl,express:lr,bullet:vo,airports:nf});return()=>{l&&l()}},[]);'
  'return s(A,null,s(qe,{title:t.title,desc:t.desc,trail:t.trail}),s("div",{ref:e,className:"wrap section kxHost"}))}'
  'function KXH(){let a=(0,ta.useRef)();(0,ta.useEffect)(()=>{let e=window.KoshalExtras&&window.KoshalExtras.mount("home",a.current,{districts:j});return()=>{e&&e()}},[]);return s("section",{ref:a,className:"kxHomeHost"})}')
 rep('function CL(){',bridge+'function CL(){')
 # 3. home: add Visit band before the districts gallery heading
 rep('s("div",{className:"wrap homeContent"},s(fi,null),','s("div",{className:"wrap homeContent"},s(fi,null),s(KXH,null),')
 # 4. navigation: a Visit menu between Capital and Explore
-rep('["Capital","/capital"],','["Capital","/capital"],["Visit","/places",[["Places to visit","/places"],["Koshal in 3D","/landmarks"],["Suggested trails","/places?trail=mahanadi"],["Explore by theme","/explore"]]],')
+rep('["Capital","/capital"],','["Capital","/capital"],["Visit","/places",[["Places to visit","/places"],["3D terrain map","/geomap"],["3D landmarks","/landmarks"],["Suggested trails","/places?trail=mahanadi"],["Explore by theme","/explore"]]],')
 # 5. footer
-rep('["Districts","/districts"],["Explore Koshal","/explore"],','["Districts","/districts"],["Places to visit","/places"],["Koshal in 3D","/landmarks"],["Explore Koshal","/explore"],')
+rep('["Districts","/districts"],["Explore Koshal","/explore"],','["Districts","/districts"],["Places to visit","/places"],["3D terrain map","/geomap"],["3D landmarks","/landmarks"],["Explore Koshal","/explore"],')
+# 5b. transport map: open the network in 3D
+rep('s("button",{className:"expandMap","aria-label":"Expand map",onClick:()=>t.current.showModal()},s($t,{size:19}))','s("button",{className:"expandMap","aria-label":"Expand map",onClick:()=>t.current.showModal()},s($t,{size:19})),s("a",{className:"kxNet3d",href:"/geomap?layer="+(a==="Bullet train"?"rail":a==="Expressways"?"routes":"all")},"View in 3D")')
+# 5c. transport map: shaded relief under the districts (SRTM via Terrain Tiles on AWS, rendered by tools/relief.html)
+rep('viewBox:"-67 -6 1050 1072",role:"group","aria-label":"Koshal district links and proposed routes"},','viewBox:"-67 -6 1050 1072",role:"group","aria-label":"Koshal district links and proposed routes"},s("image",{href:window.KoshalFiles["/relief.webp"]||"assets/img/relief.webp",x:-67,y:-6,width:1050,height:1072,preserveAspectRatio:"none",className:"kxRelief"}),')
+# 5d. district page: open this district on the 3D terrain map
+rep('s(Lt,{selected:a,mini:!0}),s(Oe,{href:"/districts"},"Explore all districts")),','s(Lt,{selected:a,mini:!0}),s(Oe,{href:"/districts"},"Explore all districts"),s(Oe,{href:"/geomap?district="+a.slug},"See "+a.name+" in 3D")),')
 # 6. search
 rep('...Kc(a,me),...Uc(a,me),...ef(a,me)]','...Kc(a,me),...Uc(a,me),...ef(a,me),...(window.KoshalExtras?window.KoshalExtras.search(a):[])]')
 # 7. original story page loads its own file instead of a 145 KB inline string
