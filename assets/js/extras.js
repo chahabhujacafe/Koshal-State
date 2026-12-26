@@ -35,7 +35,11 @@
     atlasCard: ['Tourist places atlas', 'ଦେଖିବାର୍ ଜାଗାର୍ ନକ୍ସା'], atlasText: ['38 places on the district map, with themes, seasons and four suggested trails.', '୩୮ ଜାଗା, ଚାରଟା ବୁଲିବାର୍ ବାଟ୍।'],
     landCard: ['3D landmarks', '3D କୀର୍ତ୍ତି'], landText: ['Six monuments you can turn and light, from Huma to Hirakud.', 'ଛଅଟା କୀର୍ତ୍ତି ଘୁରାଇ ଦେଖୁନ୍।'],
     loading: ['Loading 3D models…', 'ଲୋଡ୍ ହେଉଛେ…'], noGL: ['Your browser could not start 3D graphics. The descriptions below still work.', '3D ଚାଲୁ ହେଲା ନାଇଁ।'],
-    lang: ['Language', 'ଭାଷା']
+    lang: ['Language', 'ଭାଷା'],
+    geoTitle: ['Koshal in relief', 'ଉଚା-ନିଚା କୋଶଲ'],
+    geoDesc: ['A 3D terrain map of the eleven districts, from the Ib valley to the Eastern Ghats, with the rivers, towns and the proposed expressways and bullet train laid over the land.',
+      'ଏଗାର୍ ଜିଲ୍ଲାର୍ 3D ନକ୍ସା: ଡଙ୍ଗର୍, ନଏଦ୍, ସହର୍ ଆର୍ ପ୍ରସ୍ତାବିତ ରାସ୍ତା।'],
+    geoCard: ['3D terrain map', '3D ନକ୍ସା'], geoText: ['Fly over the hills and valleys of all eleven districts, with the proposed routes.', 'ଡଙ୍ଗର୍ ଆର୍ ଉପତ୍ୟକା ଉପରେ ଉଡ଼ୁନ୍।']
   };
   function t(k, l) { return (T[k] || [k, k])[l] || T[k][0]; }
 
@@ -85,6 +89,8 @@
   function num(n, l) { return l ? String(n).replace(/\d/g, function (d) { return ODIA_DIGITS[d]; }) : String(n); }
 
   var DISTRICT_OR = { sundargarh: 'ସୁନ୍ଦରଗଡ଼', jharsuguda: 'ଝାରସୁଗୁଡ଼ା', sambalpur: 'ସମ୍ବଲପୁର', deogarh: 'ଦେବଗଡ଼', bargarh: 'ବରଗଡ଼', subarnapur: 'ସୁବର୍ଣ୍ଣପୁର', boudh: 'ବଉଦ', balangir: 'ବଲାଙ୍ଗିର', nuapada: 'ନୂଆପଡ଼ା', kalahandi: 'କଳାହାଣ୍ଡି', athmallik: 'ଆଠମଲ୍ଲିକ' };
+
+  window.KoshalDistrictOr = DISTRICT_OR;
 
   var TRAILS = [
     { id: 'mahanadi', en: 'The Mahanadi temple trail', or: 'ମହାନଦୀ କୂଲର୍ ମନ୍ଦିର୍ ବାଟ୍', days: 3,
@@ -343,6 +349,19 @@
     return function () { alive = false; if (viewer) viewer.destroy(); root.innerHTML = ''; };
   }
 
+  /* ============================================================ 3D GEOMAP */
+  function mountGeomap(root, ctx) {
+    var L = getLang(), api = null, alive = true;
+    root.innerHTML = ''; root.classList.add('kxGeo');
+    var wait = h('div', { class: 'gmBoot' }, t('loading', L)); root.appendChild(wait);
+    import(window.KoshalGeomapURL || BASE + 'geomap3d.js').then(function (mod) {
+      if (!alive) return;
+      try { api = mod.mountGeomap(root, ctx, { lang: L }); var l = hashParams().get('layer'); if (l && api.focusLayer) api.focusLayer(l); }
+      catch (e) { console.error(e); root.innerHTML = ''; root.appendChild(h('p', { class: 'nothing' }, t('noGL', L))); }
+    }).catch(function (e) { console.error(e); wait.textContent = t('noGL', L); });
+    return function () { alive = false; if (api) api.destroy(); root.innerHTML = ''; };
+  }
+
   /* ============================================================ HOME BAND */
   function mountHome(root, ctx) {
     var L = getLang(), P = window.KoshalPlaces || [], C = window.KoshalPlaceCats || {}, D = (ctx && ctx.districts) || [];
@@ -351,6 +370,13 @@
     var g = s('g'); D.forEach(function (d) { g.appendChild(s('path', { d: d.path })); }); mini.appendChild(g);
     P.forEach(function (p) { var xy = project(p.lat, p.lon); mini.appendChild(s('circle', { cx: xy[0].toFixed(1), cy: xy[1].toFixed(1), r: 12, fill: (C[p.cat] || {}).color })); });
     root.appendChild(h('div', { class: 'sectionHead between' }, h('div', null, h('div', { class: 'label' }, t('visitLabel', L)), h('h2', null, t('visitTitle', L)))));
+    root.appendChild(h('a', { class: 'kxGeoFeature', href: '#/geomap' },
+      h('img', { src: asset('geomap-preview.webp'), alt: '', loading: 'lazy' }),
+      h('div', { class: 'kxGeoText' },
+        h('small', null, icon('cube'), t('geoCard', L)),
+        h('h3', null, L ? 'ଉଚା-ନିଚା କୋଶଲ, 3D ନେ' : 'See Koshal in relief'),
+        h('p', null, t('geoText', L)),
+        h('span', { class: 'btn kxBtn' }, L ? 'ନକ୍ସା ଖୁଲୁନ୍' : 'Open the 3D map', icon('arrow')))));
     root.appendChild(h('div', { class: 'kxHomeGrid' },
       h('a', { class: 'kxHomeCard kxHomeAtlas', href: '#/places' }, h('div', { class: 'kxHomeArt' }, mini),
         h('div', { class: 'kxHomeText' }, h('small', null, icon('pin'), t('atlasCard', L)), h('h3', null, L ? 'ଏଗାର୍ ଜିଲ୍ଲା, ଗୁଟେ ନକ୍ସା' : 'Eleven districts, one travel map'), h('p', null, t('atlasText', L))), h('span', { class: 'kxGo' }, icon('arrow'))),
@@ -365,6 +391,7 @@
       var L = getLang();
       if (kind === 'places') return { title: t('placesTitle', L), desc: t('placesDesc', L), trail: [['Explore', '/explore'], [t('placesTitle', L)]] };
       if (kind === 'landmarks') return { title: t('landTitle', L), desc: t('landDesc', L), trail: [['Explore', '/explore'], [t('landTitle', L)]] };
+      if (kind === 'geomap') return { title: t('geoTitle', L), desc: t('geoDesc', L), trail: [['Explore', '/explore'], [t('geoTitle', L)]] };
       return { title: '', desc: '' };
     },
     mount: function (kind, el, ctx) {
@@ -373,6 +400,7 @@
         if (kind === 'places') return mountPlaces(el, ctx);
         if (kind === 'landmarks') return mountLandmarks(el, ctx);
         if (kind === 'home') return mountHome(el, ctx);
+        if (kind === 'geomap') return mountGeomap(el, ctx);
       } catch (e) { console.error('KoshalExtras', e); }
       return null;
     },
@@ -380,6 +408,7 @@
       q = (q || '').trim().toLowerCase(); if (!q) return [];
       var out = [];
       if ('3d landmarks models temples monuments heritage hirakud'.indexOf(q) > -1 || q === '3d') out.push({ title: 'Koshal in 3D', info: 'Turn and light six monuments of western Odisha', href: '/landmarks', type: 'Visit' });
+      if ('3d map terrain relief elevation hills geomap topography expressway'.indexOf(q) > -1) out.push({ title: 'Koshal in relief', info: '3D terrain map with districts, rivers and proposed routes', href: '/geomap', type: 'Visit' });
       if ('tourist places visit travel atlas map trip tourism'.indexOf(q) > -1) out.push({ title: 'Places to visit', info: '38 places on the district map, with suggested trails', href: '/places', type: 'Visit' });
       (window.KoshalPlaces || []).forEach(function (p) {
         if ((p.name + ' ' + p.or + ' ' + p.blurb).toLowerCase().indexOf(q) > -1) out.push({ title: p.name, info: p.blurb.split('. ')[0] + '.', href: '/places?place=' + p.id, type: 'Visit' });

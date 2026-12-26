@@ -1,0 +1,496 @@
+/* Koshal 3D geomap
+ * Interactive terrain model of the proposed Koshal state.
+ * Elevation: live SRTM-derived Terrain Tiles (AWS Open Data, Terrarium encoding) when the
+ * browser can reach them, otherwise the built-in NOAA ETOPO1 grid (about 9 km).
+ * District shapes, rivers, towns and proposed routes come from the portal's own data.
+ */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/OrbitControls.js';
+
+/* ------------------------------------------------------------------ geography */
+// Portal map coordinates: x = (lon - 82.25) * 280, y = (22.6 - lat) * 300
+const toLL = (x, y) => [x / 280 + 82.25, 22.6 - y / 300];
+const BOX = { lon0: 82.05, lon1: 85.62, lat0: 19.22, lat1: 22.78 };
+const LON_C = (BOX.lon0 + BOX.lon1) / 2, LAT_C = (BOX.lat0 + BOX.lat1) / 2;
+const KX = 111.32 * Math.cos(LAT_C * Math.PI / 180), KZ = 110.6; // km per degree
+const W_KM = (BOX.lon1 - BOX.lon0) * KX, H_KM = (BOX.lat1 - BOX.lat0) * KZ;
+const lonToX = lon => (lon - LON_C) * KX;
+const latToZ = lat => (LAT_C - lat) * KZ;
+const xToLon = x => x / KX + LON_C;
+const zToLat = z => LAT_C - z / KZ;
+
+const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+
+/* ------------------------------------------------------------- elevation sources */
+function etopoSampler() {
+  const E = window.KoshalETOPO;
+  return (lon, lat) => {
+    const fx = (lon - E.lon0) / E.step, fy = (E.lat1 - lat) / E.step;
+    const x0 = Math.max(0, Math.min(E.w - 2, Math.floor(fx))), y0 = Math.max(0, Math.min(E.h - 2, Math.floor(fy)));
+    const tx = Math.min(1, Math.max(0, fx - x0)), ty = Math.min(1, Math.max(0, fy - y0));
+    // smoothstep weights soften the coarse grid without inventing detail
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const z = E.z, i = y0 * E.w + x0;
+    return (z[i] * (1 - sx) + z[i + 1] * sx) * (1 - sy) + (z[i + E.w] * (1 - sx) + z[i + E.w + 1] * sx) * sy;
+  };
+}
+function tileXY(lon, lat, z) {
+  const n = 2 ** z, r = lat * Math.PI / 180;
+  return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
+}
+async function tileSampler(z, onProgress) {
+  const url = window.KoshalTerrainURL || TILE_URL;
+  const [ax, ay] = tileXY(BOX.lon0, BOX.lat1, z), [bx, by] = tileXY(BOX.lon1, BOX.lat0, z);
+  const x0 = Math.floor(ax), x1 = Math.floor(bx), y0 = Math.floor(ay), y1 = Math.floor(by);
+  const cols = x1 - x0 + 1, rows = y1 - y0 + 1, S = 256;
+  const cv = document.createElement('canvas'); cv.width = cols * S; cv.height = rows * S;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  let done = 0; const total = cols * rows;
+  const load = (tx, ty) => new Promise((res, rej) => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    const t = setTimeout(() => rej(new Error('timeout')), 15000);
+    im.onload = () => { clearTimeout(t); g.drawImage(im, (tx - x0) * S, (ty - y0) * S); onProgress && onProgress(++done / total); res(); };
+    im.onerror = () => { clearTimeout(t); rej(new Error('tile')); };
+    im.src = url.replace('{z}', z).replace('{x}', tx).replace('{y}', ty);
+  });
+  const jobs = [];
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) jobs.push(load(tx, ty));
+  await Promise.all(jobs);
+  const px = g.getImageData(0, 0, cv.width, cv.height).data, Wd = cv.width, Ht = cv.height;
+  const elev = new Float32Array(Wd * Ht);
+  for (let i = 0; i < elev.length; i++) elev[i] = px[i * 4] * 256 + px[i * 4 + 1] + px[i * 4 + 2] / 256 - 32768;
+  return (lon, lat) => {
+    const [fx0, fy0] = tileXY(lon, lat, z);
+    const fx = (fx0 - x0) * S - 0.5, fy = (fy0 - y0) * S - 0.5;
+    const ix = Math.max(0, Math.min(Wd - 2, Math.floor(fx))), iy = Math.max(0, Math.min(Ht - 2, Math.floor(fy)));
+    const tx = fx - ix, ty = fy - iy, i = iy * Wd + ix;
+    return (elev[i] * (1 - tx) + elev[i + 1] * tx) * (1 - ty) + (elev[i + Wd] * (1 - tx) + elev[i + Wd + 1] * tx) * ty;
+  };
+}
+
+/* ------------------------------------------------------------------ colours */
+const RAMP = [ // metres -> colour (Koshal districts)
+  [-10, 0x2d6f8f], [0, 0x6a9a5b], [120, 0x7fae62], [220, 0xa8bd6e], [320, 0xcdbf78],
+  [450, 0xc9a266], [600, 0xb07f50], [800, 0x8f6346], [1000, 0x7c5a4a], [1250, 0xd8d0c4]
+];
+const tmpA = new THREE.Color(), tmpB = new THREE.Color();
+function ramp(h, out) {
+  if (h <= RAMP[0][0]) return out.setHex(RAMP[0][1]);
+  for (let i = 1; i < RAMP.length; i++) {
+    if (h <= RAMP[i][0]) { const t = (h - RAMP[i - 1][0]) / (RAMP[i][0] - RAMP[i - 1][0]); tmpA.setHex(RAMP[i - 1][1]); tmpB.setHex(RAMP[i][1]); return out.copy(tmpA).lerp(tmpB, t); }
+  }
+  return out.setHex(RAMP[RAMP.length - 1][1]);
+}
+
+/* --------------------------------------------------------------- helpers */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const k in attrs || {}) { const v = attrs[k]; if (v == null || v === false) continue; if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else el.setAttribute(k, v === true ? '' : v); }
+  for (const c of kids.flat()) if (c != null) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  return el;
+}
+const fmt = n => Math.round(n).toLocaleString('en-IN');
+function parsePath(d) { // "M x,y x,y ... Z" polygons used by the portal
+  const rings = []; let cur = null;
+  d.replace(/([MLZ])|(-?\d+(?:\.\d+)?)[ ,](-?\d+(?:\.\d+)?)/g, (m, cmd, x, y) => {
+    if (cmd === 'M') { cur = []; rings.push(cur); } else if (cmd === 'Z') { cur = null; } else if (x != null) { if (!cur) { cur = []; rings.push(cur); } cur.push([+x, +y]); }
+    return m;
+  });
+  return rings;
+}
+
+const DISTRICT_COL = ['#2e7d6b', '#3d8f7a', '#4a9a6f', '#2f6f86', '#5c8f4f', '#7b8f43', '#3b7f93', '#8a7a3c', '#4f7f5a', '#9a6a3a', '#5f6f9a'];
+
+/* ================================================================= mount */
+export function mountGeomap(root, ctx = {}, opts = {}) {
+  const L = opts.lang || 0;
+  const D = ctx.districts || [], NODES = ctx.nodes || {}, EXP = ctx.express || [], BULLET = ctx.bullet || [], AIR = ctx.airports || [];
+  const PLACES = window.KoshalPlaces || [], CATS = window.KoshalPlaceCats || {};
+  const RIVERS = window.KoshalRivers || [];
+  const T = (en, or) => L ? or : en;
+
+  /* ---------- DOM */
+  root.innerHTML = '';
+  root.classList.add('gmRoot');
+  const canvas = h('canvas', { class: 'gmCanvas', 'aria-label': T('3D terrain map of Koshal', 'କୋଶଲର୍ 3D ନକ୍ସା') });
+  const labels = h('div', { class: 'gmLabels', 'aria-hidden': 'true' });
+  const loading = h('div', { class: 'gmLoading' }, h('div', { class: 'gmSpinner' }), h('p', { text: T('Building the terrain…', 'ନକ୍ସା ଗଢ଼ା ହେଉଛେ…') }), h('small', { class: 'gmProg' }));
+  const touch = window.matchMedia && matchMedia('(hover: none)').matches;
+  const HINT = touch ? T('Drag to turn · pinch to zoom · tap a district', 'ଘୁରାଉନ୍ · ଜିଲ୍ଲା ଛୁଅଁନ୍') : T('Move over the map to read elevation', 'ନକ୍ସା ଉପରେ ମାଉସ୍ ଆନୁନ୍');
+  const readout = h('div', { class: 'gmReadout' }, HINT);
+  const source = h('div', { class: 'gmSource' });
+  const card = h('div', { class: 'gmCard', hidden: true });
+
+  const layers = { districts: true, routes: true, rail: true, rivers: true, towns: true, places: false, contours: true };
+  const layerDefs = [
+    ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'],
+    ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'],
+    ['towns', T('Towns', 'ସହର୍'), '#ffe3a0'], ['places', T('Places to visit', 'ଦେଖିବାର୍ ଜାଗା'), '#f2b84b'], ['contours', T('Contours', 'ଉଚ୍ଚତା ରେଖା'), '#cfd8d3']
+  ];
+  const layerBox = h('div', { class: 'gmLayers' });
+  layerDefs.forEach(([k, label, col]) => {
+    const b = h('button', { type: 'button', 'aria-pressed': String(layers[k]), onclick: () => { layers[k] = !layers[k]; b.setAttribute('aria-pressed', String(layers[k])); applyLayers(); } },
+      h('i', { style: 'background:' + col }), label);
+    layerBox.appendChild(b);
+  });
+  const exInput = h('input', { type: 'range', min: '4', max: '30', step: '1', value: '12', 'aria-label': T('Height exaggeration', 'ଉଚ୍ଚତା') });
+  const exVal = h('output', { text: '×12' });
+  const distList = h('div', { class: 'gmDistList' });
+  D.forEach((d, i) => distList.appendChild(h('button', { type: 'button', onclick: () => focusDistrict(i) }, h('i', { style: 'background:' + DISTRICT_COL[i % 11] }), d.name)));
+  const panel = h('div', { class: 'gmPanel' },
+    h('div', { class: 'gmPanelHead' }, h('small', { text: T('Koshal · 11 districts', 'କୋଶଲ · ୧୧ ଜିଲ୍ଲା') }), h('strong', { text: T('Terrain explorer', 'ଭୂଇଁର୍ ରୂପ୍') })),
+    h('div', { class: 'gmGroup' }, h('span', { class: 'gmGroupLabel', text: T('Layers', 'ସ୍ତର') }), layerBox),
+    h('div', { class: 'gmGroup' }, h('label', { class: 'gmGroupLabel' }, T('Height exaggeration ', 'ଉଚ୍ଚତା '), exVal), exInput),
+    h('div', { class: 'gmGroup' }, h('span', { class: 'gmGroupLabel', text: T('Fly to a district', 'ଜିଲ୍ଲାକେ ଯିମା') }), distList));
+  const tools = h('div', { class: 'gmTools' },
+    tool('M3 10 12 3l9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z', T('Reset view', 'ପହେଲା ଭଳି'), () => flyHome()),
+    tool('M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5', T('Rotate', 'ଘୁରାଉନ୍'), (b) => { controls.autoRotate = !controls.autoRotate; b.setAttribute('aria-pressed', String(controls.autoRotate)); }),
+    tool('M5 3l14 9-14 9V3z', T('Take a tour', 'ବୁଲାଉନ୍'), () => tour()),
+    tool('M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7', T('Full screen', 'ପୂରା ପରଦା'), () => { const el = stage; if (document.fullscreenElement) document.exitFullscreen(); else el.requestFullscreen && el.requestFullscreen(); }));
+  function tool(d, label, fn) {
+    const b = h('button', { type: 'button', class: 'gmTool', title: label, 'aria-label': label });
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="' + d + '"/></svg>';
+    b.addEventListener('click', () => fn(b)); return b;
+  }
+  const compass = h('div', { class: 'gmCompass', title: 'North' }); compass.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="rgba(6,30,28,.65)" stroke="rgba(255,255,255,.35)"/><path d="M20 6l5 14h-10z" fill="#ff7a45"/><path d="M20 34l-5-14h10z" fill="#e9efe9"/><text x="20" y="5" font-size="0" /></svg>';
+  const stage = h('div', { class: 'gmStage' }, canvas, labels, panel, tools, compass, card, readout, source, loading);
+  root.appendChild(stage);
+  root.appendChild(h('p', { class: 'gmNote' }, T('Heights are exaggerated so the hills read clearly. District borders, rivers, towns and the proposed expressways and bullet train come from the Koshal portal data; routes are proposals and alignments are illustrative.',
+    'ଉଚ୍ଚତା ବଢ଼ାଇ ଦେଖାହେଇଛେ। ରାସ୍ତା ଆର୍ ରେଲ୍ ପ୍ରସ୍ତାବ୍ ଲାଗି।')));
+
+  /* ---------- three.js scene */
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b2624);
+  scene.fog = new THREE.Fog(0x0b2624, 420, 900);
+  const camera = new THREE.PerspectiveCamera(34, 1, 1, 3000);
+  const controls = new OrbitControls(camera, canvas);
+  controls.enableDamping = true; controls.dampingFactor = 0.07; controls.maxPolarAngle = 1.32; controls.minDistance = 40; controls.maxDistance = 900;
+  controls.autoRotateSpeed = 0.5; controls.screenSpacePanning = false;
+  scene.add(new THREE.HemisphereLight(0xe9f3ff, 0x3a3020, 0.85));
+  const sun = new THREE.DirectionalLight(0xfff4e0, 2.4); sun.position.set(-260, 320, -180); scene.add(sun); // light from the north-west, as on printed relief maps
+
+  /* district raster: which district does each point fall in? */
+  const RW = 960, RH = 1070, owner = new Int8Array(RW * RH).fill(-1);
+  {
+    const rast = document.createElement('canvas'); rast.width = RW; rast.height = RH;
+    const rg = rast.getContext('2d', { willReadFrequently: true });
+    D.forEach((d, i) => { // one pass per district; a pixel belongs to it when mostly covered
+      rg.clearRect(0, 0, RW, RH); rg.fillStyle = '#fff'; rg.fill(new Path2D(d.path));
+      const a = rg.getImageData(0, 0, RW, RH).data;
+      for (let k = 0; k < owner.length; k++) if (a[k * 4 + 3] > 127) owner[k] = i;
+    });
+  }
+  const districtAt = (lon, lat) => {
+    const x = Math.round((lon - 82.25) * 280), y = Math.round((22.6 - lat) * 300);
+    if (x < 0 || y < 0 || x >= RW || y >= RH) return -1;
+    return owner[y * RW + x];
+  };
+
+  /* terrain mesh */
+  const SEG = 300;
+  const geo = new THREE.PlaneGeometry(W_KM, H_KM, SEG, SEG); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, N = pos.count;
+  const elev = new Float32Array(N), dist = new Int8Array(N), colors = new Float32Array(N * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('elev', new THREE.BufferAttribute(elev, 1));
+  for (let i = 0; i < N; i++) dist[i] = districtAt(xToLon(pos.getX(i)), zToLat(pos.getZ(i)));
+  const uniforms = { uContour: { value: 1 }, uHi: { value: -1 } };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0 });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uContour = uniforms.uContour;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float elev;\nvarying float vElev;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvElev = elev;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uContour;\nvarying float vElev;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      if (uContour > 0.5 && vElev > 5.0) {
+        float c = vElev / 50.0; float f = abs(fract(c - 0.5) - 0.5) / max(fwidth(c), 1e-4);
+        float line = 1.0 - min(f, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, line * 0.45);
+      }`);
+  };
+  const terrain = new THREE.Mesh(geo, mat); scene.add(terrain);
+  // base slab so the model reads as a physical relief
+  const base = new THREE.Mesh(new THREE.BoxGeometry(W_KM, 6, H_KM), new THREE.MeshStandardMaterial({ color: 0x163b37, roughness: 1 }));
+  base.position.y = -3.2; scene.add(base);
+
+  let sample = etopoSampler(), ex = 12, srcName = 'etopo';
+  const KM = 0.001; // metres -> km
+  const yAt = (lon, lat) => Math.max(sample(lon, lat), 0) * KM * ex;
+
+  function buildHeights() {
+    for (let i = 0; i < N; i++) elev[i] = sample(xToLon(pos.getX(i)), zToLat(pos.getZ(i)));
+    applyHeights(); paint();
+  }
+  function applyHeights() {
+    for (let i = 0; i < N; i++) pos.setY(i, Math.max(elev[i], 0) * KM * ex);
+    pos.needsUpdate = true; geo.attributes.elev.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+  }
+  const cIn = new THREE.Color(), cOut = new THREE.Color(), grey = new THREE.Color(0x8d9a92), hiCol = new THREE.Color(0xffd27a);
+  let hiDistrict = -1;
+  function paint() {
+    for (let i = 0; i < N; i++) {
+      const e = elev[i], d = dist[i];
+      ramp(e, cIn);
+      if (e < 1) cIn.setHex(0x2d6f8f);
+      if (d < 0) { cOut.copy(cIn).lerp(grey, 0.62).multiplyScalar(0.62); colors.set([cOut.r, cOut.g, cOut.b], i * 3); }
+      else { if (d === hiDistrict) cIn.lerp(hiCol, 0.28); colors.set([cIn.r, cIn.g, cIn.b], i * 3); }
+    }
+    geo.attributes.color.needsUpdate = true;
+  }
+
+  /* overlays */
+  const overlay = new THREE.Group(); scene.add(overlay);
+  const groups = {};
+  const lift = () => 0.35 + ex * 0.04;
+  function drape(points, step = 1.2, extra = 0) { // points: [[lon,lat],...] -> Vector3 sampled every ~step km
+    const out = [];
+    for (let k = 0; k < points.length - 1; k++) {
+      const [a0, b0] = points[k], [a1, b1] = points[k + 1];
+      const dx = (a1 - a0) * KX, dz = (b1 - b0) * KZ, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / step));
+      for (let s = 0; s < n; s++) { const t = s / n, lo = a0 + (a1 - a0) * t, la = b0 + (b1 - b0) * t; out.push(new THREE.Vector3(lonToX(lo), yAt(lo, la) + lift() + extra, latToZ(la))); }
+    }
+    const [lo, la] = points[points.length - 1]; out.push(new THREE.Vector3(lonToX(lo), yAt(lo, la) + lift() + extra, latToZ(la)));
+    return out;
+  }
+  function ribbon(pts, width, color, opacity = 1, emissive = 0) {
+    // flat strip facing up, wide enough to read from far away
+    const n = pts.length, p = new Float32Array(n * 6), idx = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l * width / 2, nz = dx / l * width / 2;
+      p.set([pts[i].x + nx, pts[i].y, pts[i].z + nz, pts[i].x - nx, pts[i].y, pts[i].z - nz], i * 6);
+      if (i < n - 1) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, depthWrite: opacity >= 1, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false });
+    return new THREE.Mesh(g, m);
+  }
+  const nodeLL = name => { const n = NODES[name]; return n ? toLL(n.x, n.y) : null; };
+  const movers = [];
+  function buildOverlays() {
+    overlay.clear(); movers.length = 0;
+    Object.keys(groups).forEach(k => delete groups[k]);
+    const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
+    // district borders: shared edges thin, outer state border bold
+    const edgeCount = new Map(), key = (a, b) => a < b ? a + '|' + b : b + '|' + a;
+    const rings = D.map(d => parsePath(d.path));
+    rings.forEach(rs => rs.forEach(r => { for (let i = 0; i < r.length; i++) { const a = r[i].join(','), b = r[(i + 1) % r.length].join(','); const k = key(a, b); edgeCount.set(k, (edgeCount.get(k) || 0) + 1); } }));
+    const gB = G('districts');
+    rings.forEach(rs => rs.forEach(r => {
+      // split ring into runs of inner vs outer edges
+      let run = [r[0]], outer = edgeCount.get(key(r[0].join(','), r[1 % r.length].join(','))) === 1;
+      const flush = () => { if (run.length > 1) { const pts = drape(run.map(([x, y]) => toLL(x, y)), 1.5, outer ? 0.25 : 0.1); gB.add(ribbon(pts, outer ? 1.6 : 0.55, outer ? 0xfff3d6 : 0xffffff, outer ? 1 : 0.55)); } };
+      for (let i = 1; i <= r.length; i++) {
+        const p = r[i % r.length], prev = r[i - 1], isOuter = edgeCount.get(key(prev.join(','), p.join(','))) === 1;
+        if (isOuter !== outer) { flush(); run = [prev]; outer = isOuter; }
+        run.push(p);
+      }
+      flush();
+    }));
+    // rivers
+    const gR = G('rivers');
+    RIVERS.forEach((r, i) => gR.add(ribbon(drape(r, 1.2, 0.05), i ? 1.6 : 2.6, 0x56c2e6, 0.95)));
+    // expressways
+    const gE = G('routes');
+    EXP.forEach(([name, stops]) => {
+      const ll = stops.map(nodeLL).filter(Boolean); if (ll.length < 2) return;
+      const pts = smooth(drape(ll, 1.5, 0.6));
+      gE.add(ribbon(pts, 3.2, 0x3a1a0f, 0.55)); gE.add(ribbon(pts.map(p => p.clone().setY(p.y + 0.05)), 2.0, 0xff7a45));
+      addMovers(gE, pts, 0xffd2b8, 3, 0.55);
+    });
+    // bullet train on a raised viaduct
+    const gT = G('rail');
+    const bl = BULLET.map(nodeLL).filter(Boolean);
+    if (bl.length > 1) {
+      const pts = smooth(drape(bl, 1.5, 2.2 + ex * 0.08));
+      gT.add(ribbon(pts, 2.2, 0x6ea8ff)); gT.add(ribbon(pts.map(p => p.clone().setY(p.y - 0.15)), 3.4, 0x102850, 0.6));
+      const pyl = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 1, 6), new THREE.MeshStandardMaterial({ color: 0xc9d6e8 }), Math.ceil(pts.length / 6));
+      const o = new THREE.Object3D(); let c = 0;
+      for (let i = 0; i < pts.length; i += 6) { const p = pts[i], gy = yAt(xToLon(p.x), zToLat(p.z)); const hgt = Math.max(0.2, p.y - gy); o.position.set(p.x, gy + hgt / 2, p.z); o.scale.set(1, hgt, 1); o.updateMatrix(); pyl.setMatrixAt(c++, o.matrix); }
+      pyl.count = c; gT.add(pyl);
+      addMovers(gT, pts, 0xffffff, 2, 0.9, 1.6);
+    }
+    applyLayers();
+  }
+  function smooth(pts) { if (pts.length < 4) return pts; const c = new THREE.CatmullRomCurve3(pts, false, 'centripetal'); return c.getSpacedPoints(Math.max(20, pts.length)); }
+  function addMovers(group, pts, color, count, speed, size = 1.1) {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const m = new THREE.InstancedMesh(new THREE.SphereGeometry(size, 10, 8), new THREE.MeshBasicMaterial({ color, toneMapped: false }), count);
+    group.add(m); movers.push({ m, curve, count, speed: speed / curve.getLength() * 60, off: Math.random() });
+  }
+  function applyLayers() {
+    Object.entries(groups).forEach(([k, g]) => { g.visible = !!layers[k]; });
+    uniforms.uContour.value = layers.contours ? 1 : 0;
+    labels.classList.toggle('gmNoTowns', !layers.towns); labels.classList.toggle('gmNoPlaces', !layers.places); labels.classList.toggle('gmNoDist', !layers.districts);
+  }
+
+  /* labels (DOM, projected each frame) */
+  const labelItems = [];
+  function addLabel(lon, lat, el, lift = 0) { labels.appendChild(el); labelItems.push({ lon, lat, el, lift }); }
+  D.forEach((d, i) => {
+    if (!d.mid) return; const [lo, la] = toLL(d.mid[0], d.mid[1]);
+    addLabel(lo, la, h('button', { type: 'button', class: 'gmLab gmLabDist', onclick: () => focusDistrict(i) }, L && window.KoshalDistrictOr ? window.KoshalDistrictOr[d.slug] || d.name : d.name), 6);
+  });
+  const townSet = new Set([...BULLET, ...EXP.flatMap(e => e[1]), ...AIR]);
+  townSet.forEach(name => {
+    const ll = nodeLL(name); if (!ll) return; const cap = name === 'Hirakhand City';
+    addLabel(ll[0], ll[1], h('div', { class: 'gmLab gmLabTown' + (cap ? ' gmCap' : '') }, h('i'), name + (AIR.includes(name) ? ' ✈' : '')), 1.5);
+  });
+  PLACES.forEach((p, i) => {
+    const c = (CATS[p.cat] || {}).color || '#f2b84b';
+    addLabel(p.lon, p.lat, h('button', { type: 'button', class: 'gmLab gmLabPlace', title: p.name, style: '--c:' + c, onclick: () => showPlace(p) }, h('i', { text: String(i + 1) }), h('span', { text: p.name })), 1);
+  });
+  const v3 = new THREE.Vector3();
+  function placeLabels() {
+    const w = canvas.clientWidth, hgt = canvas.clientHeight, camDist = camera.position.distanceTo(controls.target);
+    labels.classList.toggle('gmFar', camDist > 470); labels.classList.toggle('gmNear', camDist < 230);
+    for (const it of labelItems) {
+      v3.set(lonToX(it.lon), yAt(it.lon, it.lat) + it.lift + lift(), latToZ(it.lat)).project(camera);
+      const vis = v3.z < 1 && v3.x > -1.1 && v3.x < 1.1 && v3.y > -1.1 && v3.y < 1.1;
+      it.el.style.display = vis ? '' : 'none';
+      if (vis) it.el.style.transform = `translate(${((v3.x + 1) / 2 * w).toFixed(1)}px,${((1 - v3.y) / 2 * hgt).toFixed(1)}px)`;
+    }
+  }
+
+  /* interaction */
+  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+  let hoverRAF = 0;
+  canvas.addEventListener('pointermove', (e) => {
+    if (hoverRAF) return; hoverRAF = requestAnimationFrame(() => {
+      hoverRAF = 0; const r = canvas.getBoundingClientRect();
+      mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+      ray.setFromCamera(mouse, camera); const hit = ray.intersectObject(terrain)[0];
+      if (!hit) { readout.textContent = HINT; setHi(-1); return; }
+      const lon = xToLon(hit.point.x), lat = zToLat(hit.point.z), d = districtAt(lon, lat), m = Math.max(0, sample(lon, lat));
+      readout.innerHTML = '';
+      readout.append(h('b', { text: d >= 0 ? D[d].name : T('Outside Koshal', 'କୋଶଲ ବାହାରେ') }), ' · ' + fmt(m) + ' m · ' + lat.toFixed(2) + '°N ' + lon.toFixed(2) + '°E');
+      setHi(d);
+    });
+  });
+  canvas.addEventListener('pointerleave', () => setHi(-1));
+  let downAt = null;
+  canvas.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; controls.autoRotate = false; });
+  canvas.addEventListener('pointerup', e => {
+    if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
+    const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(mouse, camera); const hit = ray.intersectObject(terrain)[0]; if (!hit) return;
+    const d = districtAt(xToLon(hit.point.x), zToLat(hit.point.z)); if (d >= 0) focusDistrict(d);
+  });
+  function setHi(d) { if (d === hiDistrict) return; hiDistrict = d; paint(); }
+
+  function showDistrict(i) {
+    const d = D[i]; card.hidden = false; card.innerHTML = '';
+    let hi = -Infinity, hiAt = null;
+    for (let k = 0; k < N; k++) if (dist[k] === i && elev[k] > hi) { hi = elev[k]; hiAt = k; }
+    card.append(
+      h('button', { type: 'button', class: 'gmClose', 'aria-label': 'Close', onclick: () => { card.hidden = true; } }, '×'),
+      h('small', { text: T('District', 'ଜିଲ୍ଲା') + (d.hq ? ' · HQ ' + d.hq : '') }), h('h3', { text: d.name }),
+      d.tag ? h('p', { text: d.tag }) : null,
+      h('dl', null,
+        d.pop ? h('div', null, h('dt', { text: T('Population 2011', 'ଲୋକସଂଖ୍ୟା') }), h('dd', { text: fmt(d.pop) })) : null,
+        d.area ? h('div', null, h('dt', { text: T('Area', 'ଆୟତନ') }), h('dd', { text: fmt(d.area) + ' km²' })) : null,
+        hiAt != null ? h('div', null, h('dt', { text: T('Highest point on this map', 'ସବୁଠୁଁ ଉଚ୍ଚା') }), h('dd', { text: '≈ ' + fmt(hi) + ' m' })) : null),
+      h('a', { class: 'gmLink', href: '#/districts/' + d.slug }, T('Open the district guide →', 'ଜିଲ୍ଲାର୍ ପେଜ୍ →')));
+  }
+  function showPlace(p) {
+    card.hidden = false; card.innerHTML = '';
+    card.append(h('button', { type: 'button', class: 'gmClose', 'aria-label': 'Close', onclick: () => { card.hidden = true; } }, '×'),
+      h('small', { text: ((CATS[p.cat] || {}).en || '') }), h('h3', { text: p.name }), h('p', { class: 'gmOr', lang: 'spv', text: p.or }),
+      h('p', { text: p.blurb.split('. ').slice(0, 2).join('. ').replace(/\.?$/, '.') }),
+      h('dl', null, h('div', null, h('dt', { text: T('Elevation', 'ଉଚ୍ଚତା') }), h('dd', { text: '≈ ' + fmt(Math.max(0, sample(p.lon, p.lat))) + ' m' })), h('div', null, h('dt', { text: T('Best time', 'ଭଲ୍ ସମିଆ') }), h('dd', { text: p.best || '—' }))),
+      h('a', { class: 'gmLink', href: '#/places?place=' + p.id }, T('Open in the places atlas →', 'ନକ୍ସାନେ ଦେଖୁନ୍ →')),
+      p.model ? h('a', { class: 'gmLink', href: '#/landmarks?model=' + p.model }, T('See the 3D model →', '3D ନେ ଦେଖୁନ୍ →')) : null);
+    flyTo(lonToX(p.lon), yAt(p.lon, p.lat), latToZ(p.lat), 120, null, true);
+  }
+
+  /* camera motion */
+  let anim = null;
+  function flyTo(x, y, z, distance = 200, dirOverride, shift = false) {
+    const dir = dirOverride || camera.position.clone().sub(controls.target).normalize();
+    if (dir.y < 0.35) { dir.y = 0.55; dir.normalize(); }
+    const toT = new THREE.Vector3(x, y, z);
+    if (shift && canvas.clientWidth > 900) { const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize(); toT.addScaledVector(right, distance * 0.06); }
+    const toP = toT.clone().addScaledVector(dir, distance);
+    anim = { t0: performance.now(), dur: 1400, fromT: controls.target.clone(), fromP: camera.position.clone(), toT, toP };
+  }
+  function focusDistrict(i) {
+    const d = D[i]; if (!d) return; controls.autoRotate = false;
+    let sx = 0, sz = 0, c = 0, maxR = 0;
+    for (let k = 0; k < N; k++) if (dist[k] === i) { sx += pos.getX(k); sz += pos.getZ(k); c++; }
+    if (!c) return; sx /= c; sz /= c;
+    for (let k = 0; k < N; k++) if (dist[k] === i) maxR = Math.max(maxR, Math.hypot(pos.getX(k) - sx, pos.getZ(k) - sz));
+    flyTo(sx, yAt(xToLon(sx), zToLat(sz)), sz, Math.max(160, maxR * 3.4), null, true);
+    showDistrict(i); setHi(i);
+  }
+  const HOME_DIR = new THREE.Vector3(0.05, 0.92, 0.72).normalize();
+  function flyHome() { card.hidden = true; const wide = canvas.clientWidth > 900; flyTo(wide ? -34 : 0, 0, 22, wide ? 560 : 640, HOME_DIR.clone()); }
+  let touring = null;
+  function tour() {
+    if (touring) { clearInterval(touring); touring = null; return; }
+    const order = [0, 1, 2, 3, 4, 5, 6, 10, 7, 8, 9].filter(i => D[i]); let k = 0;
+    const step = () => { focusDistrict(order[k % order.length]); k++; if (k > order.length) { clearInterval(touring); touring = null; flyHome(); } };
+    step(); touring = setInterval(step, 4200);
+  }
+
+  /* exaggeration */
+  let exTimer = 0;
+  exInput.addEventListener('input', () => {
+    ex = +exInput.value; exVal.textContent = '×' + ex; applyHeights();
+    clearTimeout(exTimer); exTimer = setTimeout(buildOverlays, 120);
+  });
+
+  /* resize + loop */
+  function resize() { const w = canvas.clientWidth, hh = canvas.clientHeight; if (!w || !hh) return; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); }
+  const ro = new ResizeObserver(resize); ro.observe(canvas);
+  let visible = true; const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; }); io.observe(canvas);
+  const clock = new THREE.Clock(), mo = new THREE.Object3D();
+  let raf = 0;
+  function loop() {
+    raf = requestAnimationFrame(loop);
+    if (!visible || document.hidden) return;
+    const t = clock.getElapsedTime();
+    if (anim) {
+      const k = Math.min(1, (performance.now() - anim.t0) / anim.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      controls.target.lerpVectors(anim.fromT, anim.toT, e); camera.position.lerpVectors(anim.fromP, anim.toP, e);
+      if (k >= 1) anim = null;
+    }
+    controls.update();
+    for (const mv of movers) { for (let i = 0; i < mv.count; i++) { const u = (mv.off + i / mv.count + t * mv.speed * 0.01) % 1; mo.position.copy(mv.curve.getPointAt(u)); mo.position.y += 0.4; mo.updateMatrix(); mv.m.setMatrixAt(i, mo.matrix); } mv.m.instanceMatrix.needsUpdate = true; }
+    const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+    compass.style.transform = 'rotate(' + (az * 180 / Math.PI) + 'deg)';
+    renderer.render(scene, camera);
+    placeLabels();
+  }
+
+  /* data source */
+  function setSource(kind) {
+    srcName = kind;
+    source.innerHTML = '';
+    source.append(kind === 'srtm'
+      ? h('span', null, T('Elevation: ', 'ଉଚ୍ଚତା: '), h('a', { href: 'https://registry.opendata.aws/terrain-tiles/', target: '_blank', rel: 'noopener noreferrer', text: 'Terrain Tiles on AWS' }), ' (SRTM and other public data, ≈600 m)')
+      : h('span', null, T('Elevation: ', 'ଉଚ୍ଚତା: '), h('a', { href: 'https://www.ncei.noaa.gov/products/etopo-global-relief-model', target: '_blank', rel: 'noopener noreferrer', text: 'NOAA ETOPO1' }), ' (≈9 km grid, built in)'));
+  }
+
+  /* start */
+  buildHeights(); buildOverlays(); setSource('etopo');
+  resize(); camera.position.set(0, 470, 380); controls.target.set(0, 0, 18); controls.update();
+  loop();
+  loading.querySelector('p').textContent = T('Loading sharper terrain…', 'ଆହୁରି ସଫା ନକ୍ସା ଲୋଡ୍ ହେଉଛେ…');
+  const startDistrict = new URLSearchParams(location.hash.split('?')[1] || '').get('district');
+  const startIdx = D.findIndex(d => d.slug === startDistrict);
+  setTimeout(() => startIdx >= 0 ? focusDistrict(startIdx) : flyHome(), 300);
+  let alive = true;
+  if (opts.liveTerrain !== false) {
+    tileSampler(8, f => { loading.querySelector('.gmProg').textContent = Math.round(f * 100) + '%'; })
+      .then(s => { if (!alive) return; sample = s; buildHeights(); buildOverlays(); setSource('srtm'); loading.remove(); if (startIdx >= 0 && !card.hidden) focusDistrict(startIdx); })
+      .catch(() => { if (alive) loading.remove(); });
+  } else loading.remove();
+
+  return {
+    destroy() { alive = false; cancelAnimationFrame(raf); clearInterval(touring); ro.disconnect(); io.disconnect(); controls.dispose(); geo.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); root.innerHTML = ''; },
+    focusLayer(name) { Object.keys(layers).forEach(k => { if (['routes', 'rail'].includes(k)) layers[k] = name === 'all' || k === name; }); applyLayers(); }
+  };
+}
