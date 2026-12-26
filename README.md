@@ -6,6 +6,8 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Roads and rail plan** (`#/connect`): a connectivity plan for Koshal on a 2D planning map over the shaded relief. It shows today's network (national highways 26, 49, 53, 55, 57, 143 and 353, the Biju Expressway, the railway lines, and the airfields at Jharsuguda, Rourkela and Utkela), what is being built (Sambalpur outer ring road, Bargarh Road–Nuapada Road, Talcher–Bimlagarh and Junagarh–Nabarangpur lines, the last gap of Khurda Road–Balangir, four announced airstrips), and a proposed network: the six-lane expressway grid, new four-lane corridors (Hirakud Lake bridge, Tel valley, southern lateral, eastern spine, Kalahandi–Vizag link, Ib valley and iron belt roads), ring roads, rural and tourism links, six new rail lines, the Hirakhand City airport, seven logistics parks and nine helipads. Filter by status, type and phase; tap any road, line or symbol for details; read the ten gaps the plan answers, the three phases (2027–2042) with rough lengths, and the full project list. Edit `assets/js/network-data.js` to change the plan.
+- **The plan in 3D**: the terrain map now also draws today's highways (two- and four-lane), the Biju Expressway, railways with ballast, sleepers, overhead-line masts and moving goods trains, works in progress as earthworks, proposed corridors and rail lines in fresh materials, bridges wherever a road or line crosses the Mahanadi or Tel, and 3D airports, logistics parks and helipads. Each is a layer you can switch, and tapping a road or line opens its card (`#/geomap?layer=plan`).
 - **Koshal in relief** (`#/geomap`): an interactive 3D terrain map of the eleven districts. Real elevation loads live from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) (SRTM and other public sources, about 600 m detail); if they can't load, the map uses the built-in [NOAA ETOPO1](https://www.ncei.noaa.gov/products/etopo-global-relief-model) grid (public domain, about 9 km). District borders, the Mahanadi and Tel, towns, the proposed expressways are drawn as six-lane roads with lane markings, a planted median, shoulders, embankments, bridges over rivers, cloverleaf interchanges and moving cars and trucks; the bullet train runs on a concrete viaduct with twin tracks and a moving train. You can switch layers, change height exaggeration, read elevation under the cursor, fly to any district, take a tour and go full screen. Each district page links to its own 3D view (`#/geomap?district=kalahandi`).
 - **Transport map redesign**: the "Koshal, connected" map now sits on a shaded-relief basemap made from SRTM terrain (`assets/img/relief.webp`, rendered by `tools/relief.html`), with a "View in 3D" button that opens the same routes on the terrain map.
 
@@ -25,6 +27,8 @@ assets/css/extras.css      styles for the atlas, 3D page and home band
 assets/js/app.js           portal application (React build)
 assets/js/files.js         image paths used by the portal
 assets/js/places-data.js   tourist places: edit this to add or correct places
+assets/js/network-data.js  roads and rail plan data: today's network, works in progress, proposals
+assets/js/network.js       the roads and rail plan page
 assets/js/extras.js        atlas, 3D page and home band
 assets/js/landmarks3d.js   the 3D models (three.js)
 assets/js/geomap3d.js      the 3D terrain map (three.js)

@@ -121,10 +121,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const source = h('div', { class: 'gmSource' });
   const card = h('div', { class: 'gmCard', hidden: true });
 
-  const layers = { districts: true, routes: true, rail: true, rivers: true, towns: true, places: false, contours: true };
+  const layers = { districts: true, routes: true, rail: true, hwy: true, plan: true, railnet: true, hubs: true, rivers: true, towns: true, places: false, contours: true };
   const layerDefs = [
     ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'],
-    ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'],
+    ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['plan', T('Planned roads', 'ପ୍ରସ୍ତାବିତ୍ ରାସ୍ତା'), '#ffb25a'],
+    ['hwy', T('Highways today', 'ଆଏଜ୍‌ର୍ ରାଜପଥ୍'), '#f2d36b'], ['railnet', T('Railways', 'ରେଲ୍ ଲାଇନ୍'), '#b9c2cc'],
+    ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'],
     ['towns', T('Towns', 'ସହର୍'), '#ffe3a0'], ['places', T('Places to visit', 'ଦେଖିବାର୍ ଜାଗା'), '#f2b84b'], ['contours', T('Contours', 'ଉଚ୍ଚତା ରେଖା'), '#cfd8d3']
   ];
   const layerBox = h('div', { class: 'gmLayers' });
@@ -155,7 +157,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const compass = h('div', { class: 'gmCompass', title: 'North' }); compass.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="rgba(6,30,28,.65)" stroke="rgba(255,255,255,.35)"/><path d="M20 6l5 14h-10z" fill="#ff7a45"/><path d="M20 34l-5-14h10z" fill="#e9efe9"/><text x="20" y="5" font-size="0" /></svg>';
   const stage = h('div', { class: 'gmStage' }, canvas, labels, panel, tools, compass, card, readout, source, loading);
   root.appendChild(stage);
-  root.appendChild(h('p', { class: 'gmNote' }, T('Heights are exaggerated so the hills read clearly. District borders, rivers, towns and the proposed expressways and bullet train come from the Koshal portal data; routes are proposals and alignments are illustrative.',
+  root.appendChild(h('p', { class: 'gmNote' }, T('Heights and road widths are exaggerated so they read from far away. Today’s highways, railways and airports are drawn between the towns they pass, so positions are approximate. Proposed roads, rail lines, airports and hubs come from the portal’s roads and rail plan; alignments are illustrative. Tap a road or line for its details.',
     'ଉଚ୍ଚତା ବଢ଼ାଇ ଦେଖାହେଇଛେ। ରାସ୍ତା ଆର୍ ରେଲ୍ ପ୍ରସ୍ତାବ୍ ଲାଗି।')));
 
   /* ---------- three.js scene */
@@ -271,7 +273,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const nodeLL = name => { const n = NODES[name]; return n ? toLL(n.x, n.y) : null; };
   const movers = [];
   function buildOverlays() {
-    overlay.clear(); movers.length = 0; traffic.length = 0; trains.length = 0;
+    overlay.clear(); movers.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -303,7 +305,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const ll = stops.map(nodeLL).filter(Boolean); if (ll.length < 2) return;
       let pts = smooth(drape(ll, 1.0, 0.25));
       pts = bridgeLift(pts, riverSegs, 1.1 + ex * 0.05);
-      gE.add(roadStrip(pts, ROAD_W, roadTex(), 9));
+      gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + name)));
       gE.add(skirts(pts, ROAD_W, 0.75 + ex * 0.02, 0x7c7a52, 1.1));
       gE.add(piers(pts, 0.9, 0xbdb8ad, 0.18));
       addTraffic(gE, pts, ROAD_W);
@@ -315,12 +317,204 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const bl = BULLET.map(nodeLL).filter(Boolean);
     if (bl.length > 1) {
       const pts = smooth(drape(bl, 1.0, 2.0 + ex * 0.09));
-      gT.add(roadStrip(pts, 1.25, railTex(), 6));
+      gT.add(tagPick(roadStrip(pts, 1.25, railTex(), 6), NET_ITEMS.find(x => x.id === 'bullet')));
       gT.add(skirts(pts, 1.25, 0.32, 0xd9d4ca));
       gT.add(piers(pts, 1.6, 0xcfcac0, 0.22, true));
       addTrain(gT, pts);
     }
+    buildNetwork(G);
     applyLayers();
+  }
+
+  /* ---------- roads and rail plan: today's highways and railways, works in progress, proposals, airports and hubs */
+  const pickables = [];
+  const NET_ITEMS = (() => {
+    if (!window.KoshalNetResolve) return [];
+    const list = window.KoshalNetResolve(NODES);
+    EXP.forEach(([name, stops, note]) => list.push({ id: 'grid-' + name, kind: 'xway', status: 'plan', lanes: 6, name: name + ' expressway', note, grid: true, phase: (window.KoshalNet.gridPhase || {})[name] }));
+    if (BULLET.length) list.push({ id: 'bullet', kind: 'bullet', status: 'plan', name: 'Koshal bullet train', grid: true, phase: window.KoshalNet.bulletPhase, note: 'High-speed line from Bhawanipatna to Sundargarh through Hirakhand City, on a viaduct.' });
+    return list;
+  })();
+  const NET_TRAFFIC = new Set(['biju', 'nh53', 'nh26', 'nh55', 'nh49', 'nh57', 'tel-valley', 'hirakud-bridge', 'east-spine', 'south-lateral', 'hk-ring', 'sbp-ring']);
+  const NET_TRAINS = { 'rl-hm': 'freight', 'rl-jv': 'passenger', 'rl-tr': 'freight', 'rl-st': 'freight', 'rl-kb': 'passenger', 'rp-ms': 'new', 'rp-sd': 'new', 'rp-hk': 'new' };
+  const _tex = {};
+  function canvasTex(key, w, hgt, draw, repeat = true) {
+    if (_tex[key]) return _tex[key];
+    const c = document.createElement('canvas'); c.width = w; c.height = hgt; const g = c.getContext('2d'); draw(g, w, hgt);
+    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return (_tex[key] = t);
+  }
+  const grain = (g, w, hgt, base, n = 1600, spread = 34) => { g.fillStyle = base; g.fillRect(0, 0, w, hgt); for (let i = 0; i < n; i++) { const v = 45 + Math.random() * spread; g.fillStyle = `rgba(${v},${v},${v + 3},.45)`; g.fillRect(Math.random() * w, Math.random() * hgt, 1.4, 1.4); } };
+  const TEX = {
+    nh2: () => canvasTex('nh2', 64, 256, (g, w, hh) => { // two-lane highway: worn asphalt, white edges, yellow dashed centre
+      grain(g, w, hh, '#55575a'); g.fillStyle = '#9a917f'; g.fillRect(0, 0, 5, hh); g.fillRect(w - 5, 0, 5, hh);
+      g.fillStyle = '#ecebe4'; g.fillRect(6, 0, 2, hh); g.fillRect(w - 8, 0, 2, hh);
+      g.fillStyle = '#efc73f'; for (let y = 0; y < hh; y += 64) g.fillRect(w / 2 - 1.5, y, 3, 36);
+    }),
+    nh4: () => canvasTex('nh4', 96, 256, (g, w, hh) => { // four-lane divided highway
+      grain(g, w, hh, '#4d4f52'); g.fillStyle = '#9a917f'; g.fillRect(0, 0, 6, hh); g.fillRect(w - 6, 0, 6, hh);
+      g.fillStyle = '#5f7f45'; g.fillRect(w / 2 - 6, 0, 12, hh); g.fillStyle = '#c9c6bd'; g.fillRect(w / 2 - 1, 0, 2, hh);
+      g.fillStyle = '#efeee6'; g.fillRect(7, 0, 2, hh); g.fillRect(w - 9, 0, 2, hh);
+      g.fillStyle = '#e8c547'; g.fillRect(w / 2 - 8, 0, 2, hh); g.fillRect(w / 2 + 6, 0, 2, hh);
+      g.fillStyle = '#efeee6'; for (const x of [w / 4 - 1, w * 3 / 4 - 1]) for (let y = 0; y < hh; y += 80) g.fillRect(x, y, 2, 40);
+    }),
+    corr: () => canvasTex('corr', 96, 256, (g, w, hh) => { // new four-lane road: fresh black asphalt, crisp markings, red-white kerb at median
+      grain(g, w, hh, '#2f3134', 1400, 26); g.fillStyle = '#8b877d'; g.fillRect(0, 0, 6, hh); g.fillRect(w - 6, 0, 6, hh);
+      g.fillStyle = '#4f7a3a'; g.fillRect(w / 2 - 6, 0, 12, hh); for (let y = 0; y < hh; y += 32) { g.fillStyle = y % 64 ? '#f4f1e6' : '#c8402f'; g.fillRect(w / 2 - 7, y, 2, 16); g.fillRect(w / 2 + 5, y, 2, 16); }
+      g.fillStyle = '#f7f5ec'; g.fillRect(7, 0, 2, hh); g.fillRect(w - 9, 0, 2, hh);
+      for (const x of [w / 4 - 1, w * 3 / 4 - 1]) for (let y = 0; y < hh; y += 64) g.fillRect(x, y, 2, 32);
+    }),
+    rural: () => canvasTex('rural', 32, 128, (g, w, hh) => { grain(g, w, hh, '#6a6a66', 400); g.fillStyle = '#a89a7c'; g.fillRect(0, 0, 3, hh); g.fillRect(w - 3, 0, 3, hh); g.fillStyle = '#e9e7dc'; for (let y = 0; y < hh; y += 48) g.fillRect(w / 2 - 1, y, 2, 20); }),
+    build: () => canvasTex('build', 96, 256, (g, w, hh) => { // earthworks: graded soil, tyre tracks, part-laid asphalt, orange barriers
+      g.fillStyle = '#a27b55'; g.fillRect(0, 0, w, hh);
+      for (let i = 0; i < 1200; i++) { g.fillStyle = `rgba(${90 + Math.random() * 60},${60 + Math.random() * 40},${30 + Math.random() * 30},.5)`; g.fillRect(Math.random() * w, Math.random() * hh, 2, 2); }
+      g.fillStyle = '#7c5c3d'; for (const x of [22, 30, 66, 74]) g.fillRect(x, 0, 2, hh);
+      g.fillStyle = '#3a3b3d'; g.fillRect(12, 0, 30, hh * 0.55);
+      for (let y = 0; y < hh; y += 24) { g.fillStyle = (y / 24) % 2 ? '#ffffff' : '#ff6a13'; g.fillRect(0, y, 5, 12); g.fillRect(w - 5, y, 5, 12); }
+    }),
+    rail: (n) => canvasTex('rail' + n, 64 * n, 128, (g, w, hh) => { // ballast, sleepers, steel rails
+      g.fillStyle = '#7b7166'; g.fillRect(0, 0, w, hh);
+      for (let i = 0; i < 900 * n; i++) { const v = 90 + Math.random() * 60; g.fillStyle = `rgb(${v},${v - 8},${v - 16})`; g.fillRect(Math.random() * w, Math.random() * hh, 1.6, 1.6); }
+      for (let k = 0; k < n; k++) { const x0 = k * 64; g.fillStyle = '#4a3a2c'; for (let y = 0; y < hh; y += 8) g.fillRect(x0 + 8, y, 48, 4); g.fillStyle = '#dfe3e8'; g.fillRect(x0 + 18, 0, 3, hh); g.fillRect(x0 + 43, 0, 3, hh); }
+    }),
+    railNew: (n) => canvasTex('railNew' + n, 64 * n, 128, (g, w, hh) => { // new line: pale ballast, concrete sleepers, catenary-ready
+      g.fillStyle = '#b9b2a6'; g.fillRect(0, 0, w, hh);
+      for (let i = 0; i < 700 * n; i++) { const v = 150 + Math.random() * 60; g.fillStyle = `rgb(${v},${v - 4},${v - 10})`; g.fillRect(Math.random() * w, Math.random() * hh, 1.6, 1.6); }
+      for (let k = 0; k < n; k++) { const x0 = k * 64; g.fillStyle = '#d8d6d0'; for (let y = 0; y < hh; y += 8) g.fillRect(x0 + 8, y, 48, 4); g.fillStyle = '#f0f3f6'; g.fillRect(x0 + 18, 0, 3, hh); g.fillRect(x0 + 43, 0, 3, hh); }
+    }),
+    railBuild: () => canvasTex('railBuild', 64, 128, (g, w, hh) => { // formation: compacted earth, ballast heaps, stacked sleepers
+      g.fillStyle = '#9c7b58'; g.fillRect(0, 0, w, hh); g.fillStyle = '#8d8478'; g.fillRect(10, 0, 44, hh * 0.6);
+      g.fillStyle = '#d6d2c9'; for (let y = 0; y < hh * 0.6; y += 8) g.fillRect(12, y, 40, 4);
+      g.fillStyle = '#ff6a13'; for (let y = 0; y < hh; y += 32) { g.fillRect(0, y, 4, 10); g.fillRect(w - 4, y, 4, 10); }
+    }),
+    runway: () => canvasTex('runway', 64, 512, (g, w, hh) => {
+      grain(g, w, hh, '#3b3d40'); g.fillStyle = '#f2f2ee'; g.fillRect(4, 0, 2, hh); g.fillRect(w - 6, 0, 2, hh);
+      for (let y = 40; y < hh - 40; y += 34) g.fillRect(w / 2 - 1.5, y, 3, 18);
+      for (let i = 0; i < 6; i++) { g.fillRect(9 + i * 8, 6, 4, 26); g.fillRect(9 + i * 8, hh - 32, 4, 26); }
+    }, false),
+    heli: () => canvasTex('heli', 128, 128, (g) => {
+      g.fillStyle = '#4a4d50'; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#ffd23a'; g.lineWidth = 7; g.beginPath(); g.arc(64, 64, 52, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#ffffff'; g.fillRect(40, 32, 12, 64); g.fillRect(76, 32, 12, 64); g.fillRect(40, 58, 48, 12);
+    }, false)
+  };
+  const STYLE = it => {
+    const k = it.kind, st = it.status;
+    if (k === 'rail') return st === 'now' ? { w: it.tracks >= 2 ? 0.95 : 0.6, tex: TEX.rail(it.tracks >= 2 ? 2 : 1), tile: 1.2, lift: 0.16, bank: 0x857563, group: 'railnet' }
+      : st === 'build' ? { w: 0.75, tex: TEX.railBuild(), tile: 1.6, lift: 0.17, bank: 0x9c7b58, group: 'railnet' }
+        : { w: it.tracks >= 2 ? 1.0 : 0.68, tex: TEX.railNew(it.tracks >= 2 ? 2 : 1), tile: 1.2, lift: 0.19, bank: 0xb5aa98, group: 'railnet', newRail: true };
+    if (st === 'build') return { w: 1.9, tex: TEX.build(), tile: 4, lift: 0.2, bank: 0x8f6a45, group: 'plan' };
+    if (k === 'nh') return it.lanes >= 4 ? { w: 1.65, tex: TEX.nh4(), tile: 6, lift: 0.12, bank: 0x7f7a5c, group: 'hwy' } : { w: 1.15, tex: TEX.nh2(), tile: 5, lift: 0.1, bank: 0x7f7a5c, group: 'hwy' };
+    if (k === 'sx') return { w: 1.9, tex: TEX.nh4(), tile: 6, lift: 0.14, bank: 0x7c7a52, group: 'hwy' };
+    if (k === 'rural') return { w: 0.72, tex: TEX.rural(), tile: 3, lift: 0.08, bank: 0x86805f, group: 'plan', thin: true };
+    return { w: 1.9, tex: TEX.corr(), tile: 6, lift: 0.22, bank: 0x7c7a52, group: 'plan' }; // corr, ring, xway (non-grid)
+  };
+  function tagPick(mesh, it) { if (it) { mesh.userData.item = it; pickables.push(mesh); } return mesh; }
+  let netLabelsDone = false;
+  function buildNetwork(G) {
+    const riverSegs = RIVERS.map(r => r.map(([lo, la]) => [lonToX(lo), latToZ(la)]));
+    NET_ITEMS.forEach(it => {
+      if (it.grid || !it.pts || it.pts.length < 2) return;
+      const S = STYLE(it), grp = G(S.group);
+      const closed = it.ring && it.pts.length > 2 && Math.hypot(it.pts[0][0] - it.pts[it.pts.length - 1][0], it.pts[0][1] - it.pts[it.pts.length - 1][1]) < 1e-6;
+      let pts = drape(it.pts, it.ring ? 0.7 : 1.0, S.lift);
+      if (pts.length >= 4 && !closed) pts = smooth(pts);
+      if (it.status !== 'now' || it.kind === 'nh' || it.kind === 'sx' || it.kind === 'rail') pts = bridgeLift(pts, riverSegs, (S.group === 'railnet' ? 0.8 : 0.9) + ex * 0.045);
+      grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
+      if (!S.thin) grp.add(skirts(pts, S.w, 0.45 + ex * 0.015, S.bank, 0.55));
+      grp.add(piers(pts, 0.9, S.group === 'railnet' ? 0xcfcac0 : 0xbdb8ad, S.group === 'railnet' ? 0.12 : 0.15));
+      if (NET_TRAFFIC.has(it.id)) addTraffic(grp, pts, S.w, 16);
+      if (NET_TRAINS[it.id]) addFreight(grp, pts, NET_TRAINS[it.id]);
+      if (it.kind === 'rail' && it.status !== 'build') addCatenary(grp, pts, S.w);
+    });
+    // airports, logistics parks, helipads
+    const gH = G('hubs');
+    NET_ITEMS.forEach(it => {
+      if (!it.ll) return; const [lo, la] = it.ll, x = lonToX(lo), z = latToZ(la), y = yAt(lo, la) + lift() + 0.12;
+      const obj = it.kind === 'air' ? airport(it) : it.kind === 'hub' ? logisticsPark(it) : helipad(it);
+      obj.position.set(x, y, z); obj.traverse(o => { if (o.isMesh) tagPick(o, it); }); gH.add(obj);
+    });
+    if (!netLabelsDone) {
+      netLabelsDone = true;
+      NET_ITEMS.forEach(it => {
+        if (it.ll) {
+          const sym = it.kind === 'air' ? '✈' : it.kind === 'hub' ? '▦' : 'H';
+          addLabel(it.ll[0], it.ll[1], h('button', { type: 'button', class: 'gmLab gmLabHub gmHub-' + it.kind + ' gmSt-' + it.status, onclick: () => showItem(it) }, h('i', { text: sym }), h('span', { text: it.name.replace(/,.*$/, '') })), 2.2);
+        } else if (it.pts && it.pts.length > 1 && !it.grid && it.kind !== 'rail' && it.kind !== 'rural') {
+          const m = it.pts[Math.floor(it.pts.length / 2)];
+          const lab = it.kind === 'nh' ? it.name : it.kind === 'sx' ? 'Biju Expwy' : it.name;
+          addLabel(m[0], m[1], h('button', { type: 'button', class: 'gmLab gmShield ' + (it.status === 'now' ? 'gmShieldNow' : 'gmShieldPlan'), onclick: () => showItem(it) }, lab), 1.6);
+        }
+      });
+    }
+  }
+  function airport(it) { // runway, taxiway, apron, terminal and tower; size 1 airstrip … 3 main airport
+    const g = new THREE.Group(), L2 = [0, 3.2, 4.6, 6.2][it.size || 1], W2 = it.size >= 3 ? 0.55 : 0.42;
+    const rw = new THREE.Mesh(new THREE.PlaneGeometry(W2, L2), new THREE.MeshStandardMaterial({ map: TEX.runway(), roughness: 0.9 })); rw.rotation.x = -Math.PI / 2; g.add(rw);
+    const tw = new THREE.Mesh(new THREE.PlaneGeometry(0.16, L2 * 0.8), new THREE.MeshStandardMaterial({ color: 0x505356, roughness: 1 })); tw.rotation.x = -Math.PI / 2; tw.position.set(0.55, 0.01, 0); g.add(tw);
+    const ap = new THREE.Mesh(new THREE.PlaneGeometry(0.9, L2 * 0.3), new THREE.MeshStandardMaterial({ color: 0x6d7073, roughness: 1 })); ap.rotation.x = -Math.PI / 2; ap.position.set(1.1, 0.01, 0); g.add(ap);
+    const term = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22 + 0.06 * (it.size || 1), L2 * 0.22), new THREE.MeshStandardMaterial({ color: it.status === 'plan' ? 0xffc89a : 0xe9eef2, roughness: 0.4, metalness: 0.2 })); term.position.set(1.72, 0.14, 0); g.add(term);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.04, L2 * 0.24), new THREE.MeshStandardMaterial({ color: 0x2f6f86, roughness: 0.5 })); roof.position.set(1.72, 0.28 + 0.06 * (it.size || 1), 0); g.add(roof);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.7, 10), new THREE.MeshStandardMaterial({ color: 0xdfe3e6 })); tower.position.set(1.4, 0.35, L2 * 0.2); g.add(tower);
+    const cab = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.1, 10), new THREE.MeshStandardMaterial({ color: 0x2b5b78, metalness: 0.4, roughness: 0.3 })); cab.position.set(1.4, 0.74, L2 * 0.2); g.add(cab);
+    if (it.status !== 'now') { // planned or announced: orange survey markers at the runway corners
+      const mk = new THREE.MeshBasicMaterial({ color: 0xff7a2a, toneMapped: false });
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.25, 8), mk); c.position.set(sx * W2 * 0.8, 0.12, sz * L2 * 0.5); g.add(c); }
+    }
+    for (let i = 0; i < (it.size || 1) + 1; i++) { // parked aircraft
+      const pl = new THREE.Group(), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.28, 3, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
+      body.rotation.z = Math.PI / 2; pl.add(body); const wing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.32), new THREE.MeshStandardMaterial({ color: 0xdadde0 })); pl.add(wing);
+      pl.position.set(1.15, 0.05, (i - (it.size || 1) / 2) * 0.34); g.add(pl);
+    }
+    g.rotation.y = (it.id.charCodeAt(2) % 5) * 0.35 + 0.6; return g;
+  }
+  function logisticsPark(it) { // sheds, a rail siding and container stacks
+    const g = new THREE.Group(), shed = new THREE.MeshStandardMaterial({ color: 0xdfe2e4, roughness: 0.6, metalness: 0.2 }), roof = new THREE.MeshStandardMaterial({ color: 0x3b6ea5, roughness: 0.5 });
+    const yard = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.2), new THREE.MeshStandardMaterial({ color: 0x8a8c8e, roughness: 1 })); yard.rotation.x = -Math.PI / 2; g.add(yard);
+    for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.2, 0.9), shed); b.position.set(-0.9 + i * 0.6, 0.1, -0.45); g.add(b); const r = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.03, 0.94), roof); r.position.set(b.position.x, 0.215, -0.45); g.add(r); }
+    const cols = [0xc0392b, 0x2e86c1, 0xf39c12, 0x27ae60, 0x8e44ad, 0xd35400], box = new THREE.BoxGeometry(0.12, 0.06, 0.28);
+    const inst = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ roughness: 0.6 }), 48), o = new THREE.Object3D(), c = new THREE.Color();
+    for (let i = 0; i < 48; i++) { o.position.set(-1 + (i % 12) * 0.16, 0.03 + Math.floor(i / 24) * 0.06, 0.45 + (Math.floor(i / 12) % 2) * 0.34); o.updateMatrix(); inst.setMatrixAt(i, o.matrix); inst.setColorAt(i, c.setHex(cols[i % cols.length])); }
+    g.add(inst);
+    const sid = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.16), new THREE.MeshStandardMaterial({ map: TEX.rail(1), roughness: 1 })); sid.rotation.x = -Math.PI / 2; sid.rotation.z = Math.PI / 2; sid.position.set(0, 0.01, 1.0); sid.rotation.set(-Math.PI / 2, 0, Math.PI / 2); g.add(sid);
+    g.rotation.y = (it.id.length % 4) * 0.4; return g;
+  }
+  function helipad() {
+    const g = new THREE.Group();
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.08, 28), [new THREE.MeshStandardMaterial({ color: 0x8d9093 }), new THREE.MeshStandardMaterial({ map: TEX.heli(), roughness: 0.8 }), new THREE.MeshStandardMaterial({ color: 0x8d9093 })]);
+    pad.position.y = 0.04; g.add(pad);
+    const sock = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.16, 6), new THREE.MeshBasicMaterial({ color: 0xff6a13, toneMapped: false })); sock.rotation.z = Math.PI / 2; sock.position.set(0.55, 0.32, 0); g.add(sock);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.32, 5), new THREE.MeshStandardMaterial({ color: 0xdddddd })); pole.position.set(0.48, 0.16, 0); g.add(pole);
+    return g;
+  }
+  function addCatenary(group, pts, width) { // overhead-line masts beside electrified track
+    const list = []; let acc = 0;
+    for (let i = 1; i < pts.length; i++) { acc += pts[i].distanceTo(pts[i - 1]); if (acc < 1.6) continue; acc = 0; list.push(i); }
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 0.34, 0.03), new THREE.MeshStandardMaterial({ color: 0x9aa3ad }), Math.max(1, list.length)), o = new THREE.Object3D();
+    const { L } = stripFrame(pts, width + 0.12);
+    list.forEach((i, k) => { o.position.set(L[i].x, L[i].y + 0.17, L[i].z); o.updateMatrix(); m.setMatrixAt(k, o.matrix); });
+    m.count = list.length; group.add(m);
+  }
+  function addFreight(group, pts, kind) { // a long goods train, or a passenger train on new lines
+    const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength(), carsN = kind === 'freight' ? 22 : 10;
+    const col = kind === 'freight' ? 0x6b3b24 : kind === 'new' ? 0xf5f7fa : 0x2f5aa8;
+    const geo2 = kind === 'freight' ? new THREE.BoxGeometry(0.16, 0.13, 0.4) : new THREE.CapsuleGeometry(0.08, 0.36, 3, 8);
+    const m = new THREE.InstancedMesh(geo2, new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, metalness: 0.2 }), carsN);
+    const stripe = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.03, 0.41), new THREE.MeshStandardMaterial({ color: kind === 'freight' ? 0x2b2b2b : kind === 'new' ? 0xe8743b : 0xf2f2ee }), carsN);
+    group.add(m, stripe); trains.push({ curve, m, stripe, carsN, gap: 0.45 / len, v: (kind === 'freight' ? 9 : 16) / len, off: Math.random(), flat: kind === 'freight', lane: kind === 'freight' ? -0.2 : 0.2 });
+  }
+  function showItem(it) {
+    if (!it) return; card.hidden = false; card.innerHTML = '';
+    const KIND = { xway: T('Six-lane expressway', 'ଛଅ ଲେନ୍ ଏକ୍ସପ୍ରେସ୍‌ୱେ'), corr: T('Four-lane corridor', 'ଚାର୍ ଲେନ୍ ରାସ୍ତା'), ring: T('Ring road or bypass', 'ରିଙ୍ଗ୍ ରୋଡ୍'), rural: T('Rural and tourism link', 'ଗାଁ ରାସ୍ତା'), nh: T('National highway', 'ଜାତୀୟ ରାଜପଥ୍'), sx: T('State expressway', 'ରାଜ୍ୟ ଏକ୍ସପ୍ରେସ୍‌ୱେ'), rail: T('Railway', 'ରେଲ୍'), bullet: T('High-speed rail', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), air: T('Airport or airstrip', 'ବିମାନବନ୍ଦର୍'), hub: T('Logistics park', 'ମାଲ୍ ପାର୍କ'), heli: T('Helipad', 'ହେଲିପ୍ୟାଡ୍') };
+    const ST = { now: T('In use today', 'ଆଏଜ୍ ଚାଲୁଛେ'), build: T('Being built or announced', 'ତିଆରି ହେଉଛେ'), plan: T('Proposed', 'ପ୍ରସ୍ତାବ୍') + (it.phase ? ' · ' + T('phase ', 'ପର୍ଯ୍ୟାୟ ') + it.phase : '') };
+    card.append(h('button', { type: 'button', class: 'gmClose', 'aria-label': 'Close', onclick: () => { card.hidden = true; } }, '×'),
+      h('small', { text: KIND[it.kind] || '' }), h('h3', { text: it.name }),
+      h('p', { class: 'gmStatus gmSt-' + it.status, text: ST[it.status] }),
+      it.note ? h('p', { text: it.note }) : null,
+      h('dl', null,
+        it.km ? h('div', null, h('dt', { text: T('Length', 'ଲମ୍ବା') }), h('dd', { text: '≈ ' + fmt(it.km) + ' km' })) : null,
+        it.lanes ? h('div', null, h('dt', { text: T('Lanes', 'ଲେନ୍') }), h('dd', { text: String(it.lanes) })) : null,
+        it.tracks ? h('div', null, h('dt', { text: T('Tracks', 'ଲାଇନ୍') }), h('dd', { text: String(it.tracks) })) : null),
+      h('a', { class: 'gmLink', href: '#/connect?item=' + encodeURIComponent(it.id) }, T('Open in the roads and rail plan →', 'ଯୋଜନାନେ ଦେଖୁନ୍ →')));
   }
 
   const ROAD_W = 2.6;
@@ -433,9 +627,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     return g;
   }
   const VEH_COL = [0xf2f2f2, 0xd94a3a, 0x2f5fbf, 0x1d1d1f, 0xe8c547, 0x9aa0a6, 0x2e8b57, 0xf08a24];
-  function addTraffic(group, pts, width) {
+  function addTraffic(group, pts, width, spacing = 6) {
     const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength();
-    const per = Math.max(10, Math.round(len / 6)), lanes = [0.22, 0.31, 0.4].map(f => f * width);
+    const per = Math.max(6, Math.round(len / spacing)), lanes = [0.22, 0.31, 0.4].map(f => f * width);
     const cars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.17, 0.55), new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }), per * 2);
     const trucks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.3, 1.05), new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.ceil(per / 3) * 2);
     const c = new THREE.Color(), list = [];
@@ -459,7 +653,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function applyLayers() {
     Object.entries(groups).forEach(([k, g]) => { g.visible = !!layers[k]; });
     uniforms.uContour.value = layers.contours ? 1 : 0;
-    labels.classList.toggle('gmNoTowns', !layers.towns); labels.classList.toggle('gmNoPlaces', !layers.places); labels.classList.toggle('gmNoDist', !layers.districts);
+    labels.classList.toggle('gmNoTowns', !layers.towns); labels.classList.toggle('gmNoHubs', !layers.hubs); labels.classList.toggle('gmNoHwy', !layers.hwy); labels.classList.toggle('gmNoPlan', !layers.plan); labels.classList.toggle('gmNoPlaces', !layers.places); labels.classList.toggle('gmNoDist', !layers.districts);
   }
 
   /* labels (DOM, projected each frame) */
@@ -511,7 +705,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   canvas.addEventListener('pointerup', e => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
     const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
-    ray.setFromCamera(mouse, camera); const hit = ray.intersectObject(terrain)[0]; if (!hit) return;
+    ray.setFromCamera(mouse, camera);
+    const vis = pickables.filter(m => { for (let o = m; o; o = o.parent) if (!o.visible) return false; return true; });
+    const pick = ray.intersectObjects(vis, false)[0], hit = ray.intersectObject(terrain)[0];
+    if (pick && (!hit || pick.distance < hit.distance + 2)) { showItem(pick.object.userData.item); return; }
+    if (!hit) return;
     const d = districtAt(xToLon(hit.point.x), zToLat(hit.point.z)); if (d >= 0) focusDistrict(d);
   });
   function setHi(d) { if (d === hiDistrict) return; hiDistrict = d; paint(); }
@@ -602,10 +800,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     for (const tr of traffic) { tr.list[0].m.instanceMatrix.needsUpdate = true; tr.list[tr.list.length - 1].m.instanceMatrix.needsUpdate = true; }
     for (const tn of trains) {
-      const head = (t * tn.v * 0.05) % 1;
+      const head = ((tn.off || 0) + t * tn.v * 0.05) % 1;
       for (let i = 0; i < tn.carsN; i++) {
-        const u = (head - i * tn.gap + 1) % 1, p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
-        mo.position.copy(p); mo.position.y += 0.22; mo.lookAt(p.x + tg.x, mo.position.y + tg.y, p.z + tg.z); mo.rotateX(Math.PI / 2); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix);
+        const u = (head - i * tn.gap + 2) % 1, p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
+        mo.position.copy(p); if (tn.lane) { mo.position.x += -tg.z * tn.lane; mo.position.z += tg.x * tn.lane; }
+        if (tn.flat) { mo.position.y += 0.08; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix); mo.position.y += 0.075; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix); continue; }
+        mo.position.y += tn.lane ? 0.1 : 0.22; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.rotateX(Math.PI / 2); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix);
         mo.rotateX(-Math.PI / 2); mo.position.y -= 0.02; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix);
       }
       tn.m.instanceMatrix.needsUpdate = true; tn.stripe.instanceMatrix.needsUpdate = true;
@@ -644,6 +844,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
 
   return {
     destroy() { alive = false; cancelAnimationFrame(raf); clearInterval(touring); ro.disconnect(); io.disconnect(); controls.dispose(); geo.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); root.innerHTML = ''; },
-    focusLayer(name) { Object.keys(layers).forEach(k => { if (['routes', 'rail'].includes(k)) layers[k] = name === 'all' || k === name; }); applyLayers(); }
+    focusLayer(name) {
+      const sets = { all: ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'], plan: ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'], routes: ['routes', 'hwy', 'plan'], rail: ['rail', 'railnet'] }, on = sets[name] || [name];
+      ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'].forEach(k => { layers[k] = on.includes(k); });
+      layerBox.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(layers[layerDefs[i][0]])));
+      applyLayers();
+    }
   };
 }

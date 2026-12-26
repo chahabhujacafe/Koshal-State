@@ -34,7 +34,7 @@ out = (head + '<style>' + css + '</style>\n<script type="importmap">' + importma
        '<noscript>Open Koshal in your browser with JavaScript enabled.</noscript>\n'
        '<script>window.KoshalFiles=' + json.dumps(files) + ';window.KoshalOriginal=' + js_string(rd('story-original.html')) +
        ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';</script>\n'
-       '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/data/terrain-etopo.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
+       '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/js/network-data.js') + '</script>\n<script>' + rd('assets/js/network.js') + '</script>\n<script>' + rd('assets/data/terrain-etopo.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
        '<script>' + app + '</script>\n</body>\n</html>\n')
 os.makedirs(os.path.join(ROOT, 'dist'), exist_ok=True)
 open(os.path.join(ROOT, 'dist', 'Koshal.html'), 'w', encoding='utf-8').write(out)
