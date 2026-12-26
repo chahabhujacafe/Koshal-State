@@ -6,6 +6,9 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Koshal in relief** (`#/geomap`): an interactive 3D terrain map of the eleven districts. Real elevation loads live from [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) (SRTM and other public sources, about 600 m detail); if they can't load, the map uses the built-in [NOAA ETOPO1](https://www.ncei.noaa.gov/products/etopo-global-relief-model) grid (public domain, about 9 km). District borders, the Mahanadi and Tel, towns, the proposed expressways (with moving traffic) and the bullet train on a raised viaduct are laid over the land. You can switch layers, change height exaggeration, read elevation under the cursor, fly to any district, take a tour and go full screen. Each district page links to its own 3D view (`#/geomap?district=kalahandi`).
+- **Transport map redesign**: the "Koshal, connected" map now sits on a shaded-relief basemap made from SRTM terrain (`assets/img/relief.webp`, rendered by `tools/relief.html`), with a "View in 3D" button that opens the same routes on the terrain map.
+
 - **Places to visit** (`#/places`): 38 temples, waterfalls, sanctuaries and towns on the district map, with filters by theme and district, search, a details card for each place, links to OpenStreetMap and official district pages, and four suggested trails with straight-line distances.
 - **Koshal in 3D** (`#/landmarks`): six original, procedural three.js models you can turn, zoom, relight (day, dusk, night) and save as images: Huma leaning temple, Samaleswari temple, the Chausathi Yogini circle and the Indralath brick temple at Ranipur-Jharial, the star-plan temples of Boudh, and Hirakud Dam.
 - **Visit** menu, a "Visit Koshal" band on the home page, footer links, and site search results for every place.
@@ -24,6 +27,8 @@ assets/js/files.js         image paths used by the portal
 assets/js/places-data.js   tourist places: edit this to add or correct places
 assets/js/extras.js        atlas, 3D page and home band
 assets/js/landmarks3d.js   the 3D models (three.js)
+assets/js/geomap3d.js      the 3D terrain map (three.js)
+assets/data/terrain-etopo.js  built-in ETOPO1 elevation grid and river lines
 assets/vendor/three/       three.js r170 (MIT licence)
 assets/img, assets/fonts   images and fonts
 dist/Koshal.html           the whole site in one file, for sharing offline
@@ -38,7 +43,8 @@ Each entry in `assets/js/places-data.js` has a name, an Odia-script name, distri
 
 - After editing `tools/patch_app.py`: `python3 tools/patch_app.py tools/source/app.original.js assets/js/app.js`
 - To refresh the single-file copy: `python3 tools/build_single_file.py`
+- To redraw the relief basemap: serve the folder, open `tools/relief.html`, and save the canvas as `assets/img/relief.webp`.
 
 ## Notes
 
-The 3D models are interpretive reconstructions made from published descriptions (plan, proportions, materials), not surveys. Map positions are approximate. Photographs are credited on the site; other scenes are AI illustrations. Third-party licences are in `LICENSES-THIRD-PARTY.txt` and `assets/vendor/three/LICENSE`.
+The 3D models are interpretive reconstructions made from published descriptions (plan, proportions, materials), not surveys. Map positions are approximate. Heights on the 3D map are exaggerated for legibility. ETOPO1 crop via the contourlines project (MIT), credited in `assets/data/terrain-etopo.js`. Photographs are credited on the site; other scenes are AI illustrations. Third-party licences are in `LICENSES-THIRD-PARTY.txt` and `assets/vendor/three/LICENSE`.

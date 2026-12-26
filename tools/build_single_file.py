@@ -25,6 +25,7 @@ three = data_uri('assets/vendor/three/three.module.min.js', 'text/javascript')
 orbit = data_uri('assets/vendor/three/addons/OrbitControls.js', 'text/javascript')
 bgu = data_uri('assets/vendor/three/addons/BufferGeometryUtils.js', 'text/javascript')
 land = data_uri('assets/js/landmarks3d.js', 'text/javascript')
+geomap = data_uri('assets/js/geomap3d.js', 'text/javascript')
 importmap = json.dumps({'imports': {'three': three, 'three/addons/OrbitControls.js': orbit, 'three/addons/BufferGeometryUtils.js': bgu}})
 
 app = rd('assets/js/app.js').replace('src:"story-original.html"', 'srcDoc:window.KoshalOriginal')
@@ -32,8 +33,8 @@ head = rd('index.html').split('<link rel="preload"')[0].replace('href="assets/im
 out = (head + '<style>' + css + '</style>\n<script type="importmap">' + importmap + '</script>\n</head>\n<body>\n<div id="root"></div>\n'
        '<noscript>Open Koshal in your browser with JavaScript enabled.</noscript>\n'
        '<script>window.KoshalFiles=' + json.dumps(files) + ';window.KoshalOriginal=' + js_string(rd('story-original.html')) +
-       ';window.KoshalLandmarksURL=' + json.dumps(land) + ';</script>\n'
-       '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
+       ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';</script>\n'
+       '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/data/terrain-etopo.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
        '<script>' + app + '</script>\n</body>\n</html>\n')
 os.makedirs(os.path.join(ROOT, 'dist'), exist_ok=True)
 open(os.path.join(ROOT, 'dist', 'Koshal.html'), 'w', encoding='utf-8').write(out)
