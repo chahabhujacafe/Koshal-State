@@ -41,11 +41,11 @@ function scalePoly(path,x,z,k){return path.map(([a,b])=>[x+(a-x)*k,z+(b-z)*k])}
 
 // Batch the architectural solids into a single vertex-coloured mesh per site.
 // Paving and field markings are drawn at plan scale, separately from the buildings.
-function model(project,detail=true) {
+function model(project,detail=true,inCity=false) {
   const group=new T.Group(), positions=[],colors=[],palette=new Map();
   let seed=453912;
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  const cn=document.createElement('canvas'), dpi=detail?7:2;
+  const cn=document.createElement('canvas'), dpi=detail?(inCity?4:7):2;
   cn.width=300*dpi;cn.height=200*dpi;
   const ctx=cn.getContext('2d');ctx.scale(dpi,dpi);ctx.translate(150,100);ctx.lineJoin='round';
   function paint(path,col,width=0,closed=true){
@@ -144,6 +144,9 @@ function model(project,detail=true) {
     avenue(-124,89*side,124,89*side,36,2.45);
     avenue(138*side,-80,138*side,80,27,2);
   }
+  const [siteX,,scale]=project.site;
+  if(project.id==='malls')rect(0,98,14.5/scale,6,'#54595a');
+  else rect(-Math.sign(siteX)*148,0,7,14.5/scale,'#54595a');
   if(detail){
     for(let i=0;i<30;i++){
       const x=-126+random()*252,z=(i%2?1:-1)*(i%3?96.4:93.6);
@@ -504,19 +507,45 @@ function grade(ground){
     }
   }
 }
+// West and east entrances meet the outer ring. The garden and lab campuses
+// share an east-west access street across the Balangir road.
+function links(ring,highway){
+  return projects.map(({id,site:[x,z,k]})=>{
+    if(id==='malls')return [[x,z+100*k],[x,-Math.sqrt(ring*ring-x*x)]];
+    const sign=Math.sign(x);
+    const target=z>1000 ? highway : Math.sqrt(ring*ring-z*z);
+    return [[x-sign*150*k,z],[sign*target,z]];
+  });
+}
 function place(city){
+  city.approach=[];
   for(const project of projects){
     const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false);
     site.scale.setScalar(k);site.position.set(x,y+.34,z);
     city.scene.add(site);city.reserve(x,z,k*181);
-    city.labels.push({id:project.id,name:project.name[0],or:project.name[1],project:true,k,
+    // Load fine geometry on approach, keeping the rest of the city lightweight.
+    let close;
+    city.approach.push(()=>{
+      const near=city.camera.position.distanceToSquared(site.position)<(k*690)**2;
+      if(near&&!close){
+        close=model(project,true,true);
+        close.scale.copy(site.scale);close.position.copy(site.position);
+        city.scene.add(close);
+        light(close,city.night||0);
+      }
+      site.visible=!near;
+      if(close)close.visible=near;
+    });
+    city.labels.push({id:project.id,name:project.name[0],or:project.name[1],project,k,
       p:[x,y+71,z],cam:[x+k*58,y+222*k,z+218*k],text:project.text[0]});
-    city.nightHooks.push(n=>site.traverse(obj=>{
-      if(obj.material?.emissive){
+    function light(group,n){
+      group.traverse(obj=>{
+        if(!obj.material?.emissive)return;
         obj.material.emissive.setHex(obj.material.vertexColors?0xffc585:0x4e7f92);
         obj.material.emissiveIntensity=(obj.material.vertexColors ? .095 : .032)*n;
-      }
-    }));
+      });
+    }
+    city.nightHooks.push(n=>{light(site,n);if(close)light(close,n)});
   }
 }
 const airport={id:'airport',short:['Airport','ବିମାନବନ୍ଦର୍'],name:['Hirakhand International Airport','ହୀରାଖଣ୍ଡ ଆନ୍ତର୍ଜାତୀୟ ବିମାନବନ୍ଦର୍'],angle:27,
@@ -589,6 +618,10 @@ function view(host,p,cityModule){
   return {focus,zoom,night,dispose,resize};
 }
 const svgPaths={
+  play:'M7 4v16l13-8Z',pause:'M8 5v14M16 5v14',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+  tune:'M4 7h8m4 0h4M4 17h3m4 0h9M16 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM11 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  compass:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM16 8l-2 6-6 2 2-6Z',
+  sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z',
   plus:'M12 4v16M4 12h16',minus:'M4 12h16',home:'M3 11a9 9 0 1 1 3 8M3 4v7h7',
   expand:'M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5',
   cube:'M12 2 2 7v10l10 5 10-5V7ZM2 7l10 5 10-5M12 12v10',
@@ -677,6 +710,136 @@ function showDetail(panel,p,mod,L,goCity){
   };
 }
 
+// The filmstrip, aerial pane and camera all live inside the same full-screen stage.
+function tourDock({stage,shots,L,jump,playback,open}){
+  const t=(en,spv)=>L?spv:en;
+  const icon=(name,title,click)=>btn('htIcon',title,name,click,true);
+  const settings=stage.querySelector('.hkBar'),top=stage.querySelector('.hkTop');
+  const fly=stage.querySelector('.hkPrimary'),full=settings.lastElementChild;
+  const lights=settings.querySelectorAll('.hkLooks button');
+  const race=top.querySelector('.hkRace');
+  stage.parentElement.querySelector('.hkInfoHead').append(race.cloneNode(true));
+  stage.classList.add('htTour');
+  const prev=icon('prev',t('Previous stop','ଆଘର୍ ଜାଗା'),()=>jump(index-1));
+  const next=icon('next',t('Next stop','ଆଗର୍ ଜାଗା'),()=>jump(index+1));
+  const play=icon('pause',t('Pause tour','ବୁଲା ଥାମୁନ୍'),()=>playback());
+  play.classList.add('htPlay');
+  const counter=node('span','htCount'),fill=node('span','htFill');
+  const progress=node('div','htTrack',fill);
+  const transport=node('div','htTransport',prev,play,next,counter,progress);
+  const explore=btn('htPill',t('Explore','ନିଜେ ବୁଲୁନ୍'),'compass',()=>fly.click());
+  const night=icon('moon',t('Night','ରାତି'),()=>lights[dark?0:2].click());
+  const fullscreen=icon('expand',full.textContent,()=>full.click());
+  const more=icon('tune',t('Scene settings','ସେଟିଂ'),()=>settingsOpen(settings.hidden));
+  const photo=btn('htPill htPhoto',t('Aerial view','ଉପରୁ ଦୃଶ୍ୟ'),'image',()=>picture(true));
+  const actions=node('div','htActions',photo,night,more,fullscreen);
+  const row=node('div','htRow',transport,explore);
+  const rail=node('div','htRail'),dock=node('div','htDock',row,rail);
+  const tag=node('small','htTag',t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା'));
+  const hint=node('span','htHint',stage.querySelector('.hkHint').textContent);
+  row.insertBefore(hint,explore);
+  const overlay=node('div','htPicture');
+  const image=node('img','htStill'),credit=node('small','htCredit');
+  const back=btn('htPill',t('Back to tour','ସହର୍ ବୁଲାକେ ଫିରୁନ୍'),'prev',()=>picture(false));
+  const detail=btn('htPill',t('View 3D model','୩ଡି ମଡେଲ୍'),'cube',async()=>{
+    const id=shots[index].id;
+    picture(false);
+    if(document.fullscreenElement===stage)await document.exitFullscreen();
+    open(id);
+  });
+  overlay.append(image,node('div','htPictureControls',back,credit,detail));
+  overlay.hidden=true;
+  overlay.setAttribute('role','dialog');
+  overlay.setAttribute('aria-label',photo.title);
+  rail.setAttribute('role','group');
+  rail.setAttribute('aria-label',t('Featured tour stops','ସହର୍‌ର୍ ଜାଗା'));
+  const stops=[];
+  let index=0,free=false,dark=false;
+  for(const [i,s] of shots.entries()){
+    if(!s.id)continue;
+    const project=all.find(p=>p.id===s.id);
+    const label=project?project.short[L]:t('Overview','ସହର୍');
+    const tile=btn('htTile',label,null,()=>jump(i),true);
+    const img=node('img','');img.src=src(project);img.alt='';
+    tile.dataset.stop=s.id;
+    tile.append(img,node('span','',label));
+    rail.append(tile);stops.push({i,tile});
+  }
+  // Retain the original scene controls and race link in the options panel.
+  fly.hidden=full.hidden=true;
+  settings.append(race);
+  top.replaceChildren(tag,actions);
+  stage.append(dock,overlay);
+  settingsOpen(false);
+  function settingsOpen(on){
+    settings.hidden=!on;more.setAttribute('aria-expanded',String(on));
+  }
+  function picture(on){
+    settingsOpen(false);
+    overlay.hidden=!on;
+    for(const n of [dock,top,stage.querySelector('.hkLabels')])n.inert=on;
+    if(on){
+      const project=all.find(p=>p.id===shots[index].id);
+      image.src=src(project);image.alt=project.name[L];
+      credit.textContent=project===airport?t('3D rendering','୩ଡି ନକ୍ସା'):t('AI aerial illustration','ଏଆଇରେ ତିଆରି ଦୃଶ୍ୟ');
+      back.focus({preventScroll:true});
+    }else photo.focus({preventScroll:true});
+  }
+  function change(button,name,title){
+    button.firstChild.firstChild.setAttribute('d',svgPaths[name]);
+    button.setAttribute('aria-label',title);button.title=title;
+  }
+  function mode(touring,paused){
+    free=!touring;
+    const resume=free||paused;
+    change(play,resume?'play':'pause',resume?t('Resume tour','ଫେର୍ ବୁଲୁନ୍'):t('Pause tour','ବୁଲା ଥାମୁନ୍'));
+    const label=free?t('Resume tour','ଫେର୍ ବୁଲୁନ୍'):t('Explore','ନିଜେ ବୁଲୁନ୍');
+    change(explore,free?'play':'compass',label);
+    explore.lastChild.textContent=label;
+    tag.textContent=free?t('Hirakhand  /  Free exploration','ହୀରାଖଣ୍ଡ  /  ନିଜେ ବୁଲୁନ୍'):
+      t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା');
+    photo.hidden=free||!shots[index].id||index===0;
+    for(const {i,tile} of stops)pressed(tile,!free&&i===index);
+  }
+  function shot(i){
+    index=i;
+    counter.textContent=String(i+1).padStart(2,'0')+' / '+shots.length;
+    photo.hidden=!shots[i].id||i===0;
+    for(const item of stops){
+      const on=item.i===i;
+      pressed(item.tile,on);
+      if(on){
+        const left=item.tile.offsetLeft-(rail.clientWidth-item.tile.offsetWidth)/2;
+        rail.scrollLeft=Math.max(0,left);
+      }
+    }
+  }
+  stage.addEventListener('focusout',e=>{
+    if(!settings.hidden&&e.relatedTarget&&!stage.contains(e.relatedTarget))settingsOpen(false);
+  });
+  stage.addEventListener('pointerdown',e=>{
+    if(!settings.contains(e.target)&&!more.contains(e.target))settingsOpen(false);
+  });
+  stage.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){
+      if(!overlay.hidden)picture(false);
+      else if(!settings.hidden){settingsOpen(false);more.focus()}
+    }
+    if(overlay.hidden&&e.target.closest('.htDock')&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+      e.preventDefault();jump(index+(e.key==='ArrowLeft'?-1:1));
+    }
+  });
+  return {mode,shot,get covered(){return !overlay.hidden},
+    frame(fraction,evening){
+      fill.style.transform='scaleX('+fraction+')';
+      if(dark!==evening){
+        dark=evening;
+        change(night,dark?'sun':'moon',dark?t('Day','ଦିନ୍'):t('Night','ରାତି'));
+      }
+    }
+  };
+}
+
 export function mount(root,mod,L){
   const cityHost=node('div','hpCity'),panel=node('section','hpDetail');
   const tabs=node('div','hpStrip'),options=[null,...all];
@@ -691,7 +854,10 @@ export function mount(root,mod,L){
     if(p)button.dataset.site=p.id;
     tabs.append(button);return button;
   });
+  let inTour=true;
+  function fallback(){inTour=false;tabs.hidden=false}
   function ready(fn,data){
+    inTour=true;if(!selected)tabs.hidden=true;
     fly=(id)=>{
       const target=data.labels.find(l=>l.id===id);
       if(target)fn(target,true);
@@ -711,14 +877,14 @@ export function mount(root,mod,L){
       const qs=params.toString();
       history.replaceState(history.state,'','#/hirakhand'+(qs?'?'+qs:''));
     }
-    panel.hidden=!p;cityHost.hidden=!!p;
+    panel.hidden=!p;cityHost.hidden=!!p;tabs.hidden=!p&&inTour;
     if(p){
       clear=showDetail(panel,p,mod,L,site=>{
         pending=site.id;select(null,true,true);
         if(fly&&pending){fly(pending);pending=null}
       });
     }else if(!city){
-      city=mod.mountCity(cityHost,{lang:L,projects:{place,grade,ready,open}});
+      city=mod.mountCity(cityHost,{lang:L,projects:{place,grade,ready,open,tourDock,fallback,links}});
     }
   }
   root.replaceChildren(tabs,cityHost,panel);
