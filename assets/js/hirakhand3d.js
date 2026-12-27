@@ -3326,6 +3326,7 @@ function buildColonies(city, Q) {
   const QUADS = [{ id: 'north-west', a0: 274, a1: 356, rb: 1930 }, { id: 'south-east', a0: 112, a1: 174, rb: 2620 }], PL = 700, PW = lvl === 'low' ? 170 : 200;
   const sites = [], petalHW = (t) => t <= 0 || t >= 1 ? 0 : PW * Math.pow(Math.sin(Math.PI * t), 0.7);
   const inPetal = (s, x, z, m = 0) => { const r = Math.hypot(x, z), t = (r - s.rb) / PL; if (t <= 0 || t >= 1) return false; const d = Math.abs(angDiff(bearingOf(x, z), s.b)) * D2R * r; return d <= petalHW(t) - m; };
+  const RCIRC = 225, shapeIn = (s, x, z, m = 0) => s.row ? Math.hypot(x - s.x, z - s.z) <= RCIRC - m : inPetal(s, x, z, m);
   QUADS.forEach((q) => { const n = lvl === 'low' ? 4 : 6, step = (q.a1 - q.a0) / n; q.rows = [];
     for (let row = 0; row < 2; row++) { const rb = q.rb + row * 520, list = []; for (let k = 0; k < n; k++) { const b = q.a0 + step * (k + (row ? 1 : 0.5)); if (row && k === n - 1) continue; const c = polar(rb + PL / 2, b); list.push({ b, rb, x: c[0], z: c[1], q: q.id, row }); } q.rows.push(list); }
     q.rows.flat().forEach((s) => { // keep only petals whose ground is mostly clear of infrastructure
@@ -3338,7 +3339,34 @@ function buildColonies(city, Q) {
   const roads = [], walls = new Acc(), roofs = new Acc(), rec = new Acc(), recRoof = new Acc(), pools = [], courts = [], greens = [], trees = [], glow = [];
   let total = 0;
   const local = (c, rot) => { const cs = Math.cos(rot), sn = Math.sin(rot); return (u, v) => [c[0] + u * cs - v * sn, c[1] + u * sn + v * cs]; };
+  const dense = new Acc(), denseTop = new Acc();
+  // the row of petals nearest the city: dense low houses packed into blocks between lanes that fan out and curve,
+  // with trees inside the blocks, after the look of an older town
+  const organic = (s, ci) => { const o = [Math.sin(s.b * D2R), -Math.cos(s.b * D2R)], tv = [Math.cos(s.b * D2R), Math.sin(s.b * D2R)], F = polar(s.rb - 70, s.b), lanes = [];
+    const at = (rho, psi) => { const d = [o[0] * Math.cos(psi) + tv[0] * Math.sin(psi), o[1] * Math.cos(psi) + tv[1] * Math.sin(psi)]; return [F[0] + d[0] * rho, F[1] + d[1] * rho]; };
+    for (let k = -4; k <= 4; k++) { const p = []; for (let rho = 60; rho <= 800; rho += 6) p.push(at(rho, (k * 10 + 6 * Math.sin(rho / 140 + k)) * D2R)); lanes.push([p, k % 4 === 0 ? 3.6 : 2.6]); }
+    for (let rho = 130; rho <= 790; rho += 66 + (rho % 3) * 5) { const p = []; for (let ps = -46; ps <= 46; ps += 1.2) p.push(at(rho + 8 * Math.sin(ps * 0.12 + rho), ps * D2R)); lanes.push([p, 2.6]); }
+    const near = new Set(), key = (x, z) => Math.floor(x / 4) + ',' + Math.floor(z / 4);
+    lanes.forEach(([p, w]) => { let run = []; const flush = () => { if (run.length > 2) { const rp = resample(run, 4, false); roads.push(ribbon(rp, false, -w, w, h, 0.15, LEN, { across: 1 })); rp.forEach(([x, z]) => near.add(key(x, z))); for (let q = 0; q < rp.length; q++) { const [x, z] = rp[q]; for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) near.add(key(x + dx, z + dz)); } } run = []; };
+      p.forEach(([x, z]) => { if (inPetal(s, x, z, 3) && !city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -4)) run.push([x, z]); else flush(); }); flush(); });
+    const byLane = (x, z) => { const i = Math.floor(x / 4), j = Math.floor(z / 4); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has((i + a) + ',' + (j + b))) return true; return false; };
+    const park = polar(s.rb + PL * 0.5, s.b), sp = lvl === 'low' ? 11 : 8.6; let n = 0;
+    { const g = new THREE.CircleGeometry(30, 24); g.rotateX(-Math.PI / 2); const pp = g.attributes.position; for (let i = 0; i < pp.count; i++) pp.setY(i, h(park[0] + pp.getX(i), park[1] + pp.getZ(i)) + 0.12); g.translate(park[0], 0, park[1]); greens.push(g.toNonIndexed()); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; trees.push([park[0] + Math.cos(a) * 24, park[1] + Math.sin(a) * 24, 3.6 + rnd() * 1.4]); } }
+    const TINT = ['#d9c8a8', '#c9b693', '#e6d9bf', '#b9a684', '#d2c3a6', '#a89679', '#e9e1cf', '#c2b49a'].map(hex);
+    for (let t = 0.03; t < 0.98; t += sp / PL) { const r = s.rb + t * PL, hw = petalHW(t); for (let wv = -hw; wv <= hw; wv += sp) { const jx = (rnd() - 0.5) * 3, jz = (rnd() - 0.5) * 3, [x0, z0] = polar(r, s.b + wv / r / D2R), x = x0 + jx, z = z0 + jz;
+        if (!inPetal(s, x, z, 5) || byLane(x, z) || Math.hypot(x - park[0], z - park[1]) < 34) continue; if (city.blocked(x, z, 6, { country: true }) || inWater(x, z, -6)) continue;
+        if (rnd() < 0.07) { trees.push([x, z, 3 + rnd() * 1.8]); continue; }
+        const w = 6 + rnd() * 2.4, d = 6 + rnd() * 2.4, fl = rnd() < 0.5 ? 1 : 2, H = fl * 3.2 + 0.5, yaw = s.b * D2R + Math.atan2(wv, r - s.rb + 70) * 0.9 + (rnd() - 0.5) * 0.12, y = h(x, z) - 0.2, col = TINT[(rnd() * TINT.length) | 0];
+        dense.box(x, y, z, w, d, H, yaw, col, { top: true, topAcc: denseTop, topCol: col.map((v) => v * 0.68) });
+        denseTop.box(x, y + H, z, w, d, 0.5, yaw, col.map((v) => v * 0.9), { top: false });
+        if (rnd() < 0.3) denseTop.box(x + 1, y + H, z + 1, 1.6, 1.6, 1.3, yaw, [0.85, 0.85, 0.85]);
+        n++; } }
+    for (let t = 0.04; t < 0.97; t += 0.012) { const r = s.rb + t * PL, w = Math.max(0, petalHW(t) - 4); for (const sg of [-1, 1]) { const [x, z] = polar(r, s.b + sg * w / r / D2R); if (!city.blocked(x, z, 3, { country: true }) && !inWater(x, z, -4)) trees.push([x, z, 3.4 + rnd() * 1.8]); } }
+    for (let t = 0.08; t < 0.95; t += 0.08) { const r = s.rb + t * PL, w = petalHW(t); for (let f = -0.8; f <= 0.81; f += 0.4) { const [x, z] = polar(r, s.b + f * w / r / D2R); city.reserve(x, z, Math.max(30, w * 0.45)); } }
+    total += n; s.count = n; s.design = { id: 'dense', note: 'small one- and two-storey houses with flat roofs' }; s.layout = 'fan';
+    city.labels.push({ id: 'colony' + ci, name: NAMES[ci % NAMES.length] + ' ' + SUFFIX[ci % SUFFIX.length], p: [s.x, h(s.x, s.z) + 60, s.z], cam: [s.x + 260, h(s.x, s.z) + 180, s.z + 260], minor: true, text: `A dense petal-shaped colony of about ${n} small houses with flat roofs, packed into blocks between lanes that fan out from the ring road and curve across, with trees inside the blocks and a small park at its heart.` }); };
   sites.forEach((s, ci) => {
+    if (!s.row) { organic(s, ci); return; }
     const D = DESIGNS[ci % DESIGNS.length], LY = LAYOUTS[(ci * 3 + (ci >> 3)) % LAYOUTS.length], c = [s.x, s.z], rot = s.b * D2R, W = local(c, rot), RC = PL / 2;
     // streets in local metres; centre kept for the recreation core
     const st = [], line = (pts) => st.push(pts), N = (a, b, n = 24) => { const o = []; for (let i = 0; i <= n; i++) o.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); return o; };
@@ -3352,7 +3380,7 @@ function buildColonies(city, Q) {
     else if (LY === 'crescent') { for (let rr = core + 30; rr <= span + 120; rr += step) { const o = []; for (let i = 0; i <= 50; i++) { const a = Math.PI * 0.15 + Math.PI * 0.7 * i / 50; const p = [Math.cos(a) * rr * 1.6, Math.sin(a) * rr * 0.9 - 120]; if (Math.hypot(...p) < span) o.push(p); } if (o.length > 3) line(o); } line(N([0, -span], [0, span])); }
     else { line(N([-span, 0], [span, 0])); line(N([0, -span], [0, span])); for (const [qx, qy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const cx = qx * span * 0.5, cy = qy * span * 0.5, rr = span * 0.36, o = []; for (let i = 0; i <= 4; i++) { const a = i / 4 * TAU + Math.PI / 4; o.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]); } line(N(o[0], o[1], 8).concat(N(o[1], o[2], 8).slice(1), N(o[2], o[3], 8).slice(1), N(o[3], o[4], 8).slice(1))); } }
     // keep streets inside the colony and off any road or water
-    const streets = []; st.forEach((p) => { let run = []; const flush = () => { if (run.length > 2) streets.push(run); run = []; }; resample(p, 8, false).forEach(([u, v]) => { const [x, z] = W(u, v); if (inPetal(s, x, z, 6) && !city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -6)) run.push([u, v]); else flush(); }); flush(); });
+    const streets = []; st.forEach((p) => { let run = []; const flush = () => { if (run.length > 2) streets.push(run); run = []; }; resample(p, 8, false).forEach(([u, v]) => { const [x, z] = W(u, v); if (shapeIn(s, x, z, 6) && !city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -6)) run.push([u, v]); else flush(); }); flush(); });
     streets.forEach((p) => { const wp = resample(p.map(([u, v]) => W(u, v)), 6, false); if (wp.length > 1) roads.push(ribbon(wp, false, -3.6, 3.6, h, 0.15, LEN, { across: 1 })); });
     const segs = []; streets.forEach((p) => { for (let i = 1; i < p.length; i++) segs.push([p[i - 1], p[i]]); });
     const dStreet = (u, v) => { let b = 1e9; for (const [a, q] of segs) { const dx = q[0] - a[0], dz = q[1] - a[1], L2 = dx * dx + dz * dz || 1, t = clamp(((u - a[0]) * dx + (v - a[1]) * dz) / L2, 0, 1); b = Math.min(b, Math.hypot(u - a[0] - t * dx, v - a[1] - t * dz)); } return b; };
@@ -3363,7 +3391,7 @@ function buildColonies(city, Q) {
     for (const p of streets) { const F = frames(p, false); for (let s0 = D.gap / 2; s0 < F.len; s0 += D.gap) { let k = 0; while (k < p.length - 2 && F.S[k + 1] < s0) k++; const t = (s0 - F.S[k]) / Math.max(1e-3, F.S[k + 1] - F.S[k]), u0 = p[k][0] + (p[k + 1][0] - p[k][0]) * t, v0 = p[k][1] + (p[k + 1][1] - p[k][1]) * t, n = F.N[k];
       for (const sg of [-1, 1]) { const off = 3.6 + 3 + D.depth / 2, u = u0 + n[0] * off * sg, v = v0 + n[1] * off * sg, rr = Math.max(D.w, D.d) / 2;
         if (Math.hypot(u - coreC[0], v - coreC[1]) < coreRad + rr) continue; if (dStreet(u, v) < 3.6 + D.depth / 2 - 0.5) continue; if (clash(u, v, rr * 0.8)) continue;
-        const [x, z] = W(u, v); if (!inPetal(s, x, z, rr + 4) || onRoad(x, z, rr + 2) || inWater(x, z, -rr - 4) || city.blocked(x, z, rr, { country: true })) continue;
+        const [x, z] = W(u, v); if (!shapeIn(s, x, z, rr + 4) || onRoad(x, z, rr + 2) || inWater(x, z, -rr - 4) || city.blocked(x, z, rr, { country: true })) continue;
         lots.push([x, z, Math.atan2(n[0] * sg, n[1] * sg)]); const kk = key2(u, v); if (!cell.has(kk)) cell.set(kk, []); cell.get(kk).push([u, v, rr * 0.8]); } } }
     lots.forEach(([x, z, a]) => { // a: direction from street to lot in local frame; face the street
       const lx = -Math.sin(a), lz = -Math.cos(a), fx = lx * Math.cos(rot) - lz * Math.sin(rot), fz = lx * Math.sin(rot) + lz * Math.cos(rot), yaw = Math.atan2(fx, fz);
@@ -3381,11 +3409,12 @@ function buildColonies(city, Q) {
       for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; trees.push([gx + Math.cos(a) * (R0 - 5), gz + Math.sin(a) * (R0 - 5), 3.6 + rnd() * 1.6]); }
       if (ci % 3 === 1) { const [hx, hz] = W(coreC[0] - 16, coreC[1] + 26), hy = h(hx, hz); rec.box(hx, hy - 0.2, hz, 34, 22, 8, rot, hex('#e9eef0'), { sx: 4, sy: 3.4, top: false }); const bar = new THREE.CylinderGeometry(11, 11, 34, 18, 1, false, 0, Math.PI); bar.rotateZ(Math.PI / 2); bar.scale(1, 0.55, 1); bar.rotateY(-rot); bar.translate(hx, hy + 7.8, hz); courts.push(colorize(bar.toNonIndexed(), [0.2, 0.45, 0.62])); }
       if (ci % 3 === 2) { const [mx, mz] = W(coreC[0] - 20, coreC[1] + 28), my = h(mx, mz); rec.box(mx, my - 0.2, mz, 30, 24, 14, rot, hex('#2c2f3a'), { sx: 4, sy: 3.4, topCol: [0.25, 0.26, 0.3] }); const sg = new THREE.BoxGeometry(26, 2.4, 0.4); sg.rotateY(-rot); sg.translate(mx - Math.sin(rot) * 12.3, my + 11, mz + Math.cos(rot) * 12.3); glow.push(colorize(sg.toNonIndexed(), [1, 0.55, 0.3])); } }
-    // trees round the petal's edge, and the petal kept free of fields and forest
-    for (let t = 0.04; t < 0.97; t += 0.012) { const r = s.rb + t * PL, w = Math.max(0, petalHW(t) - 7); for (const sg of [-1, 1]) { const [x, z] = polar(r, s.b + sg * w / r / D2R); if (!city.blocked(x, z, 3, { country: true }) && !inWater(x, z, -4)) trees.push([x, z, 3.4 + rnd() * 1.8]); } }
-    for (let t = 0.08; t < 0.95; t += 0.08) { const r = s.rb + t * PL, w = petalHW(t); for (let f = -0.8; f <= 0.81; f += 0.4) { const [x, z] = polar(r, s.b + f * w / r / D2R); city.reserve(x, z, Math.max(30, w * 0.45)); } }
+    // a ring road round the circular colony, trees inside it, and the circle kept free of fields and forest
+    { const ring = []; for (let i = 0; i <= 120; i++) { const a = i / 120 * TAU; ring.push([s.x + Math.cos(a) * (RCIRC - 4), s.z + Math.sin(a) * (RCIRC - 4)]); } let run = []; const flush = () => { if (run.length > 2) roads.push(ribbon(resample(run, 6, false), false, -3.6, 3.6, h, 0.16, LEN, { across: 1 })); run = []; }; ring.forEach(([x, z]) => { if (!city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -4)) run.push([x, z]); else flush(); }); flush();
+      for (let i = 0; i < 70; i++) { const a = i / 70 * TAU, x = s.x + Math.cos(a) * (RCIRC - 13), z = s.z + Math.sin(a) * (RCIRC - 13); if (!city.blocked(x, z, 3, { country: true })) trees.push([x, z, 3.4 + rnd() * 1.6]); } }
+    city.reserve(s.x, s.z, RCIRC + 6);
     const nm = NAMES[ci % NAMES.length] + ' ' + SUFFIX[ci % SUFFIX.length];
-    city.labels.push({ id: 'colony' + ci, name: nm, p: [c[0], h(...c) + 70, c[1]], cam: [c[0] + 300, h(...c) + 230, c[1] + 300], minor: true, text: `A petal-shaped colony of ${lots.length} homes in the ${s.q} quadrant, all ${D.note}, laid out with ${LNOTE[LY]}. A green at its heart holds a clubhouse, a pool and sports courts${ci % 3 === 1 ? ', with an indoor sports hall' : ci % 3 === 2 ? ', with a cinema' : ''}.` });
+    city.labels.push({ id: 'colony' + ci, name: nm, p: [c[0], h(...c) + 70, c[1]], cam: [c[0] + 300, h(...c) + 230, c[1] + 300], minor: true, text: `A circular colony of ${lots.length} homes in the ${s.q} quadrant, all ${D.note}, laid out with ${LNOTE[LY]}. A green at its heart holds a clubhouse, a pool and sports courts${ci % 3 === 1 ? ', with an indoor sports hall' : ci % 3 === 2 ? ', with a cinema' : ''}.` });
   });
   /* --- two leisure parks: an amusement park and a water park, each with an arena or multiplex */
   const leisure = leisureSites.map((s) => [s.x, s.z]);
@@ -3421,6 +3450,7 @@ function buildColonies(city, Q) {
   const add = (geo, m, sh = true) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = sh && Q.shadows; mesh.receiveShadow = Q.shadows; scene.add(mesh); return mesh; };
   const strip = (g, keep) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k); return g; };
   if (roads.length) add(mergeGeometries(roads.map((g) => g.index ? g.toNonIndexed() : g)), new THREE.MeshStandardMaterial({ map: rTex, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false);
+  if (dense.count) add(dense.geometry(), mats.house || mats.resFacade); if (denseTop.count) add(denseTop.geometry(), mats.house || mats.roof);
   if (walls.count) add(walls.geometry(), mats.house || mats.resFacade); if (roofs.count) add(roofs.geometry(), mats.house || mats.roof); if (rec.count) add(rec.geometry(), mats.civic || mats.resFacade); if (recRoof.count) add(recRoof.geometry(), mats.house || mats.roof);
   if (greens.length) add(mergeGeometries(greens.map((g) => strip(g, ['position', 'normal']))), new THREE.MeshStandardMaterial({ color: 0x6f9a4a, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), false);
   if (pools.length) add(mergeGeometries(pools.map((g) => strip(g, ['position', 'normal']))), new THREE.MeshStandardMaterial({ color: 0x36a7c9, metalness: 0.3, roughness: 0.1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), false);
@@ -3431,6 +3461,64 @@ function buildColonies(city, Q) {
     im.castShadow = Q.shadows && lvl !== 'low'; scene.add(im, tr); city.treeCount = (city.treeCount || 0) + trees.length; }
   city.colonies = { sites, total, leisure };
   if (sites.length) city.labels.push({ id: 'colonies', name: 'Colonies round the city', p: [sites[0].x, h(sites[0].x, sites[0].z) + 90, sites[0].z], cam: [sites[0].x + 500, 420, sites[0].z + 500], text: `${sites.length} petal-shaped colonies with about ${total} homes open like a flower in the north-west and south-east, beyond the townships, joined by a ring road and spine roads and lined with trees. Each uses one building design and its own street pattern, with a green, a clubhouse, a pool and courts at its heart; two leisure parks hold an amusement park and a water park.` });
+}
+
+/* ================================================================ university and health quarter, filled in
+   The eastern sector between the first and third ring roads: the university to the north of the east boulevard
+   (courtyard faculties, hostels, labs, a library drum, a playing field) and health to the south (a medical college,
+   nursing hostels, a specialty hospital, clinics, a diagnostics centre), with surface car parks full of cars and a
+   multi-storey car park. */
+function buildCampusFill(city, Q) {
+  const { scene, ground, mats } = city, h = ground.h, rnd = rng(4417);
+  const brick = new Acc(), office = new Acc(), white = new Acc(), roofT = new Acc(), roofG = new Acc(), slabs = new Acc(), asphalt = [], stripes = [], greens = [], drums = [], cars = [], pads = [];
+  const ROWS = [768, 845, 945, 1012], placed = [];
+  const SEQ = { uni: [['court', 'hostel', 'lot', 'court', 'hostel'], ['lot', 'court', 'lab', 'lot', 'court'], ['library', 'lot', 'lab', 'field', 'lab'], ['hostel', 'lot', 'hostel', 'lab', 'lot'], ['lab', 'hostel', 'lot', 'court', 'hostel']],
+    med: [['medcol', 'lot', 'hostelM', 'medcol', 'mlcp'], ['hostelM', 'medcol', 'lot', 'clinic', 'lot'], ['clinic', 'lot', 'tower', 'drum', 'lot'], ['lot', 'clinic', 'lot', 'clinic', 'tower'], ['clinic', 'hostelM', 'lot', 'clinic', 'lot']] };
+  const LIM = { uni: [CAMPUS.a0 + 1.5, 90], med: [90, CAMPUS.a1 - 1.5] };
+  const free = (x, z, r) => !onRoad(x, z, r + 2) && !city.blocked(x, z, r, { campus: true }) && !placed.some(([a, b, c]) => Math.hypot(a - x, b - z) < c + r + 1) && !(city.buildings || []).some(([a, b, c]) => Math.hypot(a - x, b - z) < c + r + 4);
+  const lot = (x, z, ry, W = 54, D = 30) => { const y = h(x, z) + 0.12, g = new THREE.PlaneGeometry(W, D); g.rotateX(-Math.PI / 2); g.rotateY(ry); g.translate(x, y, z); asphalt.push(g);
+    const c = Math.cos(ry), s = Math.sin(ry), P = (u, v) => [x + u * c + v * s, z - u * s + v * c];
+    for (const side of [-1, 1]) for (let u = -W / 2 + 2; u <= W / 2 - 2; u += 2.6) { const [sx, sz] = P(u, side * D / 4), b = new THREE.BoxGeometry(0.15, 0.05, 5.2); b.rotateY(ry); b.translate(sx, y + 0.06, sz); stripes.push(b.toNonIndexed());
+      if (u < W / 2 - 3 && rnd() < 0.78) { const [cx, cz] = P(u + 1.3, side * D / 4 + side * 0.3); cars.push([cx, y + 0.05, cz, ry + (side > 0 ? 0 : Math.PI)]); } } };
+  const court = (acc, roof, x, z, ry, S = 50, Hh = 14) => { const y = h(x, z) - 0.2, c = Math.cos(ry), s = Math.sin(ry), o = { sx: 4, sy: 3.9, topAcc: roof, topCol: [0.75, 0.42, 0.3] };
+    acc.box(x + s * (S / 2 - 6), y, z + c * (S / 2 - 6), S, 12, Hh, ry, hex('#ffffff'), o); acc.box(x - s * (S / 2 - 6), y, z - c * (S / 2 - 6), S, 12, Hh, ry, hex('#ffffff'), o);
+    acc.box(x + c * (S / 2 - 6), y, z - s * (S / 2 - 6), 12, S - 24, Hh, ry, hex('#ffffff'), o); acc.box(x - c * (S / 2 - 6), y, z + s * (S / 2 - 6), 12, S - 24, Hh, ry, hex('#ffffff'), o);
+    const g = new THREE.PlaneGeometry(S - 26, S - 26); g.rotateX(-Math.PI / 2); g.rotateY(ry); g.translate(x, h(x, z) + 0.15, z); greens.push(g); };
+  let nB = 0, nLots = 0;
+  for (const side of ['uni', 'med']) ROWS.forEach((r, ri) => { const seq = SEQ[side][ri], [a0, a1] = LIM[side], step = 60 / r / D2R; let k = 0;
+    for (let a = a0 + step / 2; a < a1 - step / 2 + 0.01; a += step) { if (Math.abs(angDiff(a, 90)) * D2R * r < BLVD_W / 2 + 30) continue; if (side === 'med' && r > 900 && Math.abs(angDiff(a, 99)) * D2R * r < 85) continue;
+      const kind = seq[k++ % seq.length], [x, z] = polar(r, a), ry = Math.PI - a * D2R, y = h(x, z) - 0.2, rad = kind === 'lot' ? 27 : kind === 'field' ? 30 : 26;
+      if (!free(x, z, rad)) continue; placed.push([x, z, rad]); city.reserve(x, z, rad); nB++;
+      if (kind === 'court') court(brick, roofT, x, z, ry, 52, 13 + (rnd() * 3 | 0) * 3.9);
+      else if (kind === 'medcol') court(white, roofG, x, z, ry, 52, 17);
+      else if (kind === 'hostel' || kind === 'hostelM') { for (const d of [-11, 11]) { const c = Math.cos(ry), s = Math.sin(ry); (kind === 'hostel' ? brick : white).box(x + s * d, y, z + c * d, 50, 12, 19.6, ry, hex('#ffffff'), { sx: 4, sy: 3.3, topAcc: kind === 'hostel' ? roofT : roofG, topCol: kind === 'hostel' ? [0.74, 0.4, 0.28] : [0.42, 0.62, 0.48] }); } }
+      else if (kind === 'lab') { office.box(x, y, z, 50, 28, 15, ry, hex('#ffffff'), { sx: 4, sy: 3.8, topAcc: roofG, topCol: [0.8, 0.8, 0.78] }); for (let i = -2; i <= 2; i++) { const c = Math.cos(ry), s = Math.sin(ry); roofG.box(x + c * i * 9, y + 15, z - s * i * 9, 3, 18, 2.4, ry, [0.55, 0.58, 0.6]); } }
+      else if (kind === 'library') { const d = new THREE.CylinderGeometry(21, 22, 16, 32); d.translate(x, y + 8, z); drums.push(d.toNonIndexed()); const dm = new THREE.SphereGeometry(15, 24, 10, 0, TAU, 0, Math.PI / 2); dm.scale(1, 0.55, 1); dm.translate(x, y + 16, z); drums.push(dm.toNonIndexed()); for (let i = 0; i < 12; i++) { const t = i / 12 * TAU; brick.box(x + Math.cos(t) * 23, y, z + Math.sin(t) * 23, 1.4, 1.4, 14, 0, hex('#ffffff'), { sx: 4, sy: 4, top: false }); } }
+      else if (kind === 'field') { const g = new THREE.PlaneGeometry(64, 44); g.rotateX(-Math.PI / 2); g.rotateY(ry); g.translate(x, h(x, z) + 0.15, z); greens.push(g); const t = new THREE.RingGeometry(24, 28, 40); t.rotateX(-Math.PI / 2); t.scale(1.25, 1, 0.85); t.rotateY(ry); t.translate(x, h(x, z) + 0.2, z); asphalt.push(colorize(t.toNonIndexed(), [0.7, 0.33, 0.25], true)); }
+      else if (kind === 'clinic') { white.box(x, y, z, 44, 24, 11, ry, hex('#ffffff'), { sx: 4, sy: 3.6, topAcc: roofG, topCol: [0.42, 0.62, 0.48] }); const c = Math.cos(ry), s = Math.sin(ry); white.box(x - s * 16, y, z - c * 16, 14, 6, 4.5, ry, hex('#ffffff'), { sx: 4, sy: 3.6, topAcc: roofG, topCol: [0.9, 0.9, 0.9] }); }
+      else if (kind === 'tower') { office.box(x, y, z, 34, 26, 44, ry, hex('#ffffff'), { sx: 4, sy: 3.6, topAcc: roofG, topCol: [0.8, 0.8, 0.8] }); white.box(x, y, z, 50, 40, 9, ry, hex('#ffffff'), { sx: 4, sy: 3.6, topAcc: roofG, topCol: [0.42, 0.62, 0.48] }); const p = new THREE.CircleGeometry(7, 24); p.rotateX(-Math.PI / 2); p.translate(x, y + 44.3, z); pads.push(p); }
+      else if (kind === 'drum') { const d = new THREE.CylinderGeometry(17, 17, 12, 32); d.translate(x, y + 6, z); drums.push(colorize(d.toNonIndexed(), [0.92, 0.95, 0.96], true)); }
+      else if (kind === 'mlcp') { const c = Math.cos(ry), s = Math.sin(ry); for (let l = 0; l < 5; l++) { slabs.box(x, y + l * 3.2, z, 52, 34, 0.5, ry, [0.74, 0.74, 0.72]); if (l) for (let i = 0; i < 14; i++) { const u = -24 + i * 3.6, v = (i % 2 ? 9 : -9); if (rnd() < 0.7) cars.push([x + u * c + v * s, y + l * 3.2 + 0.5, z - u * s + v * c, ry + Math.PI / 2]); } }
+        for (const u of [-25, -8, 8, 25]) for (const v of [-16, 0, 16]) slabs.box(x + u * c + v * s, y, z - u * s + v * c, 0.8, 0.8, 16, ry, [0.7, 0.7, 0.68]); slabs.box(x, y + 15.6, z, 52, 34, 0.4, ry, [0.6, 0.62, 0.6]); }
+      if (kind === 'lot') { lot(x, z, ry); nLots++; }
+      else if (kind !== 'field' && kind !== 'mlcp') { // a small car park beside each building, on the side away from the ring road
+        const off = 40, [px, pz] = [x + Math.sin(a * D2R) * 0 + Math.cos(ry) * 0, z]; void px; void pz; void off; } } });
+  // a car park in front of the existing teaching hospital and an ambulance bay
+  { const [hx, hz] = polar(985, 99), ry = Math.PI - 99 * D2R; for (const da of [-6.2, 6.2]) { const [x, z] = polar(985, 99 + da); if (free(x, z, 26)) { lot(x, z, ry, 46, 30); placed.push([x, z, 26]); city.reserve(x, z, 26); nLots++; } } void hx; void hz; }
+  /* --- meshes */
+  const add = (geo, m, sh = true) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = sh && Q.shadows; mesh.receiveShadow = Q.shadows; scene.add(mesh); return mesh; };
+  const strip = (g, keep) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k); return g; };
+  if (brick.count) add(brick.geometry(), mats.brickFacade || mats.resFacade); if (white.count) add(white.geometry(), mats.civic || mats.resFacade); if (office.count) add(office.geometry(), mats.officeFacade || mats.resFacade);
+  if (roofT.count) add(roofT.geometry(), mats.roofTerracotta || mats.roof); if (roofG.count) add(roofG.geometry(), mats.house || mats.roof); if (slabs.count) add(slabs.geometry(), mats.house || mats.concrete);
+  if (asphalt.length) add(mergeGeometries(asphalt.map((g) => strip(g.attributes.color ? g : colorize(strip(g, ['position', 'normal']), [0.22, 0.23, 0.25], true), ['position', 'normal', 'color']))), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false);
+  if (stripes.length) add(mergeGeometries(stripes.map((g) => strip(g, ['position', 'normal']))), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 }), false);
+  if (greens.length) add(mergeGeometries(greens.map((g) => strip(g, ['position', 'normal']))), new THREE.MeshStandardMaterial({ color: 0x6f9a4a, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), false);
+  if (drums.length) add(mergeGeometries(drums.map((g) => strip(g.attributes.color ? g : colorize(strip(g, ['position', 'normal']), [0.78, 0.45, 0.32], true), ['position', 'normal', 'color']))), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+  if (pads.length) { const m = add(mergeGeometries(pads.map((g) => strip(g, ['position', 'normal']))), mats.helipad || new THREE.MeshStandardMaterial({ color: 0x3a3f44 }), false); m.material.side = THREE.DoubleSide; }
+  if (cars.length) { const P = [], c = (g, col) => colorize(g.index ? g.toNonIndexed() : g, col); const b = new THREE.BoxGeometry(1.8, 0.8, 4.3); b.translate(0, 0.65, 0); P.push(c(b, [1, 1, 1])); const t = new THREE.BoxGeometry(1.6, 0.6, 2.2); t.translate(0, 1.35, -0.2); P.push(c(t, [0.6, 0.65, 0.7]));
+    const im = new THREE.InstancedMesh(mergeGeometries(P), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.3 }), cars.length), CL = ['#f4f4f4', '#c9ccd0', '#2b2f36', '#a3242a', '#2a4f8f', '#8a8d91', '#e8e1d0', '#3c6b4d'].map((x) => new THREE.Color(x));
+    cars.forEach(([x, y, z, yaw], i) => { setYaw(im.instanceMatrix.array, i, x, y, z, yaw); im.setColorAt(i, CL[(rnd() * CL.length) | 0]); }); im.castShadow = Q.shadows; scene.add(im); }
+  city.campusFill = { buildings: nB - nLots, lots: nLots, cars: cars.length };
 }
 
 function buildTrees(city, Q) {
@@ -3622,6 +3710,7 @@ function createCity(canvas, opts = {}) {
   buildStatic(city, Q);
   buildInfra(city, Q);
   buildCivicMonuments(city, Q);
+  buildCampusFill(city, Q);
   opts.projects?.place(city);
   city.neighbourhoods=neighbourhoodModels(city);
   buildWildlifeHaven(city, Q);
