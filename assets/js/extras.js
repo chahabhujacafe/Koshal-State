@@ -30,7 +30,8 @@
     stops: ['stops', 'ଜାଗା'], drag: ['Drag to turn · pinch or scroll to zoom', 'ଘୁରାଉନ୍ · ବଡ଼ କରୁନ୍'],
     day: ['Day', 'ଦିନ୍'], dusk: ['Dusk', 'ସଞ୍ଜ୍'], night: ['Night', 'ରାତି'], spin: ['Auto-rotate', 'ନିଜେ ଘୁରୁ'],
     reset: ['Reset view', 'ପହେଲା ଭଳି'], full: ['Full screen', 'ପୂରା ପରଦା'], save: ['Save image', 'ଫଟୁ ରଖୁନ୍'],
-    onMap: ['See on the tourist map', 'ନକ୍ସାନେ ଦେଖୁନ୍'], model: ['Interpretive model built from published descriptions, not a survey.', 'ଛାପା ବିବରଣୀନୁ ଗଢ଼ା ମଡେଲ୍।'],
+    onMap: ['See on the tourist map', 'ନକ୍ସାନେ ଦେଖୁନ୍'], gfx: ['Graphics', 'ଗ୍ରାଫିକ୍ସ'], qlow: ['Low', 'କମ୍'], qmedium: ['Medium', 'ମଝି'], qhigh: ['High', 'ଭଲ୍'], qultra: ['Ultra', 'ସବୁଠୁ ଭଲ୍'],
+    model: ['Interpretive model matched by eye to public photos and maps, not a survey.', 'ଛାପା ବିବରଣୀନୁ ଗଢ଼ା ମଡେଲ୍।'],
     visitLabel: ['Visit Koshal', 'କୋଶଲ ବୁଲୁନ୍'], visitTitle: ['Plan a trip, then step inside the monuments', 'ବାଟ୍ ବାଛୁନ୍, ମନ୍ଦିର୍ ଭିତରେ ପଶୁନ୍'],
     atlasCard: ['Tourist places atlas', 'ଦେଖିବାର୍ ଜାଗାର୍ ନକ୍ସା'], atlasText: ['38 places on the district map, with themes, seasons and four suggested trails.', '୩୮ ଜାଗା, ଚାରଟା ବୁଲିବାର୍ ବାଟ୍।'],
     landCard: ['3D landmarks', '3D କୀର୍ତ୍ତି'], landText: ['Six monuments you can turn and light, from Huma to Hirakud.', 'ଛଅଟା କୀର୍ତ୍ତି ଘୁରାଇ ଦେଖୁନ୍।'],
@@ -310,9 +311,12 @@
     var btn = function (ic, label, fn, extra) { return h('button', Object.assign({ type: 'button', class: 'kxTool', title: label, 'aria-label': label, onclick: fn }, extra || {}), icon(ic), h('span', null, label)); };
     var looks = h('div', { class: 'kxLooks', role: 'group', 'aria-label': 'Lighting' });
     ['day', 'dusk', 'night'].forEach(function (k, i) { looks.appendChild(h('button', { type: 'button', 'aria-pressed': String(i === 0), onclick: function (e) { viewer && viewer.setLook(k); looks.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === e.currentTarget)); }); } }, t(k, L))); });
+    var gfxSel = h('select', { 'aria-label': t('gfx', L), onchange: function () { if (viewer && viewer.setQuality) { status.textContent = t('loading', L); stage.appendChild(status); setTimeout(function () { viewer.setQuality(gfxSel.value); status.remove(); }, 30); } } },
+      ['low', 'medium', 'high', 'ultra'].map(function (q) { return h('option', { value: q }, t('q' + q, L)); }));
+    var gfx = h('label', { class: 'kxGfx' }, h('span', null, t('gfx', L)), gfxSel);
     var spinBtn = btn('rotate', t('spin', L), function () { if (!viewer) return; viewer.setAutoRotate(!viewer.autoRotate); spinBtn.setAttribute('aria-pressed', String(viewer.autoRotate)); }, { 'aria-pressed': 'true' });
     var stage = h('div', { class: 'kxStage' }, canvas, status, title,
-      h('div', { class: 'kxTools' }, looks, spinBtn,
+      h('div', { class: 'kxTools' }, looks, gfx, spinBtn,
         btn('home', t('reset', L), function () { viewer && viewer.reset(); }),
         btn('camera', t('save', L), function () { if (!viewer) return; var a = document.createElement('a'); a.href = viewer.snapshot(); a.download = 'koshal-' + cur + '.png'; a.click(); }),
         btn('expand', t('full', L), function () { var el = stage; if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen(); })),
@@ -352,6 +356,7 @@
       if (!alive) return;
       try {
         viewer = mod.createViewer(canvas, {});
+        if (viewer.quality) gfxSel.value = viewer.quality; else gfx.remove();
         viewer.show(cur); status.remove(); stage.classList.add('kxReady');
       } catch (e) { status.textContent = t('noGL', L); console.error(e); }
     }).catch(function (e) { status.textContent = t('noGL', L); console.error(e); });
