@@ -54,7 +54,28 @@ function frames(pts, closed) { // tangents, left normals, cumulative length
   const len = S[n - 1] + (closed ? Math.hypot(pts[0][0] - pts[n - 1][0], pts[0][1] - pts[n - 1][1]) : 0);
   return { T, N, S, len };
 }
-function ringPts(r, step, a0 = 0, a1 = 360) { const n = Math.max(8, Math.round(Math.abs(a1 - a0) * D2R * r / step)), o = []; for (let i = 0; i <= n; i++) o.push(polar(r, a0 + (a1 - a0) * i / n)); if (a0 === 0 && a1 === 360) o.pop(); return o; }
+// One alignment for the road mesh, intersections, metro, lanes and race routes.
+// The curves flatten at the two shores and at the 210-degree junction.
+function lakeRadius(r,a){
+  const d=angDiff(a,210);
+  if(d<=-18 || d>=27)return r;
+  const weight=smooth(0,1,Math.min(d+18,27-d)/18);
+  const target=r===R.l1?640:r===R.l2?1090:r===R.l3?1150:r;
+  return lerp(r,target,weight);
+}
+function ringPose(r,a,offset=0){
+  const [x,z]=polar(lakeRadius(r,a),a);
+  const next=polar(lakeRadius(r,a+.01),a+.01);
+  const yaw=Math.atan2(next[0]-x,next[1]-z);
+  return [x+offset*Math.cos(yaw),z-offset*Math.sin(yaw),yaw];
+}
+const canalR=805, canalStart=237, canalEnd=264, canalWidth=24;
+function westCanal(x,z,m=0){
+  if(x>0 || z<0)return false;
+  const a=bearingOf(x,z),pad=m/canalR/D2R;
+  return Math.abs(Math.hypot(x,z)-canalR)<=canalWidth+m && a>=canalStart-pad && a<=canalEnd+pad;
+}
+function ringPts(r, step, a0 = 0, a1 = 360) { const n = Math.max(8, Math.round(Math.abs(a1 - a0) * D2R * r / step)), o = []; for (let i = 0; i <= n; i++) { const a=a0+(a1-a0)*i/n; o.push(polar(lakeRadius(r,a),a)); } if (a0 === 0 && a1 === 360) o.pop(); return o; }
 function distToPolyline(x, z, pts) { let best = 1e9; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; const dx = b[0] - a[0], dz = b[1] - a[1]; const L2 = dx * dx + dz * dz || 1; let t = ((x - a[0]) * dx + (z - a[1]) * dz) / L2; t = clamp(t, 0, 1); const d = Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t); if (d < best) best = d; } return best; }
 
 /* ================================================================ ground */
@@ -401,6 +422,7 @@ function bankAt(w,side){
 }
 const LAKE={c:[-1380,(bankAt(1380,0)+bankAt(1380,1))/2],ry:(bankAt(1380,1)-bankAt(1380,0))/2,rot:0};
 function inLake(x,z,m=0){
+  if(westCanal(x,z,m))return true;
   const w=-x;
   if(w>=eastBank-m && w<=bayTip+m && z>=bankAt(w,0)-m && z<=bankAt(w,1)+m)return true;
   const r=Math.hypot(x,z);
@@ -796,7 +818,7 @@ function buildStatic(city, Q) {
     const flush = () => {
       if (run.length > 1) (city.bridgeRuns = city.bridgeRuns || []).push({ key, pts: run.slice(), W });
       if (run.length > 1) for (const sgn of [1, -1]) {
-        wallStrip(run, false, sgn * (W / 2 + 6), -2.6, 0.18, h, 4, bridgeAcc, hex('#c9c2b4'), sgn > 0);
+        wallStrip(run, false, sgn * (W / 2 + 6), westCanal(...run[Math.floor(run.length/2)]) ? -.03 : -2.6, 0.18, h, 4, bridgeAcc, hex('#c9c2b4'), sgn > 0);
         wallStrip(run, false, sgn * (W / 2 + 5.7), 0.15, 1.25, h, 4, bridgeAcc, hex('#d8d2c6'), sgn > 0);
         wallStrip(run, false, sgn * (W / 2 + 5.7), 0.15, 1.25, h, 4, bridgeAcc, hex('#d8d2c6'), sgn < 0);
       }
@@ -813,11 +835,13 @@ function buildStatic(city, Q) {
     const th = k * 30;
     for (let i = 0; i < RINGS.length - 1; i++) {
       const a = RINGS[i], b = RINGS[i + 1];
-      const r0 = a.r + a.w / 2 + 3, r1 = b.r - b.w / 2 - 3;
+      // Keep the eye open in the city. The race grid still needs its through link.
+      if(th===210 && i===1 && !city.raceTrack)continue;
+      const r0 = lakeRadius(a.r,th) + a.w / 2 + 3, r1 = lakeRadius(b.r,th) - b.w / 2 - 3;
       const pts = resample([polar(r0, th), polar(r1, th)], 6, false);
       roadStrip('blvd', pts, false, BLVD_W);
     }
-    RINGS.forEach((g) => jAcc.push({ c: polar(g.r, th), th, along: BLVD_W + 6, across: g.w + 6 }));
+    RINGS.forEach((g) => jAcc.push({ c: polar(lakeRadius(g.r,th), th), th, along: BLVD_W + 6, across: g.w + 6 }));
   }
   HIGHWAYS.forEach((hw) => {
     const st = hw.pts[0], nx = hw.pts[1], dx = nx[0] - st[0], dz = nx[1] - st[1], L = Math.hypot(dx, dz);
@@ -935,6 +959,7 @@ function buildStatic(city, Q) {
     const C = CORRIDOR(), wl = (x, z) => h(x, z) - WATER_DROP;
     const water = []; water.push(ribbon(C, false, -RIVER_HALF - 4, RIVER_HALF + 4, wl, 0, 30, { across: 2 }));
     water.push(sector(R.inner,R.outer,shore,sweep,96,64,wl),baySurface(h));
+    water.push(sector(canalR-canalWidth,canalR+canalWidth,canalStart,canalEnd-canalStart,90,6,wl));
     const wgeo = mergeGeometries(water.map((g) => g.index ? g.toNonIndexed() : g)); { const p = wgeo.attributes.position, u = wgeo.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 45, p.getZ(i) / 45); }
     const wm = new THREE.Mesh(wgeo, mats.water); wm.receiveShadow = false; scene.add(wm); city.water = wm;
     // ghats: six steps from the promenade down to the water on both banks
@@ -963,10 +988,22 @@ function buildStatic(city, Q) {
         run=[];
       }
       for(const point of bank){
-        if(riverDist(...point)<RIVER_HALF+6) flush(); else run.push(point);
+        if(westCanal(...point,1)||riverDist(...point)<RIVER_HALF+6) flush(); else run.push(point);
       }
       flush();
     }
+    // Quays meet the lake walks and wrap around the canal terminus.
+    const quay=(a,b)=> {
+      const line=resample([a,b],4,false);
+      paths.push(ribbon(line,false,-5,5,h,.12,7));
+      for(const flip of [true,false])wallStrip(line,false,0,-9,.12,h,3,rim,hex('#d1ba91'),flip);
+    };
+    for(const r of [canalR-canalWidth,canalR+canalWidth]){
+      const bank=ringPts(r,4,canalStart,canalEnd);
+      paths.push(ribbon(bank,false,-5,5,h,.12,7));
+      for(const flip of [true,false])wallStrip(bank,false,0,-9,.12,h,3,rim,hex('#d1ba91'),flip);
+    }
+    quay(polar(canalR-canalWidth,canalEnd),polar(canalR+canalWidth,canalEnd));
     add(new THREE.Mesh(mergeGeometries(paths),walkMat),false,true);
     add(new THREE.Mesh(rim.geometry(),mats.stoneV),false,true);
     // riverfront pavilions (ghat mandapas) on the north bank
@@ -1889,14 +1926,69 @@ function setYaw(arr, i, x, y, z, yaw, s = 1) { // column-major matrix: rotation 
   arr[o] = c; arr[o + 1] = 0; arr[o + 2] = -n; arr[o + 3] = 0; arr[o + 4] = 0; arr[o + 5] = s; arr[o + 6] = 0; arr[o + 7] = 0;
   arr[o + 8] = n; arr[o + 9] = 0; arr[o + 10] = c; arr[o + 11] = 0; arr[o + 12] = x; arr[o + 13] = y; arr[o + 14] = z; arr[o + 15] = 1;
 }
+// Original low-draft electric launches and lateen sailboats. One draw per fleet.
+function lakeFleet(city){
+  const {mats,scene,ground:{h}}=city;
+  function fleet(sail,count,route){
+    const parts=[];
+    function piece(g,color){parts.push(colorize(g.index?g.toNonIndexed():g,hex(color)));}
+    function box(w,H,d,x,y,z,c){piece(new THREE.BoxGeometry(w,H,d).translate(x,y,z),c);}
+    const hull=new THREE.CylinderGeometry(1,.74,1.35,20).scale(3.2,1,9);
+    const p=hull.attributes.position;
+    for(let i=0;i<p.count;i++)p.setX(i,p.getX(i)*(1-.48*Math.max(0,p.getZ(i)/9)));
+    piece(hull,'#125b76');
+    piece(new THREE.CylinderGeometry(1,1,.24,20).scale(3,1,8.2).translate(0,.72,0),'#fff5da');
+    box(3.7,.6,6,0,1,-2,'#a35331');
+    if(sail){
+      box(.32,22,.32,0,11,1,'#e2d3b4');
+      for(const sign of [-1,1]){
+        const v=[0,2,1, sign*5,2,sign*8, 0,sign>0?17:22,1];
+        const g=new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute([...v,...v.slice(6),...v.slice(3,6),...v.slice(0,3)],3));
+        g.computeVertexNormals();piece(g,sign>0?'#ff6729':'#fffbee');
+      }
+    }else{
+      for(let z=-5;z<=4;z+=3)box(4,.36,1.3,0,1,z,'#ffc252');
+    }
+    for(const sign of [-1,1])piece(new THREE.BoxGeometry(.32,.09,14).rotateY(-sign*.28).translate(sign*4,-.12,-10),'#b8eeed');
+    const mesh=new THREE.InstancedMesh(mergeGeometries(parts),mats.vehicle,count);
+    mesh.frustumCulled=false;scene.add(mesh);
+    city.movers.push(()=>{
+      for(let i=0;i<count;i++){
+        const a=(city.time/(sail?235:295)+i/count)*TAU;
+        const [x,z]=route(a),[u,v]=route(a+.001);
+        setYaw(mesh.instanceMatrix.array,i,x,h(x,z)-WATER_DROP+.22,z,Math.atan2(u-x,v-z));
+      }
+      mesh.instanceMatrix.needsUpdate=true;
+    });
+  }
+  // Paired landing stages on the outer quay, clear of the launch lanes.
+  for(const a of [248,259]){
+    const [x,z]=polar(canalR+20,a),y=h(x,z);
+    const pier=new THREE.BoxGeometry(38,.6,8).rotateY(-a*D2R).translate(x,y-.7,z);
+    addMesh(city,pier,mats.sandstone);
+    const shelter=new THREE.BoxGeometry(26,.5,6).rotateY(-a*D2R).translate(x,y+3,z);
+    addMesh(city,shelter,mats.roofTerracotta);
+    for(const offset of [-11,11]){
+      const [u,v]=polar(canalR+20,a+offset/(canalR+20)/D2R);
+      addMesh(city,new THREE.CylinderGeometry(.29,.29,4,6).translate(u,y+1,v),mats.metal);
+    }
+  }
+  // The race-only radial link divides the sailing area during Hira Rush.
+  if(!city.raceTrack){
+    fleet(true,9,a=>polar(855+104*Math.sin(a),211+12*Math.cos(a)));
+    fleet(false,11,a=>polar(canalR+10*Math.sin(a),244+18*Math.cos(a)));
+  }
+  fleet(true,6,a=>[-1880+285*Math.cos(a),994+43*Math.sin(a)]);
+}
 function buildMovers(city, Q, opts) {
   const { scene, ground, mats, rnd } = city, h = ground.h, tmp = [0, 0, 0, 0];
   city.trackers = city.trackers || {};
   /* ---- road traffic */
   if (opts.traffic !== false) {
     const lanes = [];
-    RINGS.forEach((g) => laneOffsets(g.spec).forEach((o) => lanes.push({ ring: true, r: g.r + o, dir: o > 0 ? 1 : -1, v: g.id === 'outer' ? 19 : g.id === 'inner' ? 15 : 11, gap: g.id === 'outer' ? 70 : g.id === 'inner' ? 56 : 105, bus: g.id !== 'inner' })));
-    for (let k = 0; k < 12; k++) { const pts = resample([polar(R.inner + 16, k * 30), polar(R.outer - 17, k * 30)], 6, false), F = frames(pts, false); laneOffsets('blvd').forEach((o) => { const sh = pts.map((p, i) => [p[0] + F.N[i][0] * o, p[1] + F.N[i][1] * o]); lanes.push({ path: pathLookup(o > 0 ? sh : sh.slice().reverse()), v: 13, gap: 78 }); }); }
+    RINGS.forEach((g) => laneOffsets(g.spec).forEach((o) => lanes.push({ ring: true, base:g.r, r: g.r + o, dir: o > 0 ? 1 : -1, v: g.id === 'outer' ? 19 : g.id === 'inner' ? 15 : 11, gap: g.id === 'outer' ? 70 : g.id === 'inner' ? 56 : 105, bus: g.id !== 'inner' })));
+    for (let k = 0; k < 12; k++) { if(k===7&&!city.raceTrack)continue; const pts = resample([polar(R.inner + 16, k * 30), polar(R.outer - 17, k * 30)], 6, false), F = frames(pts, false); laneOffsets('blvd').forEach((o) => { const sh = pts.map((p, i) => [p[0] + F.N[i][0] * o, p[1] + F.N[i][1] * o]); lanes.push({ path: pathLookup(o > 0 ? sh : sh.slice().reverse()), v: 13, gap: 78 }); }); }
     HIGHWAYS.forEach((hw) => { const F = frames(hw.road, false); laneOffsets('hwy').forEach((o) => { const sh = hw.road.map((p, i) => [p[0] + F.N[i][0] * o, p[1] + F.N[i][1] * o]); lanes.push({ path: pathLookup(o > 0 ? sh : sh.slice().reverse()), v: 24, gap: hw.id === 'ne' ? 140 : 170, bus: true }); }); });
     for(const pts of city.access){
       const F=frames(pts,false);
@@ -1918,7 +2010,7 @@ function buildMovers(city, Q, opts) {
     const gp = new THREE.Points(gg, gm); gp.frustumCulled = false; scene.add(gp); city.carGlow = gm;
     const place = (c, arr, i, gi) => {
       const L = c.L; let x, z, yaw;
-      if (L.ring) { const th = c.s / L.r * L.dir; x = L.r * Math.sin(th); z = -L.r * Math.cos(th); yaw = Math.atan2(Math.cos(th), Math.sin(th)) + (L.dir < 0 ? Math.PI : 0); }
+      if (L.ring) { const th = c.s / L.r * L.dir; [x,z,yaw]=ringPose(L.base,th/D2R,L.r-L.base); if(L.dir<0)yaw+=Math.PI; }
       else { L.path.at(c.s, tmp); x = tmp[0]; z = tmp[1]; yaw = Math.atan2(tmp[2], tmp[3]); }
       const y = h(x, z) + 0.17; setYaw(arr, i, x, y, z, yaw);
       const fx = Math.sin(yaw), fz = Math.cos(yaw), o = gi * 6, half = c.big ? 6 : 2.25;
@@ -1931,7 +2023,7 @@ function buildMovers(city, Q, opts) {
       for (let i = 0; i < buses.length; i++) { const c = buses[i]; c.s += c.v * dt; if (c.s > c.len) c.s -= c.len; place(c, ba, i, gi++); }
       carIM.instanceMatrix.needsUpdate = true; busIM.instanceMatrix.needsUpdate = true; gg.attributes.position.needsUpdate = true;
     });
-    city.trackers.car = () => { const c = cars[0], v = new THREE.Vector3(); if (c.L.ring) { const th = c.s / c.L.r * c.L.dir; v.set(c.L.r * Math.sin(th), 0, -c.L.r * Math.cos(th)); } else { c.L.path.at(c.s, tmp); v.set(tmp[0], 0, tmp[1]); } v.y = h(v.x, v.z); return v; };
+    city.trackers.car = () => { const c = cars[0], v = new THREE.Vector3(); if (c.L.ring) { const th = c.s / c.L.r * c.L.dir; const [x,z]=ringPose(c.L.base,th/D2R,c.L.r-c.L.base);v.set(x,0,z); } else { c.L.path.at(c.s, tmp); v.set(tmp[0], 0, tmp[1]); } v.y = h(v.x, v.z); return v; };
     city.trafficCount = all.length;
     /* trams on the inner ring */
     const tramIM = new THREE.InstancedMesh(tramGeometry(), mats.train, 6); tramIM.frustumCulled = false; scene.add(tramIM); tramIM.castShadow = Q.shadows;
@@ -1976,6 +2068,10 @@ function buildMovers(city, Q, opts) {
     });
   }
   buildAircraft(city, Q);
+  lakeFleet(city);
+  const quay=polar(canalR,254);
+  city.labels.push({id:'boats',name:'West Canal',p:[quay[0],h(...quay)+24,quay[1]],
+    cam:[quay[0]+165,148,quay[1]+150],text:'Electric launches follow the western quays into the sailing basin between the five ring roads.'});
   /* ---- boats on the corridor */
   {
     const C = CORRIDOR(), P = pathLookup(C), parts = [];
@@ -2384,7 +2480,7 @@ function buildMetro(city, Q) {
   addMesh(city, acc.geometry(), M.concreteV);
   // stations between the boulevards
   const stG = [], stRoof = [];
-  [45, 135, 225, 315].forEach((th) => { const [x, z] = polar(r, th), y = h(x, z) + H, ry = -th * D2R + Math.PI / 2;
+  [45, 135, 225, 315].forEach((th) => { const [x,z,ry]=ringPose(r,th), y=h(x,z)+H;
     const b = new THREE.BoxGeometry(16, 0.6, 96); b.rotateY(ry); b.translate(x, y + 0.3, z); stG.push(b);
     const rf = new THREE.CylinderGeometry(9, 9, 96, 20, 1, true, -Math.PI / 2, Math.PI); rf.rotateX(-Math.PI / 2); rf.scale(1, 0.55, 1); rf.rotateY(ry); rf.translate(x, y + 1.2, z); stRoof.push(rf);
     city.reserve(x, z, 30); });
@@ -2392,8 +2488,8 @@ function buildMetro(city, Q) {
   // trains
   const im = new THREE.InstancedMesh(metroGeometry(), M.train, 6); im.frustumCulled = false; im.castShadow = Q.shadows; scene.add(im);
   const trains = []; for (let i = 0; i < 6; i++) trains.push({ dir: i % 2 ? -1 : 1, s: (i >> 1) / 3 * TAU * r + (i % 2) * 500, rr: r + (i % 2 ? -2.4 : 2.4), v: 0 });
-  city.movers.push((dt) => { const a = im.instanceMatrix.array; trains.forEach((t, i) => { const th = t.s / t.rr * t.dir, bd = ((th / D2R) % 360 + 360) % 360, near = Math.min(...[45, 135, 225, 315].map((b) => Math.abs(angDiff(bd, b)))) * D2R * t.rr; const target = near < 60 ? Math.max(3, near * 0.3) : 19; t.v += clamp(target - t.v, -2 * dt, 1.2 * dt); t.s += t.v * dt; const x = t.rr * Math.sin(th), z = -t.rr * Math.cos(th); setYaw(a, i, x, h(x, z) + H + 0.2, z, Math.atan2(Math.cos(th), Math.sin(th)) + (t.dir < 0 ? Math.PI : 0)); }); im.instanceMatrix.needsUpdate = true; });
-  city.trackers.metro = () => { const t = trains[0], th = t.s / t.rr * t.dir, v = new THREE.Vector3(t.rr * Math.sin(th), 0, -t.rr * Math.cos(th)); v.y = h(v.x, v.z) + H; v.userData = { yaw: Math.atan2(Math.cos(th), Math.sin(th)) }; return v; };
+  city.movers.push((dt) => { const a = im.instanceMatrix.array; trains.forEach((t, i) => { const th = t.s / t.rr * t.dir, bd = ((th / D2R) % 360 + 360) % 360, near = Math.min(...[45, 135, 225, 315].map((b) => Math.abs(angDiff(bd, b)))) * D2R * t.rr; const target = near < 60 ? Math.max(3, near * 0.3) : 19; t.v += clamp(target - t.v, -2 * dt, 1.2 * dt); t.s += t.v * dt; const [x,z,yaw]=ringPose(r,bd,t.rr-r); setYaw(a, i, x, h(x, z) + H + 0.2, z, yaw + (t.dir < 0 ? Math.PI : 0)); }); im.instanceMatrix.needsUpdate = true; });
+  city.trackers.metro = () => { const t = trains[0], th = t.s / t.rr * t.dir, [x,z,yaw]=ringPose(r,th/D2R,t.rr-r),v=new THREE.Vector3(x,h(x,z)+H,z);v.userData={yaw}; return v; };
   const [lx, lz] = polar(r, 135);
   city.labels.push({ id: 'metro', name: 'City metro', or: 'ମେଟ୍ରୋ', p: [lx, h(lx, lz) + 40, lz], cam: [lx + 140, 60, lz - 120], text: 'A driverless elevated metro circles the city on the third ring road, with four glass stations between the boulevards. With the tram on the inner ring and the bullet train, no home is far from a station.' });
 }
@@ -2688,8 +2784,10 @@ function tourShots(city,L) {
     fn:orbit([-1130,980],950,850,2350,1500,205,240,0)};
   const fields={key:'farms',name:'University farms',sub:'Irrigated fields and nursery houses east of campus',dur:10,
     fn:orbit([2140,220],500,350,410,230,115,152,5)};
+  const eye={key:'boats',name:'Lake sailing and West Canal',sub:'Five ring roads curve around the sailing basin. Water taxis serve the western quays.',dur:15,
+    fn:orbit(polar(855,214),510,215,745,120,202,237,3)};
   const beach={key:'beach',name:'Beachfront district',sub:'Public gym, market and homes linked by the beach highway',dur:12,fn:orbit([-1980,680],540,235,365,106,168,134,7)};
-  return [overview,lake,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
+  return [overview,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
 function mountCity(root, opts = {}) {
@@ -2882,7 +2980,7 @@ const TEAMS = [
 function gridWalk(nodes) {
   const o = [];
   for (let i = 0; i < nodes.length - 1; i++) { const [ra, da] = nodes[i], [rb, db] = nodes[i + 1];
-    const seg = ra === rb ? ringPts(ra, 3, da, db) : resample([polar(ra, da), polar(rb, db)], 3, false);
+    const seg = ra === rb ? ringPts(ra, 3, da, db) : resample([polar(lakeRadius(ra,da), da), polar(lakeRadius(rb,db), db)], 3, false);
     seg.forEach((p, j) => { if (i && !j) return; o.push(p); }); }
   return o;
 }
