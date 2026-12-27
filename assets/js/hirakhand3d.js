@@ -3253,6 +3253,140 @@ function buildWaterMetro(city, Q) {
   const total = stations.length; city.labels.push({ id: 'watermetro', name: 'Hirakhand water metro', or: 'ହୀରାଖଣ୍ଡ ଜଳ ମେଟ୍ରୋ', p: [-900, 60, 700], cam: [-300, 420, 1500], text: `Three lines of electric water buses with ${total} floating stations: the blue Canal line round the west and north-west of the city on the extended city canal, the green Lake line round the lake and the bay, and the orange River line down the blue-green corridor to the ferry ghat and the Mahanadi canal. ${jetty.length} timber jetties line the shores.` });
 }
 
+/* ================================================================ colonies round the city
+   New residential colonies beyond the outer ring, about twice as many buildings again as the city had. Each colony
+   uses one building design throughout and its own street pattern (grid, diagonal, radial, rings, fishbone, wavy
+   lanes, crescents or superblocks), with proper roofs, a recreation core and street trees. Two leisure parks add
+   an amusement park, a water park, an arena, a multiplex and sports halls. Nothing is placed on roads, rail,
+   water or other reserved sites; the forest and fields simply grow round the colonies afterwards. */
+function hipped(acc, x, y, z, w, d, hh, ry, col) {
+  const c = Math.cos(ry), s = Math.sin(ry), P = (lx, ly, lz) => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c], hw = w / 2, hd = d / 2, r = Math.max(0, hw - hd), uv = [[0, 0], [1, 0], [1, 1], [0, 1]], dk = col.map((v) => v * 0.85);
+  acc.quad(P(-hw, 0, hd), P(hw, 0, hd), P(r, hh, 0), P(-r, hh, 0), uv, col);
+  acc.quad(P(hw, 0, -hd), P(-hw, 0, -hd), P(-r, hh, 0), P(r, hh, 0), uv, col);
+  acc.quad(P(hw, 0, hd), P(hw, 0, -hd), P(r, hh, 0), P(r, hh, 0), uv, dk);
+  acc.quad(P(-hw, 0, -hd), P(-hw, 0, hd), P(-r, hh, 0), P(-r, hh, 0), uv, dk);
+}
+function buildColonies(city, Q) {
+  if (city.raceTrack) return;
+  const { scene, ground, mats } = city, h = ground.h, rnd = rng(9090), lvl = Q.level || (Q.low ? 'low' : 'high');
+  const RC = 235, WANT = lvl === 'low' ? 16 : 24;
+  const NAMES = ['Kusum', 'Palash', 'Champa', 'Bakul', 'Kadamba', 'Ashoka', 'Mahua', 'Kendu', 'Asana', 'Arjuna', 'Jamun', 'Karanja', 'Simili', 'Tentuli', 'Amba', 'Panasa', 'Gambhari', 'Dhaura', 'Haldu', 'Bel', 'Neem', 'Sisu', 'Kaju', 'Saal'];
+  const SUFFIX = ['Vihar', 'Nagar', 'Enclave', 'Colony', 'Pada', 'Kunj'];
+  // one building design per colony: five model designs from the site's CC0 set, three built here with tiled roofs
+  const DESIGNS = [
+    { id: 'bungalow', key: 'indian-village-house', w: 11, d: 12, ht: 7.5, gap: 17, depth: 13, note: 'single-storey bungalows with pitched roofs' },
+    { id: 'terrace', code: 'terrace', w: 7, d: 12, ht: 7, gap: 7.4, depth: 13, wall: '#efe3cf', roof: [0.72, 0.32, 0.2], note: 'terraced houses under red tiled roofs' },
+    { id: 'midrise', key: 'modern-apartment-building', w: 20, d: 15, ht: 21, gap: 30, depth: 17, note: 'six-storey apartment blocks' },
+    { id: 'villa', code: 'villa', w: 13, d: 12, ht: 7.5, gap: 21, depth: 14, wall: '#f6f3ec', roof: [0.32, 0.35, 0.4], note: 'two-storey villas under grey hipped roofs' },
+    { id: 'cottage', key: 'village-house', w: 10, d: 11, ht: 7, gap: 16, depth: 12, note: 'cottages with pitched roofs' },
+    { id: 'flats', key: 'indian-apartment-building', w: 18, d: 15, ht: 18, gap: 28, depth: 17, note: 'five-storey flats with balconies' },
+    { id: 'duplex', code: 'duplex', w: 9, d: 13, ht: 8, gap: 10.5, depth: 14, wall: '#e8eef0', roof: [0.2, 0.38, 0.33], note: 'paired duplexes under green-glazed roofs' },
+    { id: 'towers', key: 'apartment-tower-block', w: 20, d: 20, ht: 44, gap: 44, depth: 22, note: 'fourteen-storey tower blocks' }
+  ];
+  const LAYOUTS = ['grid', 'diagonal', 'radial', 'rings', 'fishbone', 'wavy', 'crescent', 'superblock'];
+  const LNOTE = { grid: 'a square street grid', diagonal: 'a grid set at forty-five degrees', radial: 'streets radiating from a central green', rings: 'concentric ring lanes', fishbone: 'a spine road with cul-de-sacs off it', wavy: 'gently curving parallel lanes', crescent: 'crescent lanes facing a central park', superblock: 'four superblocks with inner courtyards' };
+  /* --- sites: rings of candidates beyond the townships, clear of every road, line, water body and reserved site */
+  const sites = [], hwyClear = (x, z, r) => HIGHWAYS.every((hw) => distToPolyline(x, z, hw.pts) > r + HWY_W / 2 + 20);
+  for (const r of [R.outer + 420, R.outer + 700, R.outer + 980, R.outer + 1280, R.outer + 1600, R.outer + 1950, R.outer + 2300]) for (let a = 0; a < 360 && sites.length < WANT; a += 4) {
+    const [x, z] = polar(r, a + (r % 11));
+    if (sites.some((s) => Math.hypot(s.x - x, s.z - z) < 2 * RC + 90)) continue;
+    if (city.blocked(x, z, RC + 15, { country: true }) || !hwyClear(x, z, RC) || inLake(x, z, RC + 160) || canalDist(x, z) < RC + 60 || distToPolyline(x, z, CORRIDOR()) < RC + 120) continue;
+    if (Math.abs(x) > 4200 || Math.abs(z) > 4200) continue;
+    sites.push({ x, z, r });
+  }
+  const { tex: rTex, LEN } = roadTexture(ROAD_SPECS.local, 91);
+  const roads = [], walls = new Acc(), roofs = new Acc(), rec = new Acc(), recRoof = new Acc(), pools = [], courts = [], greens = [], trees = [], glow = [];
+  let total = 0;
+  const local = (c, rot) => { const cs = Math.cos(rot), sn = Math.sin(rot); return (u, v) => [c[0] + u * cs - v * sn, c[1] + u * sn + v * cs]; };
+  sites.forEach((s, ci) => {
+    const D = DESIGNS[ci % DESIGNS.length], LY = LAYOUTS[(ci * 3 + (ci >> 3)) % LAYOUTS.length], c = [s.x, s.z], rot = rnd() * TAU, W = local(c, rot);
+    // streets in local metres; centre kept for the recreation core
+    const st = [], line = (pts) => st.push(pts), N = (a, b, n = 24) => { const o = []; for (let i = 0; i <= n; i++) o.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); return o; };
+    const span = RC - 18, step = Math.max(42, D.depth * 2 + 18), core = 52;
+    if (LY === 'grid' || LY === 'diagonal') { const off = LY === 'diagonal' ? Math.PI / 4 : 0, cs = Math.cos(off), sn = Math.sin(off), R2 = (p) => [p[0] * cs - p[1] * sn, p[0] * sn + p[1] * cs];
+      for (let t = -span; t <= span; t += step) { const L = Math.sqrt(Math.max(0, span * span - t * t)); if (L < 30) continue; line(N([-L, t], [L, t]).map(R2)); line(N([t, -L], [t, L]).map(R2)); } }
+    else if (LY === 'radial') { for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; line(N([Math.cos(a) * core, Math.sin(a) * core], [Math.cos(a) * span, Math.sin(a) * span])); } for (const rr of [core, span * 0.62, span]) { const o = []; for (let i = 0; i <= 72; i++) o.push([Math.cos(i / 72 * TAU) * rr, Math.sin(i / 72 * TAU) * rr]); line(o); } }
+    else if (LY === 'rings') { for (let rr = core; rr <= span; rr += step) { const o = []; for (let i = 0; i <= 90; i++) o.push([Math.cos(i / 90 * TAU) * rr, Math.sin(i / 90 * TAU) * rr]); line(o); } for (const a of [0, Math.PI]) line(N([Math.cos(a) * core, Math.sin(a) * core], [Math.cos(a) * span, Math.sin(a) * span])); }
+    else if (LY === 'fishbone') { line(N([-span, 0], [span, 0])); for (let t = -span + 40; t <= span - 40; t += step) { const L = Math.sqrt(Math.max(0, span * span - t * t)) - 12; if (L < 40) continue; for (const sg of [-1, 1]) { line(N([t, 0], [t, sg * L], 10)); const o = []; for (let i = 0; i <= 16; i++) o.push([t + Math.cos(i / 16 * TAU) * 12, sg * L + Math.sin(i / 16 * TAU) * 12]); line(o); } } }
+    else if (LY === 'wavy') { for (let t = -span; t <= span; t += step) { const L = Math.sqrt(Math.max(0, span * span - t * t)); if (L < 40) continue; const o = []; for (let i = 0; i <= 40; i++) { const u = -L + 2 * L * i / 40; o.push([u, t + 14 * Math.sin(u / 38 + t * 0.03)]); } line(o); } line(N([0, -span], [0, span])); }
+    else if (LY === 'crescent') { for (let rr = core + 30; rr <= span + 120; rr += step) { const o = []; for (let i = 0; i <= 50; i++) { const a = Math.PI * 0.15 + Math.PI * 0.7 * i / 50; const p = [Math.cos(a) * rr, Math.sin(a) * rr - 110]; if (Math.hypot(...p) < span) o.push(p); } if (o.length > 3) line(o); } line(N([0, -span], [0, span])); }
+    else { line(N([-span, 0], [span, 0])); line(N([0, -span], [0, span])); for (const [qx, qy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const cx = qx * span * 0.5, cy = qy * span * 0.5, rr = span * 0.36, o = []; for (let i = 0; i <= 4; i++) { const a = i / 4 * TAU + Math.PI / 4; o.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]); } line(N(o[0], o[1], 8).concat(N(o[1], o[2], 8).slice(1), N(o[2], o[3], 8).slice(1), N(o[3], o[4], 8).slice(1))); } }
+    // keep streets inside the colony and off any road or water
+    const streets = st.map((p) => p.filter(([u, v]) => Math.hypot(u, v) < RC - 8)).filter((p) => p.length > 2);
+    streets.forEach((p) => { const wp = resample(p.map(([u, v]) => W(u, v)), 6, false); if (wp.length > 1) roads.push(ribbon(wp, false, -3.6, 3.6, h, 0.15, LEN, { across: 1 })); });
+    const segs = []; streets.forEach((p) => { for (let i = 1; i < p.length; i++) segs.push([p[i - 1], p[i]]); });
+    const dStreet = (u, v) => { let b = 1e9; for (const [a, q] of segs) { const dx = q[0] - a[0], dz = q[1] - a[1], L2 = dx * dx + dz * dz || 1, t = clamp(((u - a[0]) * dx + (v - a[1]) * dz) / L2, 0, 1); b = Math.min(b, Math.hypot(u - a[0] - t * dx, v - a[1] - t * dz)); } return b; };
+    // lots: along each street on both sides, facing it
+    const put = D.key ? city.neighbourhoods.district(c[0], c[1], false) : null, lots = [], cell = new Map(), key2 = (u, v) => ((u / 20) | 0) + ',' + ((v / 20) | 0);
+    const clash = (u, v, r) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of cell.get((((u / 20) | 0) + i) + ',' + (((v / 20) | 0) + j)) || []) if (Math.hypot(q[0] - u, q[1] - v) < r + q[2]) return true; return false; };
+    const coreR = LY === 'crescent' ? 0 : core + 6, coreC = LY === 'crescent' ? [0, -110] : [0, 0], coreRad = LY === 'crescent' ? core + 60 : coreR;
+    for (const p of streets) { const F = frames(p, false); for (let s0 = D.gap / 2; s0 < F.len; s0 += D.gap) { let k = 0; while (k < p.length - 2 && F.S[k + 1] < s0) k++; const t = (s0 - F.S[k]) / Math.max(1e-3, F.S[k + 1] - F.S[k]), u0 = p[k][0] + (p[k + 1][0] - p[k][0]) * t, v0 = p[k][1] + (p[k + 1][1] - p[k][1]) * t, n = F.N[k];
+      for (const sg of [-1, 1]) { const off = 3.6 + 3 + D.depth / 2, u = u0 + n[0] * off * sg, v = v0 + n[1] * off * sg, rr = Math.max(D.w, D.d) / 2;
+        if (Math.hypot(u, v) > RC - rr - 6 || Math.hypot(u - coreC[0], v - coreC[1]) < coreRad + rr) continue; if (dStreet(u, v) < 3.6 + D.depth / 2 - 0.5) continue; if (clash(u, v, rr * 0.8)) continue;
+        const [x, z] = W(u, v); if (onRoad(x, z, rr + 2) || inWater(x, z, -rr - 4)) continue;
+        lots.push([x, z, Math.atan2(n[0] * sg, n[1] * sg)]); const kk = key2(u, v); if (!cell.has(kk)) cell.set(kk, []); cell.get(kk).push([u, v, rr * 0.8]); } } }
+    lots.forEach(([x, z, a]) => { // a: direction from street to lot in local frame; face the street
+      const lx = -Math.sin(a), lz = -Math.cos(a), fx = lx * Math.cos(rot) - lz * Math.sin(rot), fz = lx * Math.sin(rot) + lz * Math.cos(rot), yaw = Math.atan2(fx, fz);
+      if (put) put(D.key, x, z, D.w, D.d, D.ht * (0.92 + rnd() * 0.16), yaw);
+      else { const y = h(x, z) - 0.2, eaves = D.ht * 0.66; walls.box(x, y, z, D.w, D.d, eaves, yaw, hex(D.wall), { sx: 4, sy: 3.4, top: false });
+        if (D.code === 'villa') hipped(roofs, x, y + eaves, z, D.w + 1.4, D.d + 1.4, D.ht - eaves, yaw, D.roof); else pitched(roofs, x, y + eaves, z, D.w + 0.8, D.d + 1, D.ht - eaves, yaw, D.roof);
+        city.buildings.push([x, z, Math.max(D.w, D.d) / 2, y + D.ht]); }
+      if (rnd() < 0.5) trees.push([x + Math.sin(yaw) * (D.depth * 0.5 + 2.5), z + Math.cos(yaw) * (D.depth * 0.5 + 2.5), 3 + rnd() * 1.5]); });
+    total += lots.length; s.count = lots.length; s.design = D; s.layout = LY;
+    // recreation core: green, clubhouse, pool, courts; every third colony adds a sports hall or a cinema
+    { const [gx, gz] = W(...coreC), gy = h(gx, gz), R0 = Math.min(coreRad - 8, 60), g = new THREE.CircleGeometry(R0, 36); g.rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, h(gx + p.getX(i), gz + p.getZ(i)) + 0.12); g.translate(gx, 0, gz); greens.push(g.toNonIndexed());
+      const [cx, cz] = W(coreC[0] - 18, coreC[1] - 6); rec.box(cx, h(cx, cz) - 0.2, cz, 22, 12, 5, rot, hex('#f3ece0'), { sx: 4, sy: 3.4, top: false }); pitched(recRoof, cx, h(cx, cz) + 4.8, cz, 23, 13, 3.2, rot, [0.7, 0.3, 0.18]);
+      const [px, pz] = W(coreC[0] + 14, coreC[1] - 8), pg = new THREE.PlaneGeometry(18, 9); pg.rotateX(-Math.PI / 2); pg.rotateY(-rot); pg.translate(px, h(px, pz) + 0.3, pz); pools.push(pg.toNonIndexed());
+      const [kx, kz] = W(coreC[0] + 4, coreC[1] + 22), kg = new THREE.PlaneGeometry(24, 11); kg.rotateX(-Math.PI / 2); kg.rotateY(-rot); kg.translate(kx, h(kx, kz) + 0.25, kz); courts.push(kg.toNonIndexed());
+      for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; trees.push([gx + Math.cos(a) * (R0 - 5), gz + Math.sin(a) * (R0 - 5), 3.6 + rnd() * 1.6]); }
+      if (ci % 3 === 1) { const [hx, hz] = W(coreC[0] - 16, coreC[1] + 26), hy = h(hx, hz); rec.box(hx, hy - 0.2, hz, 34, 22, 8, rot, hex('#e9eef0'), { sx: 4, sy: 3.4, top: false }); const bar = new THREE.CylinderGeometry(11, 11, 34, 18, 1, false, 0, Math.PI); bar.rotateZ(Math.PI / 2); bar.scale(1, 0.55, 1); bar.rotateY(-rot); bar.translate(hx, hy + 7.8, hz); courts.push(colorize(bar.toNonIndexed(), [0.2, 0.45, 0.62])); }
+      if (ci % 3 === 2) { const [mx, mz] = W(coreC[0] - 20, coreC[1] + 28), my = h(mx, mz); rec.box(mx, my - 0.2, mz, 30, 24, 14, rot, hex('#2c2f3a'), { sx: 4, sy: 3.4, topCol: [0.25, 0.26, 0.3] }); const sg = new THREE.BoxGeometry(26, 2.4, 0.4); sg.rotateY(-rot); sg.translate(mx - Math.sin(rot) * 12.3, my + 11, mz + Math.cos(rot) * 12.3); glow.push(colorize(sg.toNonIndexed(), [1, 0.55, 0.3])); } }
+    // link road to the nearest highway or to the outer ring
+    { let best = null, bd = 1e9; for (const hw of HIGHWAYS) for (const q of hw.pts) { const d = Math.hypot(q[0] - c[0], q[1] - c[1]); if (d < bd) { bd = d; best = q; } } const ring = polar(R.outer, bearingOf(...c)), dr = Math.hypot(ring[0] - c[0], ring[1] - c[1]); if (dr < bd) { best = ring; bd = dr; }
+      if (best && bd < 2200) { const dx = best[0] - c[0], dz = best[1] - c[1], L = Math.hypot(dx, dz), a = [c[0] + dx / L * (RC - 14), c[1] + dz / L * (RC - 14)], b = [best[0] - dx / L * 14, best[1] - dz / L * 14]; const pts = resample([a, b], 6, false); let clear = true; for (const q of pts) if (inWater(q[0], q[1], 0)) { clear = false; break; }
+        if (clear) { roads.push(ribbon(pts, false, -4.2, 4.2, h, 0.16, LEN, { across: 1 })); for (let k = 0; k < pts.length; k += 6) city.reserve(pts[k][0], pts[k][1], 12); } } }
+    city.reserve(c[0], c[1], RC + 8);
+    const nm = NAMES[ci % NAMES.length] + ' ' + SUFFIX[ci % SUFFIX.length];
+    city.labels.push({ id: 'colony' + ci, name: nm, p: [c[0], h(...c) + 70, c[1]], cam: [c[0] + 300, h(...c) + 230, c[1] + 300], minor: true, text: `A colony of ${lots.length} homes, all ${D.note}, laid out with ${LNOTE[LY]}. A green at its heart holds a clubhouse, a pool and sports courts${ci % 3 === 1 ? ', with an indoor sports hall' : ci % 3 === 2 ? ', with a cinema' : ''}.` });
+  });
+  /* --- two leisure parks: an amusement park and a water park, each with an arena or multiplex */
+  const leisure = []; { const cand = []; for (const r of [R.outer + 600, R.outer + 900, R.outer + 1250]) for (let a = 2; a < 360; a += 5) { const [x, z] = polar(r, a); if (city.blocked(x, z, 170, { country: true }) || !hwyClear(x, z, 170) || inLake(x, z, 260)) continue; cand.push([x, z]); }
+    for (const p of cand) { if (leisure.length >= 2) break; if (leisure.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1200)) continue; leisure.push(p); city.reserve(p[0], p[1], 175); } }
+  leisure.forEach(([x, z], li) => { const y = h(x, z), g = new THREE.CircleGeometry(165, 48); g.rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, h(x + p.getX(i), z + p.getZ(i)) + 0.12); g.translate(x, 0, z); greens.push(g.toNonIndexed());
+    if (li === 0) { // amusement park: coaster loop on trestles, small wheel, carousel, food court
+      const loop = []; for (let i = 0; i <= 160; i++) { const a = i / 160 * TAU; loop.push([x + Math.cos(a) * (95 + 25 * Math.sin(3 * a)), y + 8 + 14 * (0.5 + 0.5 * Math.sin(2 * a)) + 10 * Math.max(0, Math.sin(a * 5)), z + Math.sin(a) * (70 + 20 * Math.cos(2 * a))]); }
+      for (let i = 0; i < 160; i++) { const a = loop[i], b = loop[i + 1]; courts.push(colorize(limb(a, b, 0.7, 0.7, 6).toNonIndexed(), [0.85, 0.2, 0.2])); if (i % 4 === 0) courts.push(colorize(limb([a[0], h(a[0], a[2]), a[2]], a, 0.35, 0.3, 4).toNonIndexed(), [0.9, 0.9, 0.92])); }
+      const wx = x - 40, wz = z + 10, wy = h(wx, wz); for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; courts.push(colorize(limb([wx, wy + 24, wz], [wx + Math.cos(a) * 20, wy + 24 + Math.sin(a) * 20, wz], 0.25, 0.25, 4).toNonIndexed(), [0.95, 0.95, 0.95])); const b = new THREE.SphereGeometry(1.3, 8, 6); b.translate(wx + Math.cos(a) * 20, wy + 24 + Math.sin(a) * 20, wz); glow.push(colorize(b.toNonIndexed(), [0.3 + 0.7 * (k % 3 === 0), 0.5 + 0.5 * (k % 3 === 1), 0.4 + 0.6 * (k % 3 === 2)])); }
+      for (const sg of [-1, 1]) courts.push(colorize(limb([wx - 10, wy, wz + sg * 3], [wx, wy + 24, wz], 0.5, 0.4, 6).toNonIndexed(), [0.95, 0.95, 0.95]), colorize(limb([wx + 10, wy, wz + sg * 3], [wx, wy + 24, wz], 0.5, 0.4, 6).toNonIndexed(), [0.95, 0.95, 0.95]));
+      const cx = x + 45, cz = z - 30, cy = h(cx, cz), car = new THREE.CylinderGeometry(12, 12, 6, 16); car.translate(cx, cy + 3, cz); courts.push(colorize(car.toNonIndexed(), [0.98, 0.85, 0.4])); const top = new THREE.ConeGeometry(14, 6, 16); top.translate(cx, cy + 9, cz); courts.push(colorize(top.toNonIndexed(), [0.85, 0.25, 0.3]));
+      rec.box(x + 10, h(x + 10, z + 80) - 0.2, z + 80, 60, 20, 7, 0, hex('#f6e7c8'), { sx: 4, sy: 3.4, top: false }); pitched(recRoof, x + 10, h(x + 10, z + 80) + 6.8, z + 80, 62, 22, 4, 0, [0.85, 0.45, 0.2]);
+      const ax = x - 10, az = z - 105, ay = h(ax, az), dome = new THREE.SphereGeometry(34, 24, 12, 0, TAU, 0, Math.PI / 2); dome.scale(1, 0.45, 1); dome.translate(ax, ay + 6, az); courts.push(colorize(dome.toNonIndexed(), [0.88, 0.9, 0.93])); rec.box(ax, ay - 0.2, az, 70, 70, 6, 0, hex('#d9dde2'), { sx: 4, sy: 3.4, top: false });
+      city.labels.push({ id: 'funpark', name: 'Hirakhand Fun Park', p: [x, y + 60, z], cam: [x + 240, y + 150, z + 220], text: 'A roller coaster on white trestles, a small observation wheel, a carousel, a food hall and a domed indoor arena.' }); }
+    else { // water park: pools, a lazy river and slides; multiplex and sports halls on its edge
+      for (const [dx, dz, w, d] of [[-50, -30, 60, 36], [40, -40, 44, 30], [0, 40, 80, 30]]) { const pg = new THREE.PlaneGeometry(w, d); pg.rotateX(-Math.PI / 2); pg.translate(x + dx, h(x + dx, z + dz) + 0.3, z + dz); pools.push(pg.toNonIndexed()); }
+      const lr = new THREE.RingGeometry(110, 118, 64); lr.rotateX(-Math.PI / 2); { const p2 = lr.attributes.position; for (let i = 0; i < p2.count; i++) p2.setY(i, h(x + p2.getX(i), z + p2.getZ(i)) + 0.3); } lr.translate(x, 0, z); pools.push(lr.toNonIndexed());
+      const tx = x - 90, tz = z - 70, ty = h(tx, tz); rec.box(tx, ty - 0.2, tz, 10, 10, 22, 0, hex('#f2f2f2'), { sx: 4, sy: 3.4 });
+      [[0.9, 0.3, 0.2], [0.2, 0.5, 0.9], [0.98, 0.8, 0.2]].forEach((col, k) => { const pts = []; for (let i = 0; i <= 40; i++) { const t = i / 40, a = t * (4 + k) + k; pts.push([tx + Math.cos(a) * (8 + t * 30) + t * 30 * (k - 1), ty + 22 * (1 - t) + 0.5, tz + Math.sin(a) * (8 + t * 30) + t * 40]); } for (let i = 0; i < 40; i++) courts.push(colorize(limb(pts[i], pts[i + 1], 1.1, 1.1, 6).toNonIndexed(), col)); });
+      const mx = x + 90, mz = z + 95, my = h(mx, mz); rec.box(mx, my - 0.2, mz, 54, 36, 16, 0, hex('#30333d'), { sx: 4, sy: 3.4, topCol: [0.25, 0.26, 0.3] }); const sg = new THREE.BoxGeometry(46, 3, 0.5); sg.translate(mx, my + 13, mz + 18.3); glow.push(colorize(sg.toNonIndexed(), [1, 0.6, 0.25]));
+      const hx = x - 80, hz = z + 100, hy = h(hx, hz); rec.box(hx, hy - 0.2, hz, 48, 30, 9, 0, hex('#e9eef0'), { sx: 4, sy: 3.4, top: false }); const bar = new THREE.CylinderGeometry(15, 15, 48, 18, 1, false, 0, Math.PI); bar.rotateZ(Math.PI / 2); bar.scale(1, 0.6, 1); bar.translate(hx, hy + 8.8, hz); courts.push(colorize(bar.toNonIndexed(), [0.2, 0.45, 0.62]));
+      city.labels.push({ id: 'waterpark', name: 'Hirakhand Water Park', p: [x, y + 60, z], cam: [x + 240, y + 150, z + 220], text: 'Wave and family pools, a lazy river, three coloured slides from a tower, a multiplex cinema and an indoor sports hall.' }); }
+    for (let i = 0; i < 40; i++) { const a = i / 40 * TAU; trees.push([x + Math.cos(a) * 158, z + Math.sin(a) * 158, 3.6 + rnd() * 2]); } });
+  /* --- meshes */
+  const add = (geo, m, sh = true) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = sh && Q.shadows; mesh.receiveShadow = Q.shadows; scene.add(mesh); return mesh; };
+  const strip = (g, keep) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k); return g; };
+  if (roads.length) add(mergeGeometries(roads.map((g) => g.index ? g.toNonIndexed() : g)), new THREE.MeshStandardMaterial({ map: rTex, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), false);
+  if (walls.count) add(walls.geometry(), mats.house || mats.resFacade); if (roofs.count) add(roofs.geometry(), mats.house || mats.roof); if (rec.count) add(rec.geometry(), mats.civic || mats.resFacade); if (recRoof.count) add(recRoof.geometry(), mats.house || mats.roof);
+  if (greens.length) add(mergeGeometries(greens.map((g) => strip(g, ['position', 'normal']))), new THREE.MeshStandardMaterial({ color: 0x6f9a4a, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), false);
+  if (pools.length) add(mergeGeometries(pools.map((g) => strip(g, ['position', 'normal']))), new THREE.MeshStandardMaterial({ color: 0x36a7c9, metalness: 0.3, roughness: 0.1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), false);
+  if (courts.length) add(mergeGeometries(courts.map((g) => strip(g.attributes.color ? g : colorize(g, [0.36, 0.6, 0.42], true), ['position', 'normal', 'color']))), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }));
+  if (glow.length) { const gm = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.4 }); add(mergeGeometries(glow.map((g) => strip(g, ['position', 'normal', 'color']))), gm, false); city.nightHooks.push((n) => { gm.emissiveIntensity = 0.15 + 1.4 * n; }); }
+  if (trees.length) { const g = canopyGeometry('round'), im = new THREE.InstancedMesh(g, mats.tree, trees.length), tg = new THREE.CylinderGeometry(0.16, 0.24, 1, 5); tg.translate(0, 0.5, 0); const tr = new THREE.InstancedMesh(tg, mats.trunk, trees.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+    trees.forEach(([x, z, s], i) => { const y = h(x, z); m4.compose(v.set(x, y + s * 1.3, z), q, sc.setScalar(s)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHSL(0.25 + rnd() * 0.08, 0.45, 0.28 + rnd() * 0.1)); m4.compose(v.set(x, y - 0.2, z), q, sc.set(s * 0.6, s * 1.2, s * 0.6)); tr.setMatrixAt(i, m4); });
+    im.castShadow = Q.shadows && lvl !== 'low'; scene.add(im, tr); city.treeCount = (city.treeCount || 0) + trees.length; }
+  city.colonies = { sites, total, leisure };
+  if (sites.length) city.labels.push({ id: 'colonies', name: 'Colonies round the city', p: [sites[0].x, h(sites[0].x, sites[0].z) + 90, sites[0].z], cam: [sites[0].x + 500, 420, sites[0].z + 500], text: `${sites.length} residential colonies with about ${total} homes ring the city beyond the townships. Each uses one building design and its own street pattern, with a green, a clubhouse, a pool and courts at its heart; two leisure parks hold an amusement park and a water park.` });
+}
+
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
@@ -3447,6 +3581,7 @@ function createCity(canvas, opts = {}) {
   buildWildlifeHaven(city, Q);
   buildNeighbourhoods(city, Q);
   buildTownships(city, Q);
+  buildColonies(city, Q);
   buildBeach(city);
   if(!city.raceTrack)buildMarina(city);
   buildSkyline(city);
@@ -4383,6 +4518,7 @@ function tourShots(city,L) {
     { name: 'Departures', sub: 'Two parallel runways beyond the terminals, away from the city', dur: 10, fn: (t) => { const p = city.trackers.plane(); const c = AIRPORT.rw[0]; return { p: V(c[0] - AIRPORT.u[0] * 760 + AIRPORT.v[0] * 150, h(c[0], c[1]) + 150, c[1] - AIRPORT.u[1] * 760 + AIRPORT.v[1] * 150), l: p }; } },
     { name: 'Garden neighbourhoods', sub: 'Homes, schools and markets within a short walk of the tram', dur: 11, fn: (t) => { const r = lerp(640, 1150, t), a = 240 * D2R + 0.02; return { p: V(Math.sin(a) * r, h(0, -r) + 11, -Math.cos(a) * r), l: V(Math.sin(a) * (r + 120), h(0, -r) + 8, -Math.cos(a) * (r + 120)) }; } },
     { name: 'Cricket stadium', sub: 'Beside the east-west expressway, outside the outer ring', dur: 10, fn: orbit(STADIUM.c, 330, 280, 160, 110, 300, 350, 10) },
+    { id: 'colonies', name: 'Colonies round the city', sub: 'Each with one building design and its own street pattern', dur: 13, fn: (t) => { const S = city.colonies?.sites || []; if (!S.length) return { p: V(2200, 600, 2200), l: V(1600, 0, 1600) }; const k = Math.min(S.length - 1, Math.floor(t * Math.min(3, S.length))), s = S[k], gy = h(s.x, s.z), a = (40 + t * 120) * D2R; return { p: V(s.x + Math.sin(a) * 380, gy + 230, s.z - Math.cos(a) * 380), l: V(s.x, gy, s.z) }; } },
     { id: 'watermetro', name: 'Hirakhand water metro', sub: 'Three lines of electric water buses on the lake, the river and the city canal', dur: 14, fn: (t) => { const W = city.waterMetro, tr = city.trackers.wm_lake; if (!W || !tr) return { p: V(-600, 380, 1500), l: V(-1000, 0, 800) }; const b = tr(), y = b.userData.yaw, a = y + lerp(2.4, 1.6, t); return { p: V(b.x + Math.sin(a) * 60, b.y + lerp(26, 16, t), b.z + Math.cos(a) * 60), l: V(b.x, b.y + 2, b.z) }; } },
     { id: 'assemblypier', name: 'Assembly Pier', sub: 'Where the three water metro lines meet below the Assembly', dur: 11, fn: (t) => { const A = city.waterMetro?.stations?.[0]; if (!A) return { p: V(-400, 120, 800), l: V(-330, 0, 520) }; const [x, z] = A.p, gy = h(x, z), a = (214 + lerp(-50, 10, t)) * D2R; return { p: V(x + Math.sin(a) * 150, gy + lerp(55, 30, t), z - Math.cos(a) * 150), l: V(x - Math.sin(214 * D2R) * 60, gy + 6, z + Math.cos(214 * D2R) * 60) }; } },
     { id: 'wildlife', name: 'Koshal Wildlife Haven', sub: 'A rescue and conservation park ten times the size of the zoo', dur: 14, fn: (t) => { const Wl = city.wildlife; if (!Wl) return { p: V(-900, 700, 2600), l: V(-900, 0, 1500) }; const [cx, cz] = Wl.c, gy = h(cx, cz), a = lerp(120, 200, t) * D2R, r = lerp(900, 560, ease(t)); return { p: V(cx + Math.sin(a) * r, gy + lerp(420, 170, ease(t)), cz - Math.cos(a) * r), l: V(cx + 40, gy + 10, cz) }; } },
