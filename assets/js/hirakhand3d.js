@@ -393,7 +393,7 @@ const CORRIDOR = (() => { let cache = null; return () => cache || (cache = (() =
 // continue the river basin under the outer ring, skirting the botanical garden.
 const shore=192, sweep=45, axis=shore+sweep/2;
 const eastBank=-polar(R.outer,shore)[0], westBank=-polar(R.outer,shore+sweep)[0];
-const bayTip=2540, slices=384, dxBay=(bayTip-eastBank)/slices;
+const bayTip=2970, slices=480, dxBay=(bayTip-eastBank)/slices;
 const bay=(()=>{
   const rows=[];
   function ripple(w,phase){
@@ -403,18 +403,19 @@ const bay=(()=>{
   }
   for(let i=0;i<=slices;i++){
     const w=eastBank+i*dxBay, fade=smooth(eastBank,eastBank+170,w);
-    const end=smooth(2080,bayTip,w);
+    const end=smooth(2370,bayTip,w);
     const north=w<=westBank?Math.sqrt(R.outer**2-w*w):
       lerp(659,855,smooth(westBank,1610,w))+23*ripple(w,1.7)*smooth(westBank,1200,w);
     const low=lerp(north,1160,end);
     const high=lerp(lerp(low,1280+32*ripple(w,3),fade),1160,end);
     rows.push([low,high,smooth(1210,1570,w)*(1-end)*(1+.12*ripple(w,5))]);
   }
-  // Solve for the width of the western lobe using trapezoidal integration.
-  const integral=f=>rows.reduce((a,r,i)=>a+f(r)*dxBay*((i===0 || i===slices) ? 0.5 : 1),0);
-  const goal=Math.PI/8*(2*(R.outer**2-R.podium**2)-(R.outer**2-R.inner**2));
-  const scale=(goal-integral(r=>r[1]-r[0]))/integral(r=>r[2]);
-  return rows.map(([lo,hi,k])=>[lo,hi+scale*k]);
+  // Broaden the far shore beyond the botanical garden while keeping its
+  // access road and the existing beach on the north bank clear.
+  return rows.map(([lo,hi,k],i)=>{
+    const w=eastBank+i*dxBay;
+    return [lo,hi+k*(195+80*Math.sin(w*.012)+55*ripple(w,2))];
+  });
 })();
 function bankAt(w,side){
   const u=clamp((w-eastBank)/dxBay,0,slices),i=Math.min(slices-1,Math.floor(u));
@@ -958,10 +959,15 @@ function buildStatic(city, Q) {
   {
     const C = CORRIDOR(), wl = (x, z) => h(x, z) - WATER_DROP;
     const water = []; water.push(ribbon(C, false, -RIVER_HALF - 4, RIVER_HALF + 4, wl, 0, 30, { across: 2 }));
-    water.push(sector(R.inner,R.outer,shore,sweep,96,64,wl),baySurface(h));
+    water.push(sector(R.inner,R.outer,shore,sweep,96,64,wl));
     water.push(sector(canalR-canalWidth,canalR+canalWidth,canalStart,canalEnd-canalStart,90,6,wl));
     const wgeo = mergeGeometries(water.map((g) => g.index ? g.toNonIndexed() : g)); { const p = wgeo.attributes.position, u = wgeo.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 45, p.getZ(i) / 45); }
     const wm = new THREE.Mesh(wgeo, mats.water); wm.receiveShadow = false; scene.add(wm); city.water = wm;
+    const bayMat=mats.water.clone();
+    bayMat.normalScale.set(.09,.14);
+    bayMat.roughness=.17;
+    city.bayWater=new THREE.Mesh(baySurface(h),bayMat);
+    scene.add(city.bayWater);
     // ghats: six steps from the promenade down to the water on both banks
     const ghat = new Acc(), stepGeos = [];
     for (const sgn of [1, -1]) for (let k = 0; k < 6; k++) {
@@ -1318,6 +1324,213 @@ function buildNeighbourhoods(city, Q) {
   }
   const add = (acc, m) => { if (!acc.count) return null; const mesh = new THREE.Mesh(acc.geometry(), m); mesh.castShadow = Q.shadows; mesh.receiveShadow = Q.shadows; scene.add(mesh); return mesh; };
   add(res, mats.resFacade); add(off, mats.officeFacade); add(roof, mats.roof); add(solar, mats.solar);
+}
+
+// Terrain-following fields in the gaps between project sites and transport corridors.
+// Curtain wall modules use one shared glass atlas, with separate lit windows.
+function glassDistrict(city){
+  const random=rng(7729), group=new THREE.Group(), panes=[],steel=[],stone=[];
+  city.scene.add(group);
+  function facade(lights){
+    const r=rng(136);
+    return canvasTex(512,512,g=>{
+      g.fillStyle=lights?'#000':'#213649';g.fillRect(0,0,512,512);
+      for(let j=0;j<16;j++)for(let i=0;i<32;i++){
+        const x=i*16,y=j*32,t=r(),blind=r(),lit=r();
+        if(lights){
+          if(lit>.75){g.fillStyle=lit>.89?'#ffe6b6':'#bddae6';g.fillRect(x+2,y+4,12,18);}
+          continue;
+        }
+        g.fillStyle='hsl(203,15%,'+(47+t*22)+'%)';g.fillRect(x+1,y+2,15,27);
+        g.fillStyle='#bed3df66';g.fillRect(x+1,y+2,15,blind>.74?12:2);
+        g.fillStyle='#11223070';g.fillRect(x+1,y+24,15,6);
+        g.fillStyle='#b7c9cd';g.fillRect(x,y+31,16,1);
+      }
+    });
+  }
+  const glass=new THREE.MeshStandardMaterial({map:facade(false),vertexColors:true,
+    roughness:.23,metalness:.42,envMapIntensity:1.5,emissive:0xffdfaa,emissiveMap:facade(true)});
+  city.nightHooks.push(n=>glass.emissiveIntensity=n*1.55);
+  function tower(x,z,y,r,H,type,turn=0){
+    const n=[32,4,8,6,24][type], twist=type===4?.64:0;
+    const taper=[.95,.96,.68,.87,.89][type],segments=twist?16:1;
+    const geo=new THREE.CylinderGeometry(r*taper,r,H,n,segments,true,turn+Math.PI/n);
+    const {position:p,uv}=geo.attributes;
+    const tint=hex(['#e2ecee','#f5f4ff','#bfc9d1','#b5d9dc','#f7eee1'][Math.floor(random()*5)]);
+    for(let i=0;i<p.count;i++){
+      const t=uv.getY(i),a=t*twist,u=p.getX(i),v=p.getZ(i);
+      const slope=type===2?t*u*.79:0;
+      p.setXYZ(i,x+u*Math.cos(a)-v*Math.sin(a),y+t*H+slope,z+u*Math.sin(a)+v*Math.cos(a));
+      uv.setXY(i,uv.getX(i)*Math.round(r/10), (t*H+slope)/59);
+    }
+    geo.computeVertexNormals();
+    const point=(i,j)=>new THREE.Vector3().fromBufferAttribute(p,j*(n+1)+i).toArray();
+    const tip=[x,y+H+(type===3?31:0),z];
+    for(let i=0;i<n;i++){
+      const a=point(i,0),b=point(i+1,0);
+      const cap=new THREE.BufferGeometry();
+      cap.setAttribute('position',new THREE.Float32BufferAttribute([...a,...b,...tip],3));
+      cap.computeVertexNormals();stone.push(cap);
+      if(n<=8){
+        beamGeo(a,point(i,segments),.72,steel);
+        beamGeo(a,b,.85,steel);
+        if(type===3)beamGeo(a,tip,.68,steel);
+        if(type===1&&H>150)beamGeo(a,point(i+1,segments),1.05,steel);
+      }
+    }
+    if(type===3)beamGeo(tip,[x,tip[1]+23,z],.95,steel);
+    panes.push(colorize(geo,tint,true));
+  }
+  function finish(){
+    group.add(new THREE.Mesh(mergeGeometries(panes),glass));
+    group.add(new THREE.Mesh(mergeGeometries(steel),city.mats.white));
+    group.add(new THREE.Mesh(mergeGeometries(stone),city.mats.metal));
+    group.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=city.Q.shadows;});
+  }
+  return {group,tower,finish};
+}
+
+function waterfront(city,district){
+  const {ground:{h},mats:M}=city,r=rng(820),blocks=new Acc(),caps=new Acc(),prom=[];
+  const stone=hex('#efe5d7');
+  // Three staggered rows follow the far bank, stepping down to the public walk.
+  for(let w=1480;w<=2470;w+=10){
+    prom.push([-w,bankAt(w,1)+52]);
+  }
+  function safeBank(w,span){
+    let edge=0;
+    for(let d=-span;d<=span;d+=4)edge=Math.max(edge,bankAt(w+d,1));
+    return edge;
+  }
+  city.skyline=[];
+  for(let i=0;i<19;i++){
+    const w=1510+i*56,x=-w;
+    const z=safeBank(w,32)+100;
+    for(let j=0;j<3;j++){
+      const X=x-(j%2)*27,Z=Math.max(z+j*78,safeBank(-X,29)+87),y=h(X,Z);
+      if(Z>1895 || (j===0 && Math.abs(w-1985)<75))continue;
+      if(city.blocked(X,Z,18)||onRoad(X,Z,36))continue;
+      if(city.skyline.some(([a,b])=>Math.abs(X-a)<51 && Math.abs(Z-b)<57))continue;
+      city.skyline.push([X,Z]);
+      const H=[58,105,156][j]+r()*[58,84,118][j],type=(i+j*2)%5;
+      blocks.box(X,y-3,Z,51,55,20,0,hex('#a6bfcc'),{sx:3,sy:3.8,topAcc:caps,topCol:stone,tx:6});
+      district.tower(X,Z,y+16.8,20+4*r(),H,type,.12*i);
+      city.reserve(X,Z,32);
+    }
+  }
+  if(blocks.count){
+    addMesh(city,blocks.geometry(),M.officeFacade);
+    addMesh(city,caps.geometry(),M.roof);
+  }
+  addMesh(city,ribbon(prom,false,-7,7,h,.55,8),M.granite,false);
+  // Follow the shoreline with a paved pedestrian precinct. Keep the buildings
+  // on a common plinth and the road clear of stalls and planting.
+  const plaza=new THREE.PlaneGeometry(1,1,180,46).rotateX(-Math.PI/2);
+  const {position,uv}=plaza.attributes;
+  for(let i=0;i<position.count;i++){
+    const w=lerp(2560,1470,uv.getX(i));
+    const z=lerp(bankAt(w,1)+44,1933,1-uv.getY(i));
+    position.setXYZ(i,-w,h(-w,z)+.26,z);
+    uv.setXY(i,w/11,z/11);
+  }
+  plaza.computeVertexNormals();
+  addMesh(city,plaza,new THREE.MeshStandardMaterial({map:city.T.granite,color:0xdccfc2,roughness:.9}),false);
+  const lawns=[],trunks=[],crowns=[],walks=[];
+  for(let i=0;i<=19;i++){
+    const w=1492+55*i;
+    const start=bankAt(w,1)+53;
+    const walk=resample([[-w,start],[-w,1934]],7,false);
+    walks.push(ribbon(walk,false,-3,3,h,.51,9));
+    for(let z=start+14;z<1920;z+=14){
+      if(city.skyline.some(([a,b])=>Math.abs(a+w)<31 && Math.abs(b-z)<35))continue;
+      if(Math.abs(w-1985)<84 && z<1500)continue;
+      if(z<safeBank(w,6)+50)continue;
+      const x=-w+6,y=h(x,z);
+      lawns.push(new THREE.BoxGeometry(6,.4,13.8).translate(x,y+.51,z));
+      trunks.push(new THREE.CylinderGeometry(.15,.3,4,6).translate(x,y+2,z));
+      crowns.push(new THREE.IcosahedronGeometry(1,1).scale(3,3.4+1.6*r(),3).translate(x,y+5.8,z));
+    }
+  }
+  for(const z of [1690,1790,1908]){
+    const line=resample([[-2545,z],[-1480,z]],8,false);
+    walks.push(ribbon(line,false,-4,4,h,.53,10));
+  }
+  addMesh(city,mergeGeometries(walks),M.granite,false);
+  for(const [parts,color] of [[lawns,0x6b9944],[trunks,0x61422b],[crowns,0x427137]])
+    if(parts.length)addMesh(city,mergeGeometries(parts),new THREE.MeshStandardMaterial({color,roughness:.92}));
+  const drive=resample([[-1165,1495],[-1260,1580],[-1390,1940],[-2550,1940]],8,false);
+  const asphalt=roadTexture(ROAD_SPECS.local,91);
+  addMesh(city,ribbon(drive,false,-8,8,h,.32,asphalt.LEN),new THREE.MeshStandardMaterial({map:asphalt.tex}),false);
+  for(let i=0;i<drive.length;i+=3)city.reserve(...drive[i],16);
+  // Connect the beach walk to the new frontage at each end.
+  for(const i of [0,prom.length-1]){
+    const [x,z]=prom[i],edge=i===0?-1445:-2590;
+    const spur=resample([[x,z],[edge,z+22],[edge,1940],[i===0?-1440:-2550,1940]],7,false);
+    addMesh(city,ribbon(spur,false,-5,5,h,.51,7),M.granite,false);
+    for(let k=0;k<spur.length;k+=3)city.reserve(...spur[k],12);
+  }
+  buildWheel(city,city.Q,[-1985,bankAt(1985,1)+76]);
+  city.labels.push({id:'waterfront',name:'Lakefront skyline',p:[-1960,120,1570],cam:[-1930,46,1030],
+    text:'Glass towers rise behind the observation wheel and the promenade on the far shore.'});
+}
+
+
+// Draw just the waterfront silhouettes into a reflection texture. Use the
+// local water height because the terrain-following bay isn't a flat plane.
+function bayReflections(city,group){
+  const {camera,renderer,scene,bayWater:water}=city;
+  if(city.Q.low || city.raceTrack)return;
+  const proxy=new THREE.Scene(),eye=new THREE.PerspectiveCamera();
+  const sun=new THREE.DirectionalLight(),hemi=new THREE.HemisphereLight();
+  const target=new THREE.WebGLRenderTarget(768,432,{type:THREE.HalfFloatType});
+  const direction=new THREE.Vector3(), centre=new THREE.Vector3(-1960,0,1290);
+  const wheel=city.bayWheel.clone(),strength={value:0},time={value:0};
+  const towers=group.clone();
+  proxy.add(towers,wheel,sun,hemi);
+  const mat=water.material;
+  mat.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{bayImage:{value:target.texture},bayFade:strength,bayTime:time});
+    shader.vertexShader='varying vec4 bayClip;\n'+shader.vertexShader.replace('#include <project_vertex>',
+      '#include <project_vertex>\n bayClip=gl_Position;');
+    shader.fragmentShader='varying vec4 bayClip; uniform sampler2D bayImage; uniform float bayFade; uniform float bayTime;\n'+
+      shader.fragmentShader.replace('#include <opaque_fragment>',`
+      if(bayFade>0.0){
+        vec2 coord=bayClip.xy/bayClip.w*vec2(-.5,.5)+.5;
+        float wave=sin(coord.y*783.+bayTime*1.8+sin(coord.x*54.))+sin(coord.y*375.+coord.x*16.-bayTime);
+        coord+=vec2(.003,.009)*wave;
+        vec4 reflected=texture2D(bayImage,coord);
+        outgoingLight=mix(outgoingLight,reflected.rgb,bayFade*reflected.a*.68);
+      }
+      #include <opaque_fragment>`);
+  };
+  city.reflectBay=()=>{
+    const dist=camera.position.distanceTo(centre);
+    strength.value=1-smooth(550,1100,dist);
+    if(!strength.value)return;
+    time.value=city.time;
+    const level=city.ground.h(-1960,1290)-WATER_DROP;
+    eye.copy(camera,false);eye.position.y=2*level-camera.position.y;
+    camera.getWorldDirection(direction);direction.y*=-1;
+    eye.up.set(0,1,0).applyQuaternion(camera.quaternion);eye.up.y*=-1;
+    eye.lookAt(direction.add(eye.position));
+    wheel.children[1].rotation.copy(city.bayWheel.children[1].rotation);
+    wheel.children[2].instanceMatrix=city.bayWheel.children[2].instanceMatrix;
+    proxy.environment=scene.environment;
+    sun.position.copy(city.lightDir);sun.color.copy(city.sun.color);sun.intensity=city.sun.intensity;
+    hemi.color.copy(city.hemi.color);hemi.groundColor.copy(city.hemi.groundColor);hemi.intensity=city.hemi.intensity;
+    const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();
+    renderer.setClearAlpha(0);renderer.setRenderTarget(target);
+    try{renderer.render(proxy,eye);}finally{renderer.setRenderTarget(previous);renderer.setClearAlpha(alpha);}
+  };
+  city.disposeBay=()=>{target.dispose();mat.dispose();wheel.children[2].dispose();};
+}
+
+
+function buildSkyline(city){
+  const district=glassDistrict(city);
+  waterfront(city,district);
+  district.finish();
+  bayReflections(city,district.group);
 }
 
 // Terrain-following fields in the gaps between project sites and transport corridors.
@@ -2041,6 +2254,7 @@ function createCity(canvas, opts = {}) {
   opts.projects?.place(city);
   buildNeighbourhoods(city, Q);
   buildBeach(city);
+  buildSkyline(city);
   buildFields(city);
   buildVillages(city, Q);
   buildTrees(city, Q);
@@ -2095,9 +2309,13 @@ function createCity(canvas, opts = {}) {
   // optional bloom
   let composer = null, bloom = null;
   if (Q.bloom) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.5, 0.88); composer.addPass(bloom); composer.addPass(new OutputPass()); }
-  city.render = () => { city.reflectCourts?.(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
+  city.render = () => {
+    // Preserve ground-level visibility while increasing depth precision aloft.
+    const near=clamp((camera.position.y-320)*.06,2.2,180);
+    if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix();}
+    city.reflectBay?.(); city.reflectCourts?.(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
   city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
-  city.destroy = () => { city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
+  city.destroy = () => { city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
   return city;
 }
@@ -2754,11 +2972,12 @@ function buildLakeBridgeAndCableCar(city, Q) {
 }
 
 /* ---------------------------------------------------------------- observation wheel on the riverfront */
-function buildWheel(city, Q) {
+function buildWheel(city, Q, baySite=null) {
   const { ground, mats: M, scene } = city, h = ground.h, C = CORRIDOR(), F = frames(C, false);
   let best = null; for (let i = 8; i < C.length - 8; i += 2) { const x = C[i][0] + F.N[i][0] * (RIVER_HALF + 62), z = C[i][1] + F.N[i][1] * (RIVER_HALF + 62); if (onRoad(x, z, 70) || city.nearTrack(x, z) < 90 || inLake(x, z, 80) || stationInfo().inFoot(x, z, 60)) continue; const sc = Math.abs(x - 700); if (!best || sc < best.sc) best = { x, z, i, sc }; }
+  if(baySite)best={x:baySite[0],z:baySite[1],i:0};
   if (!best) return;
-  const { x, z, i } = best, y = h(x, z), Rw = 56, hub = Rw + 10, N = F.N[i], grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = Math.atan2(-N[1], N[0]); scene.add(grp);
+  const { x, z, i } = best, y = h(x, z), Rw = baySite?68:56, hub = Rw + 10, N = baySite?[0,1]:F.N[i], grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = Math.atan2(-N[1], N[0]); scene.add(grp);
   const legs = []; for (const sx of [-1, 1]) for (const sz of [-1, 1]) beamGeo([sx * 10, 0, sz * 30], [sx * 4, hub, 0], 1.8, legs); beamGeo([-6, hub, 0], [6, hub, 0], 2.6, legs);
   grp.add(new THREE.Mesh(mergeGeometries(legs), M.white));
   const rim = new THREE.Group(); rim.position.y = hub; grp.add(rim);
@@ -2769,7 +2988,7 @@ function buildWheel(city, Q) {
   const pods = new THREE.InstancedMesh(podG, new THREE.MeshPhysicalMaterial({ color: 0xbfe8ff, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.8, emissive: 0xffd7a0, emissiveIntensity: 0 }), 28); grp.add(pods);
   city.nightHooks.push((night) => { led.emissiveIntensity = 1.6 * night; led.emissive.setHSL((city.time * 0.03) % 1, 0.8, 0.55); pods.material.emissiveIntensity = 0.5 * night; });
   city.movers.push(() => { const a0 = city.time * 0.035; rim.rotation.x = a0; for (let k = 0; k < 28; k++) { const a = a0 + k / 28 * TAU; setYaw(pods.instanceMatrix.array, k, 0, hub + Math.sin(a) * (Rw + 3) - 3, Math.cos(a) * (Rw + 3), Math.PI / 2); } pods.instanceMatrix.needsUpdate = true; });
-  city.reserve(x, z, 45); city.wheelPos = [x, y + hub, z];
+  city.reserve(x, z, baySite?78:45); if(baySite){city.bayWheel=grp;return;} city.wheelPos = [x, y + hub, z];
   city.labels.push({ id: 'wheel', name: 'Hirakhand Eye', or: 'ହୀରାଖଣ୍ଡ ଚକ୍', p: [x, y + 2 * Rw + 20, z], cam: [x - N[0] * 220 + F.T[i][0] * 120, y + 70, z - N[1] * 220 + F.T[i][1] * 120], text: 'A 120 m observation wheel on the riverfront promenade, with 28 glass pods. Its rim lights change colour at night over the ghats.' });
 }
 
@@ -2979,7 +3198,9 @@ function tourShots(city,L) {
   const eye={key:'boats',name:'Lake sailing and West Canal',sub:'Five ring roads curve around the sailing basin. Water taxis serve the western quays.',dur:15,
     fn:orbit(polar(855,214),510,215,745,120,202,237,3)};
   const beach={key:'beach',name:'Beachfront district',sub:'Public gym, market and homes linked by the beach highway',dur:12,fn:orbit([-1980,680],540,235,365,106,168,134,7)};
-  return [overview,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
+  const front={key:'waterfront',name:'Lakefront skyline',sub:'The observation wheel and glass towers on the far shore',dur:14,
+    fn:t=>({p:V(lerp(-2210,-1820,t),lerp(32,14,t),1010),l:V(-1950,92,1600)})};
+  return [overview,front,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
 function mountCity(root, opts = {}) {

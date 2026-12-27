@@ -6,9 +6,11 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Lakefront skyline** (`#/hirakhand?stop=waterfront`) adds three rows of glass towers, a public promenade and an observation wheel on the enlarged bay. Nearby skyline reflections are available above Low quality outside races. Aerial views use a distance-adjusted near plane and the five project sites share the graded terrain to reduce flicker.
+
 - **Lake sailing and West Canal** (`#/hirakhand?stop=boats`) shows the five rings bending around an open sailing basin. Ring 2 curves toward 1, and rings 3 and 4 curve toward 5. The city tour opens the middle of the radial crossing to boats. Hira Rush restores the through road for its race routes. The sailboats and launches are original procedural models.
 
-- **Hirakhand Lake** (`#/hirakhand?stop=lake`) begins at the inner ring, leaving the Assembly gardens intact. The 45° sector flows beneath the outer ring into an irregular white-sand bay. The combined footprint is about 1.13 km².
+- **Hirakhand Lake** (`#/hirakhand?stop=lake`) begins at the inner ring, leaving the Assembly gardens intact. The 45° sector flows beneath the outer ring into an irregular white-sand bay. The combined footprint is about 1.65 km².
 - **Beachfront district** (`#/hirakhand?stop=beach`) connects the west expressway to apartments, shops, a public gym, two outdoor courts and the palm-lined promenade. The lake footbridge and cable car cross the outer bay.
 - **University farms** (`#/hirakhand?stop=farms`) shows the eastern farm belt. Fields follow the terrain, with irrigation strips, hedgerows, nursery tunnels, service lanes and packing sheds on the city side of the airport. The layouts are illustrative.
 

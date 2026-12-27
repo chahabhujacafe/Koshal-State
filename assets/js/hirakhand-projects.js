@@ -162,8 +162,12 @@ function model(project,detail=true,inCity=false) {
   const map=new T.CanvasTexture(cn);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
   const floor=new T.Mesh(new T.PlaneGeometry(300,200),new T.MeshLambertMaterial({map}));
   floor.rotation.x=-PI/2;floor.receiveShadow=true;group.add(floor);
-  const base=new T.Mesh(new T.BoxGeometry(300,detail?4:1.8,200),new T.MeshLambertMaterial({color:'#c7bfa9'}));
-  base.position.y=detail?-2.03:-.93;group.add(base);
+  // The city already has graded ground. A second top face just below the
+  // artwork competed for depth at aerial distances. Only the viewer needs a base.
+  if(!inCity){
+    const base=new T.Mesh(new T.BoxGeometry(300,4,200),new T.MeshLambertMaterial({color:'#c7bfa9'}));
+    base.position.y=-2.15;group.add(base);
+  }
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
@@ -520,13 +524,13 @@ function links(ring,highway){
 function place(city){
   city.approach=[];
   for(const project of projects){
-    const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false);
+    const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false,true);
     site.scale.setScalar(k);site.position.set(x,y+.34,z);
     city.scene.add(site);city.reserve(x,z,k*181);
     // Load fine geometry on approach, keeping the rest of the city lightweight.
-    let close;
+    let close,near=false;
     city.approach.push(()=>{
-      const near=city.camera.position.distanceToSquared(site.position)<(k*690)**2;
+      near=city.camera.position.distanceToSquared(site.position)<(k*(near?790:660))**2;
       if(near&&!close){
         close=model(project,true,true);
         close.scale.copy(site.scale);close.position.copy(site.position);
