@@ -1391,6 +1391,54 @@ function glassDistrict(city){
   return {group,tower,finish};
 }
 
+// A rectangular tower on a front-row plot of the existing skyline. Everything
+// is attached to the reflection group before its mirror scene is prepared.
+function buildCuboid(city,district,x,z,ground){
+  const y=ground+16.8,H=173,W=43,D=35;
+  const frame=new Acc(),bronze=new Acc(),glazing=new Acc(),strips=new Acc();
+  const white=hex('#fff3d6'),metal=hex('#d19854'),dark=hex('#425c60');
+  const box=(acc,u,b,v,w,d,ht,col)=>acc.box(x+u,y+b,z+v,w,d,ht,0,col);
+  const glass=hex('#74bbbb');
+  glazing.box(x,y,z,W,D,H,0,glass,{sx:2.85,sy:3.72,topCol:dark});
+  for(const side of [-1,1]){
+    // Full-height limestone corners, bronze fins and recessed sky lounges.
+    for(const end of [-1,1]){
+      box(frame,side*21.36,0,end*17.5,1.5,1.6,H+2,white);
+    }
+    for(let i=-6;i<=6;i++)box(bronze,i*3.05,1,side*17.77,.27,.58,H-.6,metal);
+    for(let i=-5;i<=5;i++)box(bronze,side*21.69,1,i*3,.62,.23,H-.6,metal);
+    for(const level of [0,8,47,88,129,H]){
+      box(frame,0,level,side*17.9,44.3,1.15,1.36,white);
+      box(frame,side*21.8,level,0,1.14,35.85,1.36,white);
+      box(strips,0,level+.08,side*18.53,43,.12,.32,white);
+      box(strips,side*22.44,level+.08,0,.12,36,.32,white);
+    }
+    // Twin woven diamond screens centred on the north and south facades.
+    for(let n=0;n<4;n++)for(const edge of [-1,1])for(const dy of [-1,1]){
+      const cy=28+n*40,mid=side*18.6;
+      const pts=[[0,cy+dy*17],[edge*9,cy],[edge*7.1,cy],[0,cy+dy*13.6]].map(([a,b])=>[x+a,y+b,z+mid]);
+      if(edge*dy*side>0)pts.reverse();
+      bronze.quad(...pts,[[0,0],[1,0],[1,1],[0,1]],metal,[0,0,side]);
+    }
+  }
+  box(frame,0,H,0,W+1,D+1,1.8,white);
+  box(frame,0,H+1.81,0,W-4,D-4,.5,hex('#456c65'));
+  box(frame,0,H+2.31,0,16,12,2.5,dark);
+  box(bronze,0,5,-21,26,7,.68,metal);
+  for(const offset of [-10,10])box(frame,offset,0,-23,.55,.55,5,white);
+  function add(acc,material){
+    const mesh=new THREE.Mesh(acc.geometry(),material);
+    district.group.add(mesh);
+  }
+  const trim=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.55,roughness:.27,side:THREE.DoubleSide});
+  const edge=new THREE.MeshStandardMaterial({color:0xffecc3,emissive:0xffbe6e});
+  city.nightHooks.push(n=>edge.emissiveIntensity=.18+2.5*n);
+  add(glazing,city.mats.officeFacade);add(frame,city.mats.stoneV);add(bronze,trim);add(strips,edge);
+  city.cuboid={x,z,y,H};
+  city.labels.push({id:'cuboid',name:'Lakefront Cuboid',or:'ହ୍ରଦ କୂଲର୍ ଟାୱାର୍',p:[x,y+H+9,z],
+    cam:[x+150,y+143,z-267],text:'A rectangular glass tower with limestone corners, bronze screens and a flat roof overlooks the promenade. The diamond pattern draws on local weaving.'});
+}
+
 function waterfront(city,district){
   const {ground:{h},mats:M}=city,r=rng(820),blocks=new Acc(),caps=new Acc(),prom=[];
   const stone=hex('#efe5d7');
@@ -1404,6 +1452,7 @@ function waterfront(city,district){
     return edge;
   }
   city.skyline=[];
+  const sites=[];
   for(let i=0;i<17;i++){
     const w=1770+i*54,x=-w;
     const z=safeBank(w,32)+100;
@@ -1415,9 +1464,15 @@ function waterfront(city,district){
       city.skyline.push([X,Z]);
       const H=[58,105,156][j]+r()*[58,84,118][j],type=(i+j*2)%5;
       blocks.box(X,y-3,Z,51,55,20,0,hex('#a6bfcc'),{sx:3,sy:3.8,topAcc:caps,topCol:stone,tx:6});
-      district.tower(X,Z,y+16.8,20+4*r(),H,type,.12*i);
+      sites.push({X,Z,y,R:20+4*r(),H,type,i,j});
       city.reserve(X,Z,32);
     }
+  }
+  const pick=sites.slice().sort((a,b)=>a.j-b.j||Math.abs(a.X+2310)-Math.abs(b.X+2310))[0];
+  for(const site of sites){
+    const {X,Z,y,R,H,type,i}=site;
+    if(site===pick)buildCuboid(city,district,X,Z,y);
+    else district.tower(X,Z,y+16.8,R,H,type,.12*i);
   }
   if(blocks.count){
     addMesh(city,blocks.geometry(),M.officeFacade);
@@ -1892,6 +1947,7 @@ function neighbourhoodModels(city) {
   const exclusions=[[135,470,26],[315,470,26],[195,445,18],[45,455,30],[225,460,45]]
     .map(([a,r,rad])=>[...polar(r,a),rad+4]);
   city.plant=(key,x,z,height,base=h(x,z))=>{
+    if(city.inPavilion?.(x,z,4))return;
     if(exclusions.some(([cx,cz,r])=>Math.hypot(cx-x,cz-z)<r))return;
     if(!plantings.has(key))plantings.set(key,{key,sites:[],limit:height>4?50:24});
     plantings.get(key).sites.push({x,y:base-.06,z,height,yaw:prng()*TAU});
@@ -2248,6 +2304,88 @@ function vegMaterial(city, sway, side) {
   m.customProgramCacheKey = () => 'veg' + sway + (side || 0);
   return m;
 }
+// The grove opposite the skyline sits on the north bank. Behind the towers
+// a separate belt of tall broadleaf trees follows the ground south and west.
+function buildRainforest(city,free,noise){
+  const random=rng(347950),trees=[],under=[],groups=new Map(),h=city.ground.h;
+  const low=city.Q.low;
+  const cell=low?17:15.5;
+  const palette=['#246342','#36773c','#3c7433','#488740','#16573f','#488036','#6f923c','#356330'].map(s=>new THREE.Color(s));
+  // Each cluster has its own age, colour and height. Leave the ring of
+  // villages, solar array, animal habitats, rail and all link roads clear.
+  for(let u=1050;u<4650;u+=cell)for(let v=1500;v<4100;v+=cell){
+    const x=-u+cell*(random()-.5),z=v+cell*(random()-.5);
+    const left=3320+170*Math.cos(z*.006)+1100*smooth(1650,2310,z);
+    const north=1890-305*smooth(2760,3430,u)+noise(x,z,90)*42;
+    const rim=Math.min(left-u,u-1185-145*Math.sin(z*.006),z-north,3650+350*Math.sin(u*.007)-z);
+    if(rim<0||!free(x,z,14)||!free(x-12,z,5)||!free(x+12,z,5)||!free(x,z+12,5)||!free(x,z-12,5))continue;
+    const edge=smooth(0,150,rim),age=noise(x,z,113),swale=noise(x,z,278);
+    const emergent=random()<.15;
+    const H=(emergent?57+random()*17:27+age*16+random()*15)*(.67+.33*edge);
+    const radius=(emergent?14:12)*(1+random()*.52)*(.8+swale*.4);
+    const key=Math.floor(u/450)*100+Math.floor(v/450);
+    if(!groups.has(key))groups.set(key,[]);
+    const tile=groups.get(key);
+    const tint=palette[(random()*palette.length)|0].clone().multiplyScalar(.6+age*.42+random()*.35);
+    tile.push([x,h(x,z)-.32,z,radius,H,random()*TAU,tint]);
+    if(!low||random()<.58)under.push([x+5,z+4,9+random()*13,0]);
+    trees.push(H);
+  }
+  // Broad uneven crowns with a darker understory. Geometry is shared across
+  // terrain tiles. Only nearby trunks need branches and secondary crowns.
+  function form(near){
+    const parts=[];
+    function tint(geo,c){parts.push(colorize(geo.index?geo.toNonIndexed():geo,c))}
+    const stem=new THREE.CylinderGeometry(.026,.059,.77,near?7:4,1,true);
+    stem.translate(0,.385,0);tint(stem,[.59,.26,.17]);
+    function crown(x,y,z,r,dy,c){
+      const shape=new THREE.IcosahedronGeometry(1,0);
+      const p=shape.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const a=p.getX(i),b=p.getY(i),d=p.getZ(i),k=.99+.12*Math.sin(a*37+b*29+d*19);
+        p.setXYZ(i,x+a*r*k,y+b*dy*k,z+d*r*.93*k);
+      }
+      shape.computeVertexNormals();tint(shape,c);
+    }
+    crown(0,.83,0,1,.19,[.84,1,.89]);
+    if(near){
+      for(let i=0;i<4;i++){
+        const a=i*2.4,r=.51+i*.046;
+        const arm=new THREE.CylinderGeometry(.016,.032,.62,4,1,true).rotateZ(-1.19).translate(.29,.64,0).rotateY(a);
+        tint(arm,[.65,.31,.23]);
+        crown(r*Math.cos(a),.75+i*.035,-r*Math.sin(a),.56,.132,[.63+.08*i,.73+.08*i,.64+.11*i]);
+      }
+      crown(.15,.94,-.08,.58,.115,[1.1,1.23,1.07]);
+    }
+    return mergeGeometries(parts);
+  }
+  const high=form(true),far=form(false),mat=vegMaterial(city,.025),lods=[];
+  for(const tile of groups.values()){
+    const mesh=new THREE.InstancedMesh(far,mat,tile.length),matrix=new THREE.Matrix4();
+    mesh.name='Lake rainforest';
+    tile.forEach(([x,y,z,r,H,a,c],i)=>{
+      matrix.makeRotationY(a).scale(new THREE.Vector3(r,H,r*.96)).setPosition(x,y,z);
+      mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,c);
+    });
+    mesh.computeBoundingSphere();mesh.boundingSphere.radius+=32;
+    city.scene.add(mesh);lods.push(mesh);
+  }
+  const limit=low?565:950;
+  city.updateForest=()=>{
+    for(const mesh of lods){
+      const close=mesh.boundingSphere.center.distanceToSquared(city.camera.position)<limit*limit;
+      mesh.geometry=close?high:far;
+    }
+  };
+  city.disposeForest=()=>{for(const mesh of lods)mesh.dispose();mat.dispose();high.dispose();far.dispose()};
+  city.forest={count:trees.length,peak:Math.max(...trees)};
+  city.treeCount=(city.treeCount||0)+trees.length;
+  city.labels.push({id:'rainforest',name:'Lake rainforest',or:'ହ୍ରଦ କୂଲର୍ ଘନା ଜଙ୍ଗଲ୍',
+    p:[-2840,h(-2840,2310)+62,2310],cam:[-3300,204,2460],
+    text:'Behind the lakefront towers, tall trees rise above a second layer of broadleaf forest. Gaps in the canopy mark the villages and solar farm.'});
+  return under;
+}
+
 function buildVegetation(city, Q) {
   const { scene, ground } = city, h = ground.h, rnd = rng(9173);
   const race = !!city.raceTrack, k = (Q.veg != null ? Q.veg : Q.low ? 0.25 : 1) * (race ? 0.6 : 1), kg = (Q.grass != null ? Q.grass : Q.low ? 0 : 1) * (race ? 0.5 : 1);
@@ -2338,6 +2476,7 @@ function buildVegetation(city, Q) {
     canopy.push([-w,bankAt(w,1)+23+woods()*4,6+woods()*4,0]);
   }
   city.shoreTrees=canopy.length+sal.length;
+  P.rainUnder=buildRainforest(city,free,vnoise);
   Object.assign(P,{shoreCanopy:canopy,shoreSal:sal,shoreBrush:brush});
   /* --- instancing, in chunks so far chunks are culled */
   const geo = vegGeometries(), palmG = palmGeometry();
@@ -2349,6 +2488,7 @@ function buildVegetation(city, Q) {
   const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
   const spec = { dome: [geo.dome, mats.tree], oval: [geo.oval, mats.tree], palm: [palmG, mats.bamboo], bamboo: [geo.bamboo, mats.bamboo], shrub: [geo.shrub, mats.low], tuft: [geo.tuft, mats.low], flower: [geo.tuft, mats.low] };
   spec.shoreCanopy=spec.dome;
+  spec.rainUnder=spec.dome;nearOnly.rainUnder=Q.low?540:950;
   spec.shoreSal=spec.oval;
   spec.shoreBrush=spec.shrub;
   nearOnly.shoreBrush=nearOnly.shrub;
@@ -3116,7 +3256,7 @@ function buildWaterMetro(city, Q) {
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
-  const put = (kind, x, z, s) => !inLake(x,z,4) && list[kind].push([x, z, s]);
+  const put = (kind, x, z, s) => !city.inPavilion?.(x,z,5)&&!inLake(x,z,4) && list[kind].push([x, z, s]);
   const greens = ['#4d7a35', '#5b8a3a', '#3f6e30', '#6a9440', '#557f2e', '#7a9a45', '#45703a'].map((c) => new THREE.Color(c));
   for(const pts of city.access){
     const F=frames(pts,false);
@@ -3260,7 +3400,7 @@ function createCity(canvas, opts = {}) {
   city.reserve = (x, z, r) => city.reserved.push([x, z, r]);
   city.blocked = (x, z, rad, o = {}) => {
     const r = Math.hypot(x, z);
-    if (city.onAccess(x,z,14+rad)||city.inCircuit?.(x,z,rad)) return true;
+    if (city.inPavilion?.(x,z,rad)||city.onAccess(x,z,14+rad)||city.inCircuit?.(x,z,rad)) return true;
     if (RT && distToPolyline(x, z, RT) < 15 + rad) return true;
     if (!o.trees && !o.noRoad && onRoad(x, z, Math.max(3, rad * 0.75))) return true;
     if (o.trees && onRoad(x, z, 1.5)) return true;
@@ -3370,10 +3510,11 @@ function createCity(canvas, opts = {}) {
     // Preserve ground-level visibility while increasing depth precision aloft.
     const near=clamp((camera.position.y-320)*.06,2.2,180);
     if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix();}
+    city.updateForest?.();
     city.updateNeighbourhoods();
     city.reflectBay?.(); city.reflectCourts?.(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
   city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
-  city.destroy = () => { city.disposeNeighbourhoods?.(); city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
+  city.destroy = () => { city.disposePavilion?.(); city.disposeForest?.(); city.disposeNeighbourhoods?.(); city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
   return city;
 }
@@ -4292,8 +4433,22 @@ function tourShots(city,L) {
     fn:orbit(polar(855,214),510,215,745,120,202,237,3)};
   const beach={key:'beach',name:'Beachfront district',sub:'Public gym, market and homes linked by the beach highway',dur:12,fn:orbit([-1980,680],540,235,365,106,168,134,7)};
   if(city.circuitShot)visits.unshift(city.circuitShot(L));
+  const landmarks=[];
+  if(city.cuboid){
+    const {x,z,y}=city.cuboid;
+    landmarks.push({id:'cuboid',name:L?'ହ୍ରଦ କୂଲର୍ ଟାୱାର୍':'Lakefront Cuboid',sub:L?'କାଚ ଆର୍ କଂସାର୍ ହୀରା ନକ୍ସା':'Bronze diamonds frame a glass tower on the promenade.',dur:13,
+      fn:t=>{
+        const a=lerp(.59,-.41,t),r=lerp(254,199,t)*Math.sqrt(framing());
+        return {p:V(x+Math.sin(a)*r,y+lerp(183,58,ease(t)),z-Math.cos(a)*r),l:V(x,y+88,z)};
+      }});
+  }
+  landmarks.push({id:'rainforest',name:L?'ହ୍ରଦ କୂଲର୍ ଘନା ଜଙ୍ଗଲ୍':'Lake rainforest',
+    sub:L?'ଉଁଚା କୋଠା ପଛେ ଘନା ଜଙ୍ଗଲ୍':'Beyond the towers, the forest rises in layers from the lakeside to the hills.',dur:16,
+    fn:t=>{const a=ease(t),x=lerp(-4020,-3120,a),z=lerp(2960,2280,a);
+      return {p:V(x,h(x,z)+lerp(233,81,a),z),l:V(x+395,lerp(40,50,a),z-312)};
+    }});
   const front={key:'waterfront',name:'Lakefront skyline',sub:'The observation wheel and glass towers on the far shore',dur:14,
-    fn:t=>({p:V(lerp(-2350,-1960,t),lerp(32,14,t),1010),l:V(-2120,92,1600)})};
+    fn:t=>({p:V(lerp(-1690,-2150,t),lerp(407,26,ease(t)),lerp(765,1010,t)),l:V(-2250,lerp(65,92,t),1660)})};
   const woods={key:'woodland',name:L?'ହ୍ରଦ କୂଲ୍ ଜଙ୍ଗଲ୍':'Lakeside woodland',
     sub:L?'ବାଲି କୂଲ୍ ପଛେ ଶାଲ୍ ଆର୍ ଘନା ଗଛ':'Sal and broadleaf groves behind the white-sand shore',dur:12,
     fn:t=>({p:V(lerp(-2620,-2170,t),lerp(165,35,t),1270),l:V(-2350,18,800)})};
@@ -4352,7 +4507,8 @@ function tourShots(city,L) {
       const a=69+10*t,[x,z]=polar(455,a),[tx,tz]=polar(453,a+2.45);
       return {p:V(x,h(x,z)+lerp(8,2.9,ease(t)),z),l:V(tx,h(tx,tz)+1.65,tz)};
     }};
-  return [overview,front,marina,woods,lake,eye,beach,terminal,...visits,fields,...neighbours,gardens,...shots.filter(s=>s!==overview&&s!==terminal&&s.id!=='townships')];
+  const pavilion=city.pavilionShot?[city.pavilionShot(L)]:[];
+  return [overview,front,...landmarks,marina,woods,lake,eye,beach,terminal,...visits,fields,...neighbours,gardens,...pavilion,...shots.filter(s=>s!==overview&&s!==terminal&&s.id!=='townships')];
 
 }
 
@@ -4479,10 +4635,10 @@ function mountCity(root, opts = {}) {
     info.innerHTML = '';
     info.appendChild(el('div', { class: 'hkInfoHead' }, el('h2', null, tr('places', L)), el('p', { class: 'hkStats' }, `${city.buildings.length.toLocaleString()} buildings · ${city.treeCount.toLocaleString()} trees · ${city.lampCount.toLocaleString()} street lights · ${(city.trafficCount || 0).toLocaleString()} vehicles`)));
     const grid = el('div', { class: 'hkCards' });
-    city.labels.filter((l) => !l.id.startsWith('pav') || l.id === 'pav1').forEach((lab) => grid.appendChild(el('article', { class: 'hkCard', 'data-id': lab.id }, el('h3', null, lab.name, lab.or ? el('small', { lang: 'spv' }, lab.or) : null), el('p', null, lab.text), el('button', { type: 'button', class: 'hkBtn hkSmall', onclick: () => flyTo(lab) }, tr('fly', L)))));
+    city.labels.filter((l) => !/^pav\d+$/.test(l.id) || l.id === 'pav1').forEach((lab) => grid.appendChild(el('article', { class: 'hkCard', 'data-id': lab.id }, el('h3', null, lab.name, lab.or ? el('small', { lang: 'spv' }, lab.or) : null), el('p', null, lab.text), el('button', { type: 'button', class: 'hkBtn hkSmall', onclick: () => flyTo(lab) }, tr('fly', L)))));
     info.appendChild(grid);
     info.appendChild(el('p', { class: 'hkNote' }, 'An interpretive 3D concept built from the master plan on the ', el('a', { href: '#/capital' }, 'Capital page'), ': a civic centre around a public garden, an inner and an outer ring road, twelve boulevards, Central station, the northeast airport, the university and health quarter and the blue-green corridor. Added to it, borrowing the best of cities around the world: a Saptapari-shaped airport with terminals around a loop road, a station with a folded diamond roof, a driverless metro, cable-stayed bridges, a lake cable car, an observation wheel, a ferry ghat for Sambalpur and Sonepur by a proposed canal to the Mahanadi, a smart expressway and solar and wind farms. The ground is the real terrain of the site at 21.055° N, 83.459° E (SRTM elevation from Terrain Tiles on AWS, about 160 m above sea level). Buildings, landmarks and traffic are illustrations, not designs.'));
-    for (const id of [...city.labels.filter(l=>l.project).map(l=>l.id),'airport','circuit']){
+    for (const id of [...city.labels.filter(l=>l.project).map(l=>l.id),'airport','circuit','pavilion']){
       const tile=grid.querySelector('[data-id="'+id+'"]');
       if(tile&&opts.projects)tile.append(el('button',{type:'button',class:'hkBtn hkSmall hpInspect',onclick:()=>opts.projects.open(id)},L?'୩ଡି ମଡେଲ୍':'View 3D model'));
     }

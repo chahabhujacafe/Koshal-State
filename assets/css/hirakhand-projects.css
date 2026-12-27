@@ -1,7 +1,7 @@
 /* Hirakhand City and its architectural studies */
 .hpStrip,.hpDetail,.hpCity{font-family:DM,Kosli,sans-serif;--hp-ink:#093f38}
 .hpCity[hidden],.hpDetail[hidden],.hpDetail [hidden]{display:none!important}
-.hpStrip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin:0 0 22px;scroll-margin-top:16px}
+.hpStrip{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:10px;margin:0 0 22px;scroll-margin-top:16px}
 .hpTile{position:relative;isolation:isolate;background:var(--hp-ink);display:flex;align-items:flex-end;overflow:hidden;text-align:left;min-width:0;border-radius:15px;padding:0;min-height:clamp(96px,8.4vw,132px)}
 .hpTile img,.hpTile:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;transition:transform .38s ease}
 .hpTile:before{content:"";background:linear-gradient(to top,#031c1bf7 0,#021a18ac 27%,#0624200d 81%);z-index:-1}
@@ -43,7 +43,7 @@
 body:has(.hpLarge){overflow:hidden}
 .hpCity .hkCard .hpInspect{margin-left:6px;background:#e9f2ed;color:#074436}
 @media(max-width:1000px){
- .hpStrip{grid-template-columns:repeat(4,1fr);gap:9px 10px}
+ .hpStrip{grid-template-columns:repeat(3,1fr);gap:9px 10px}
  .hpTile{min-height:80px}
  .hpTile span{font-size:.91rem}
 }
@@ -108,7 +108,7 @@ body:has(.hpLarge){overflow:hidden}
 .htCount{font-weight:680;letter-spacing:.03em;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px #0009;font-size:.85rem;margin:0 4px 0 8px;white-space:nowrap}
 .htTrack{height:3px;width:clamp(70px,12cqw,155px);background:#ffffff50;border-radius:2px}
 .htFill{display:block;width:100%;height:100%;transform-origin:left;background:var(--gold);border-radius:2px}
-.htRail{position:relative;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;padding:4px;overflow:auto hidden;scrollbar-width:none}
+.htRail{position:relative;display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:10px;padding:4px;overflow:auto hidden;scrollbar-width:none}
 .htRail::-webkit-scrollbar{display:none}
 .htTile{position:relative;isolation:isolate;overflow:hidden;background:#082f2c;color:white;display:flex;align-items:flex-end;justify-content:flex-start;height:clamp(58px,6.3cqw,80px);padding:8px 10px;border-radius:12px;min-width:0;text-align:left;border:1px solid #ffffff57;cursor:pointer}
 .htTile img,.htTile:before{position:absolute;inset:0;object-fit:cover;width:100%;height:100%;z-index:-2}
@@ -123,7 +123,7 @@ body:has(.hpLarge){overflow:hidden}
 .htPictureControls{position:absolute;left:0;right:0;bottom:0;justify-content:space-between;padding:43px var(--pad) 18px;background:linear-gradient(transparent,#061d1be0);color:white}
 .htCredit{font-weight:600;text-shadow:0 2px 6px black}
 @container(max-width:930px){
- .htRail{grid-template-columns:repeat(8,minmax(102px,1fr));gap:8px}
+ .htRail{grid-template-columns:repeat(9,minmax(102px,1fr));gap:8px}
  .htTile{padding:7px;height:62px}
  .htTour .htHint{display:none}
  .htTour .hkCaption{max-width:86%}
@@ -142,7 +142,7 @@ body:has(.hpLarge){overflow:hidden}
  .htCount{font-size:.76rem;margin:0 0 0 3px}
  .htTrack{display:none}
  .htDock{bottom:10px;gap:7px}
- .htRail{margin-inline:-14px;padding:4px 14px;grid-template-columns:repeat(8,104px)}
+ .htRail{margin-inline:-14px;padding:4px 14px;grid-template-columns:repeat(9,104px)}
  .htTour .htPictureControls{flex-wrap:wrap}
  .htCredit{order:3;width:100%;text-align:center}
 }
@@ -227,4 +227,27 @@ body:has(.hpLarge){overflow:hidden}
 @media(max-width:760px) and (orientation:landscape){
  .hkNature .hnHead,.hkNature .hnCaption,.hkNature .hnDrawer{padding:6px;gap:5px}
  .hkNature .hnTab{font-size:.72rem}
+}
+
+/* Cultural Shell Pavilion */
+.hsPavilion{scroll-margin-top:12px}
+.hsStage{position:relative;width:100%;height:clamp(320px,57svh,800px);background:#162e31}
+.hsStage canvas,.hsStage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hsPavilion:is(.hpLarge,:fullscreen) .hsStage{flex:1;min-height:0}
+.hsStatus{display:grid;height:100%;place-items:center;color:#fff}
+.hsPavilion .hsViews,.hsPavilion .hsBar,.hsPavilion label{display:flex;align-items:center;gap:8px}
+.hsPavilion .hsViews{padding:13px 16px;overflow:auto;scrollbar-width:thin}
+.hsPavilion .hsViews .hpSpot{flex:none}
+.hsPavilion .hsBar{border-top:1px solid #0b302c1c;padding:10px 16px;background:#f3f6f2;gap:15px;flex-wrap:wrap}
+.hsPavilion label{font-size:.85rem;color:#264d40;font-weight:600}
+.hsPavilion select{background:white;border:1px solid #d1dfd5;color:var(--hp-ink);font:inherit;padding:8px 11px;border-radius:20px;cursor:pointer}
+.hsPavilion .hsBar .hsPause{margin-left:auto;background:#093f38;color:white;min-width:97px}
+@media(max-width:720px){
+  .hsPavilion .hsViews,.hsPavilion .hsBar{gap:6px;padding:9px}
+  .hsPavilion .hsBar label span{display:none}
+  .hsPavilion select{font-size:.81rem;padding:8px 5px}
+  .hsPavilion .hsBar .hsPause{min-width:0}
+  .hsPavilion .hpHead{flex-wrap:wrap}
+  .hsPavilion .hpHead .hpName h2{font-size:1.12rem}
+  .hsStage{height:clamp(295px,49svh,460px)}
 }

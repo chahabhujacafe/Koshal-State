@@ -6,6 +6,8 @@ import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 const park=await import(window.KoshalCircuitURL || new URL('./hirakhand-circuit.js',import.meta.url).href);
 const circuit=park.circuit;
+const shell=await import(window.KoshalPavilionURL||new URL('./shell-pavilion-3d.js',import.meta.url).href);
+const {pavilion}=shell;
 
 const projects = [
   {id:'university', short:['University','ବିଶ୍ୱବିଦ୍ୟାଳୟ'], name:['Central University of Koshal','କୋଶଲ କେନ୍ଦ୍ରୀୟ ବିଶ୍ୱବିଦ୍ୟାଳୟ'],
@@ -531,6 +533,7 @@ function links(ring,highway){
 function calm(group){group.traverse(o=>{if(o.isMesh&&o.material?.vertexColors)o.receiveShadow=false;});}
 function place(city){
   park.install(city);
+  shell.installPavilion(city);
   city.approach=[];
   for(const project of projects){
     const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false,true);
@@ -565,7 +568,7 @@ const airport={id:'airport',short:['Airport','ବିମାନବନ୍ଦର୍'
   text:['Four terminals form a Saptapari motif around the train station. Switch to night to see the bronze roof lattice and taxiway lights.',
     'ଚାର୍‌ଟା ଟର୍ମିନାଲ୍ ମଝିନେ ରେଲ୍ ଷ୍ଟେସନ୍। ରାତି ଦୃଶ୍ୟନେ ଛାତ୍ ଆର୍ ରନ୍‌ୱେର୍ ଆଲୁଅ ଦେଖୁନ୍।'],
   stops:[['Terminal roof','ଟର୍ମିନାଲ୍ ଛାତ୍',-24.5,46.5,2],['Rail plaza','ରେଲ୍ ଛକ୍',0,27,2],['Runways','ରନ୍‌ୱେ',0,-65,.1]]};
-const all=[...projects,airport,circuit];
+const all=[...projects,airport,circuit,pavilion];
 const src=p=>window.KoshalFiles[p?'/hk-'+p.id+'.webp':'/hirakhand-3d.webp'];
 function view(host,p,cityModule){
   const scene=new T.Scene();
@@ -864,11 +867,11 @@ function tourDock({stage,shots,L,jump,playback,open}){
     const s=shots[index];
     if(s.setSite){s.setSite((s.site+1)%s.count);visitSite(index);return}
     if(document.fullscreenElement===stage)await document.exitFullscreen();
-    open('circuit');
+    open(s.id);
   });
   let guide=null;
   const openGuide=()=>{
-    const plants=['villages','townships','garden','gardens','farms','woodland'].includes(shots[index].id||shots[index].key);
+    const plants=['villages','townships','garden','gardens','farms','woodland','rainforest'].includes(shots[index].id||shots[index].key);
     guide=openNature(stage,t,key=>{
       const i=shots.findIndex(s=>s.id==='safari');
       if(i<0)return;
@@ -887,8 +890,8 @@ function tourDock({stage,shots,L,jump,playback,open}){
     const s=shots[i];
     photo.hidden=free||!all.some(p=>p.id===s.id);
     nature.hidden=free||!photo.hidden;
-    visit.hidden=free||(!s.setSite&&s.id!=='circuit');
-    const text=s.next||t('Open circuit','ରେସ୍ ଦେଖୁନ୍');
+    visit.hidden=free||(!s.setSite&&s.id!=='circuit'&&s.id!=='pavilion');
+    const text=s.next||(s.id==='pavilion'?t('Open pavilion','ମଣ୍ଡପ୍ ଦେଖୁନ୍'):t('Open circuit','ରେସ୍ ଦେଖୁନ୍'));
     visit.title=visit.textContent=text;visit.setAttribute('aria-label',text);
   }
   const row=node('div','htRow',transport,visit,explore);
@@ -954,7 +957,7 @@ function tourDock({stage,shots,L,jump,playback,open}){
     if(on){
       const project=all.find(p=>p.id===shots[index].id);
       image.src=src(project);image.alt=project.name[L];
-      credit.textContent=project===airport||project===circuit?t('3D rendering','୩ଡି ନକ୍ସା'):t('AI aerial illustration','ଏଆଇରେ ତିଆରି ଦୃଶ୍ୟ');
+      credit.textContent=project===airport||project===circuit||project===pavilion?t('3D rendering','୩ଡି ନକ୍ସା'):t('AI aerial illustration','ଏଆଇରେ ତିଆରି ଦୃଶ୍ୟ');
       back.focus({preventScroll:true});
     }else photo.focus({preventScroll:true});
   }
@@ -1014,6 +1017,75 @@ function tourDock({stage,shots,L,jump,playback,open}){
   };
 }
 
+function showPavilion(panel,p,mod,L,goCity){
+  const t=(en,spv)=>L?spv:en;
+  const back=btn('hpLocate',t('Back to city tour','ସହର୍ ବୁଲାକେ ଫିରୁନ୍'),'prev',async()=>{
+    if(document.fullscreenElement===panel)await document.exitFullscreen();
+    goCity(p);
+  });
+  const full=btn('hpCircuitFull',t('Full screen','ପୂରା ପରଦା'),'expand',async()=>{
+    if(document.fullscreenElement){await document.exitFullscreen();return}
+    if(panel.classList.contains('hpLarge')){panel.classList.remove('hpLarge');return}
+    try{await panel.requestFullscreen()}catch{panel.classList.add('hpLarge')}
+  },true);
+  const header=node('div','hpHead',
+    node('div','hpName',node('small','label',t('Assembly gardens','ବିଧାନସଭା ବଗିଚା')),node('h2','',p.name[L])),
+    node('div','hpModes',back,full));
+  const canvas=node('div','hsStage'),bar=node('div','hsBar'),places=node('div','hsViews');
+  const loading=node('div','hsStatus',t('Opening pavilion…','ମଣ୍ଡପ୍ ଖୁଲୁଛେ…'));
+  canvas.append(loading);
+  panel.classList.add('hpRacing','hsPavilion');
+  panel.append(header,canvas,places,bar);
+  let view;
+  const escape=e=>{if(e.key==='Escape')panel.classList.remove('hpLarge')};
+  document.addEventListener('keydown',escape);
+  const start=requestAnimationFrame(()=>{
+    try{
+      let saved;
+      try{saved=localStorage.getItem('koshal-hk-quality')}catch{}
+      const low=saved==='low'||matchMedia('(pointer:coarse)').matches||canvas.clientWidth<740;
+      view=shell.mountShellPavilion(canvas,{quality:low?'low':'medium'});
+      const choices=[];
+      const setCamera=key=>choices.forEach(b=>pressed(b,b.dataset.view===key));
+      const labels=['ଉପରୁ ଦୃଶ୍ୟ','କାଚର୍ ଦୁଆର୍','ପଛର୍ ବନ୍ଧ','ଟ୍ରାମ୍ ରାସ୍ତା','ମଣ୍ଡପ୍ ଚଉକ୍'];
+      Object.entries(view.presets).forEach(([key,item],i)=>{
+        const b=btn('hpSpot',t(item.label,labels[i]),null,()=>{view.flyTo(key);setCamera(key)});
+        b.dataset.view=key;
+        choices.push(b);places.append(b);
+      });
+      setCamera('aerial');
+      canvas.addEventListener('pointerdown',()=>setCamera(null));
+      function menu(label,keys,names,value,apply){
+        const select=node('select','');
+        select.setAttribute('aria-label',label);
+        keys.forEach((key,i)=>select.append(new Option(names[i],key,false,key===value)));
+        select.onchange=()=>apply(select.value);
+        bar.append(node('label','',node('span','',label),select));
+      }
+      menu(t('Light','ଆଲୁଅ'),view.lightingPresets,L?['ସକାଲ୍','ସଞ୍ଜ୍','ରାତି']:['Morning','Sunset','Night'],view.state.lighting,view.setLighting);
+      menu(t('Quality','ଗ୍ରାଫିକ୍ସ'),['low','medium','high'],L?['କମ୍','ମଝିଆ','ଅଧିକ']:['Low','Medium','High'],view.state.quality,view.setQuality);
+      const pause=btn('hsPause',t('Pause','ଥାମୁନ୍'),'pause',()=>{
+        view.setPaused(!view.state.paused);
+        const title=view.state.paused?t('Resume','ଚଲାଉନ୍'):t('Pause','ଥାମୁନ୍');
+        pause.title=title;pause.setAttribute('aria-label',title);pause.lastChild.textContent=title;
+        pause.querySelector('path').setAttribute('d',svgPaths[view.state.paused?'play':'pause']);
+      });
+      bar.append(pause);
+      if(matchMedia('(prefers-reduced-motion: reduce)').matches)pause.click();
+    }catch(error){
+      console.warn('Pavilion viewer unavailable',error);
+      const img=node('img','hpAerial');img.src=src(p);img.alt=p.name[L];
+      canvas.replaceChildren(img);
+      places.replaceChildren(node('p','hpFoot',t('3D unavailable. Showing the pavilion at sunset.','ସଞ୍ଜର୍ ମଣ୍ଡପ୍ ଛବି।')));
+    }
+  });
+  return ()=>{
+    cancelAnimationFrame(start);view?.dispose();document.removeEventListener('keydown',escape);
+    panel.classList.remove('hsPavilion','hpRacing','hpLarge');panel.replaceChildren();
+  };
+}
+
+
 function showCircuit(panel,p,mod,L,goCity){
   const header=node('div','hpHead',
     node('div','hpName',node('small','label',L?'ପ୍ରସ୍ତାବିତ ଖେଲ୍ ଜାଗା':'Proposed motorsport park'),
@@ -1069,14 +1141,14 @@ export function mount(root,mod,L){
   function ready(fn,data,playStop){
     inTour=true;if(!selected)tabs.hidden=true;
     fly=(id)=>{
-      if(id==='circuit'){playStop(id);return}
+      if(id==='circuit'||id==='pavilion'){playStop(id);return}
       const target=data.labels.find(l=>l.id===id);
       if(target)fn(target,true);
     };
     if(pending){fly(pending);pending=null}
   }
   function open(id){
-    select(all.find(p=>p.id===id));(id==='circuit'?panel:tabs).scrollIntoView({block:'start',behavior:'instant'});
+    select(all.find(p=>p.id===id));(id==='circuit'||id==='pavilion'?panel:tabs).scrollIntoView({block:'start',behavior:'instant'});
   }
   function select(p,update=true,locate=false){
     if(!alive)return;
@@ -1084,14 +1156,16 @@ export function mount(root,mod,L){
     clear?.();clear=null;
     selected=p;buttons.forEach((button,i)=>pressed(button,options[i]===p));
     if(update){
-      if(locate&&selected===null&&pending==='circuit')params.set('stop','circuit');
+      if(locate&&selected===null&&(pending==='circuit'||pending==='pavilion')){
+        params.set('stop',pending);params.delete('site');
+      }
       if(p)params.set('project',p.id);else params.delete('project');
       const qs=params.toString();
       history.replaceState(history.state,'','#/hirakhand'+(qs?'?'+qs:''));
     }
     panel.hidden=!p;cityHost.hidden=!!p;tabs.hidden=!p&&inTour;
     if(p){
-      const show=p===circuit?showCircuit:showDetail;
+      const show=p===pavilion?showPavilion:p===circuit?showCircuit:showDetail;
       clear=show(panel,p,mod,L,site=>{
         pending=site.id;select(null,true,true);
         if(fly&&pending){fly(pending);pending=null}
@@ -1102,6 +1176,6 @@ export function mount(root,mod,L){
   }
   root.replaceChildren(tabs,cityHost,panel);
   select(all.find(p=>p.id===params.get('project'))||null,false);
-  if(selected===circuit)panel.scrollIntoView({block:'start',behavior:'instant'});
+  if(selected===circuit||selected===pavilion)panel.scrollIntoView({block:'start',behavior:'instant'});
   return {destroy(){alive=false;clear?.();city?.destroy();root.replaceChildren()}};
 }
