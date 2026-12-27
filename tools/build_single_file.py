@@ -29,14 +29,17 @@ geomap = data_uri('assets/js/geomap3d.js', 'text/javascript')
 postfx = data_uri('assets/vendor/three/addons/postfx.js', 'text/javascript')
 hk = data_uri('assets/js/hirakhand3d.js', 'text/javascript')
 hkdem = data_uri('assets/data/hirakhand-dem.js', 'text/javascript')
-importmap = json.dumps({'imports': {'three': three, 'three/addons/OrbitControls.js': orbit, 'three/addons/BufferGeometryUtils.js': bgu, 'three/addons/postfx.js': postfx}})
+marina = {name[:-4]: data_uri('assets/models/marina/' + name, 'model/gltf-binary')
+          for name in sorted(os.listdir(os.path.join(ROOT, 'assets/models/marina'))) if name.endswith('.glb')}
+loader = data_uri('assets/vendor/three/addons/GLTFLoader.js', 'text/javascript')
+importmap = json.dumps({'imports': {'three': three, 'three/addons/GLTFLoader.js': loader, 'three/addons/OrbitControls.js': orbit, 'three/addons/BufferGeometryUtils.js': bgu, 'three/addons/postfx.js': postfx}})
 
 app = rd('assets/js/app.js').replace('src:"story-original.html"', 'srcDoc:window.KoshalOriginal')
 head = rd('index.html').split('<link rel="preload"')[0].replace('href="assets/img/favicon.svg"', 'href="%s"' % data_uri('assets/img/favicon.svg', 'image/svg+xml'))
 out = (head + '<style>' + css + '</style>\n<script type="importmap">' + importmap + '</script>\n</head>\n<body>\n<div id="root"></div>\n'
        '<noscript>Open Koshal in your browser with JavaScript enabled.</noscript>\n'
        '<script>window.KoshalFiles=' + json.dumps(files) + ';window.KoshalOriginal=' + js_string(rd('story-original.html')) +
-       ';window.KoshalCircuitURL=' + json.dumps(data_uri('assets/js/hirakhand-circuit.js', 'text/javascript')) + ';window.KoshalProjectsURL=' + json.dumps(data_uri('assets/js/hirakhand-projects.js', 'text/javascript')) + ';window.KoshalCampusURL=' + json.dumps(data_uri('assets/js/campus3d.js', 'text/javascript')) + ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';window.KoshalHirakhandURL=' + json.dumps(hk) + ';window.KoshalHirakhandDEMURL=' + json.dumps(hkdem) + ';</script>\n'
+       ';window.KoshalMarina=' + json.dumps(marina) + ';window.KoshalCircuitURL=' + json.dumps(data_uri('assets/js/hirakhand-circuit.js', 'text/javascript')) + ';window.KoshalProjectsURL=' + json.dumps(data_uri('assets/js/hirakhand-projects.js', 'text/javascript')) + ';window.KoshalCampusURL=' + json.dumps(data_uri('assets/js/campus3d.js', 'text/javascript')) + ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';window.KoshalHirakhandURL=' + json.dumps(hk) + ';window.KoshalHirakhandDEMURL=' + json.dumps(hkdem) + ';</script>\n'
        '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/js/network-data.js') + '</script>\n<script>' + rd('assets/js/network.js') + '</script>\n<script>' + rd('assets/data/terrain-etopo.js') + '</script>\n<script>' + rd('assets/js/campuses.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
        '<script>' + app + '</script>\n</body>\n</html>\n')
 os.makedirs(os.path.join(ROOT, 'dist'), exist_ok=True)

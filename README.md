@@ -6,6 +6,7 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Skyline marina** (`#/hirakhand?stop=marina`) connects the promenade to 16 docked boats. Two cruise ships share the bay with the sailing fleet. Four clusters of stilt houses face the water. The seven web models in `assets/models/marina` are optimized copies of user-supplied GLBs.
 - **Lakeside woodland** (`#/hirakhand?stop=woodland`) follows the wooded north shore opposite the skyline, with clear access to the gym and beach.
 - **Lakefront skyline** (`#/hirakhand?stop=waterfront`) adds three rows of glass towers, a public promenade and an observation wheel on the enlarged bay. Nearby skyline reflections are available above Low quality outside races. Aerial views use a distance-adjusted near plane and the five project sites share the graded terrain to reduce flicker.
 - **Hirakhand International Circuit** follows the airport on the city tour at `#/hirakhand?stop=circuit`. Select **Open circuit** or go to `#/hirakhand?project=circuit` to follow the six simulated cars, change camera and session lighting, inspect sectors and export a 4K still. The shared geometry in `assets/js/hirakhand-circuit.js` comes from the supplied `f1-circuit-3d.html`. The northwest site, road link and Grade 1 designation are conceptual. The viewer uses local Three.js and embedded styles and works in the single-file edition.

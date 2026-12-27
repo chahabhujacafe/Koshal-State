@@ -6,6 +6,7 @@
  * Ground: SRTM elevation of the site (21.055 N, 83.459 E) from Terrain Tiles on AWS.
  * Buildings, landmarks, vehicles and the game are interpretive concepts, not approved designs.
  */
+import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
@@ -1534,6 +1535,131 @@ function buildSkyline(city){
 }
 
 // Terrain-following fields in the gaps between project sites and transport corridors.
+// The bay follows the DEM. Sample each berth separately so it sits on the water.
+function buildMarina(city) {
+  const h=city.ground.h, water=(x,z)=>h(x,z)-WATER_DROP;
+  const models=new Map(), random=rng(416), group=new THREE.Group();
+  group.name='Hirakhand marina';
+  city.scene.add(group);
+  // Placements use the bottom centre of each model and dimensions in metres.
+  function place(key,x,y,z,width,height,length,yaw=0){
+    if(!models.has(key))models.set(key,[]);
+    models.get(key).push({x,y,z,width,height,length,yaw});
+  }
+  const timber=new THREE.MeshStandardMaterial({color:0xa87852,roughness:.83});
+  const decks=[],lines=[];
+  function deck(x,z,w,d,y){
+    decks.push(new THREE.BoxGeometry(w,.46,d).translate(x,y-.23,z));
+  }
+  const pier=-2290;
+  // Four double-sided fingers branch from the promenade's existing north-south walk.
+  for(let z=1380;z<bankAt(-pier,1)+52;z+=4){
+    const ramp=smooth(bankAt(-pier,1)-15,bankAt(-pier,1)+15,z);
+    deck(pier,z,5,4.06,water(pier,z)+1.1+1.08*ramp);
+  }
+  for(let i=0;i<4;i++){
+    const z=1394+i*25;
+    for(const side of [-1,1]){
+      for(let j=0;j<5;j++){
+        const x=pier+side*(5+5*j);
+        deck(x,z,5.04,2.5,water(x,z)+1.09);
+      }
+      const end=pier+side*30;
+      place('wooden',end,water(end,z)-.64,z,6,2.08,6);
+      for(const lane of [-1,1]){
+        const type=(i+(lane===1?1:0)+(side===1?2:0))%4;
+        const [key,w,H,l,draft]=[['blue',5,16,17,1.25],['luxury',5.6,8,22,1.35],
+          ['aluminum',3,2.25,7,.52],['blue',4.6,14,15,1.1]][type];
+        const x=pier+side*(6+l/2),bz=z+lane*(2.5+w/2);
+        place(key,x,water(x,bz)-draft,bz,w,H,l,side*Math.PI/2);
+        for(const sign of [-1,1]){
+          const post=x+sign*l*.39;
+          const top=water(post,z)+1.72;
+          decks.push(new THREE.CylinderGeometry(.15,.21,2.2,8).translate(post,top-1.1,z+lane));
+          beamGeo([post,top-.13,z+lane],[x+sign*l*.29,water(x,bz)+.61,bz-lane*w*.31],.085,lines);
+        }
+      }
+    }
+  }
+  for(const [x,z,len,angle] of [[-1790,1210,124,1.37],[-2460,1146,105,-1.42]]){
+    place('cruise',x,water(x,z)-4,z,len*.23,len*.31,len,angle);
+  }
+  for(const w of [1550,1690,2370,2470]){
+    const x=-w,edge=bankAt(w,0),z=edge+16;
+    place('colorful',x,water(x,z)-1.2,z,19,28,14);
+    for(let k=-32;k<=10;k+=3){
+      deck(x,edge+k,3,3.07,h(x,edge+k)+.66);
+    }
+  }
+  addMesh(city,mergeGeometries(decks),timber);
+  addMesh(city,mergeGeometries(lines),city.mats.metal,false);
+  // Tall exposed-root trees frame the houses and the plaza, leaving paths clear.
+  for(const side of [0,1]){
+    for(let w=side?1760:1380;w<2640;w+=30+random()*18){
+      if(side?(Math.abs(w-1985)<78||Math.abs(w+pier)<34):(w>1760&&w<2240))continue;
+      const z=bankAt(w,side)+(side?31+random()*5:-49-random()*10);
+      const H=15+random()*11;
+      place('tall',-w,h(-w,z)-.35,z,H*.5,H,H*.46,random()*TAU);
+    }
+  }
+  let disposed=false;
+  const resources=new Set([timber]);
+  city.disposeMarina=()=>{
+    disposed=true;
+    for(const resource of resources)resource.dispose();
+    resources.clear();
+  };
+  // Beyond the bay use a lightweight canopy and trunk for each detailed tree.
+  const treeLOD=new THREE.LOD(),nearTrees=new THREE.Group(),farTrees=new THREE.Group();
+  treeLOD.position.set(-2050,0,1130);
+  for(const g of [nearTrees,farTrees])g.position.copy(treeLOD.position).negate();
+  treeLOD.addLevel(nearTrees,0);
+  treeLOD.addLevel(farTrees,city.Q.low?1050:1600,.12);
+  group.add(treeLOD);
+  const trees=models.get('tall');
+  for(const crown of [false,true]){
+    const geometry=crown?new THREE.IcosahedronGeometry(1,0):new THREE.CylinderGeometry(.2,.42,1,5);
+    const material=new THREE.MeshStandardMaterial({color:crown?0x386337:0x745641});
+    const mesh=new THREE.InstancedMesh(geometry,material,trees.length);
+    trees.forEach(({x,y,z,height:H},i)=>{
+      const matrix=crown?new THREE.Matrix4().makeScale(H*.22,H*.14,H*.2):new THREE.Matrix4().makeScale(1,H*.85,1);
+      mesh.setMatrixAt(i,matrix.setPosition(x,y+H*(crown?.86:.425),z));
+    });
+    resources.add(material);resources.add(mesh);
+    farTrees.add(mesh);
+  }
+  async function install(loader,key,spots){
+    const src=window.KoshalMarina?.[key]||new URL('../models/marina/'+key+'.glb',import.meta.url).href;
+    const {scene}=await loader.loadAsync(src);
+    const bounds=new THREE.Box3().setFromObject(scene), size=bounds.getSize(new THREE.Vector3());
+    const base=bounds.getCenter(new THREE.Vector3());base.y=bounds.min.y;
+    scene.traverse(part=>{
+      if(!part.isMesh)return;
+      const {material,geometry}=part;
+      for(const item of [material,geometry,material.map]){
+        if(!item)continue;
+        if(disposed)item.dispose();else resources.add(item);
+      }
+      if(disposed)return;
+      const batch=new THREE.InstancedMesh(geometry,material,spots.length);
+      batch.name=key;
+      spots.forEach(({x,y,z,width,height,length,yaw},i)=>{
+        const matrix=new THREE.Matrix4().makeRotationY(yaw).setPosition(x,y,z);
+        matrix.scale(new THREE.Vector3(width/size.x,height/size.y,length/size.z));
+        matrix.multiply(new THREE.Matrix4().makeTranslation(-base.x,-base.y,-base.z));
+        batch.setMatrixAt(i,matrix.multiply(part.matrixWorld));
+      });
+      batch.castShadow=!!city.Q.shadows;
+      batch.receiveShadow=true;
+      (key==='tall'?nearTrees:group).add(batch);
+      resources.add(batch);
+    });
+  }
+  const loader=new GLTFLoader();
+  city.marinaReady=Promise.all([...models].map(([key,spots])=>
+    install(loader,key,spots).catch(err=>console.warn('Could not load marina model',key,err))));
+}
+
 function buildBeach(city){
   const {ground:{h},mats:M}=city,rand=rng(601);
   const sand=canvasTex(256,256,g=>{
@@ -1856,6 +1982,11 @@ function buildVegetation(city, Q) {
       (woods()<.7?canopy:sal).push([x,z,size,0]);
       if(!Q.low&&woods()<.65)brush.push([x+3,z+2,2+woods()*3,0]);
     }
+  }
+  // Keep the view from the wheel and the marina gangway open.
+  for(let w=1760;w<2640;w+=11+woods()*7){
+    if(Math.abs(w-1985)<78||Math.abs(w-2290)<34)continue;
+    canopy.push([-w,bankAt(w,1)+23+woods()*4,6+woods()*4,0]);
   }
   city.shoreTrees=canopy.length+sal.length;
   Object.assign(P,{shoreCanopy:canopy,shoreSal:sal,shoreBrush:brush});
@@ -2615,6 +2746,7 @@ function createCity(canvas, opts = {}) {
   buildNeighbourhoods(city, Q);
   buildTownships(city, Q);
   buildBeach(city);
+  if(!city.raceTrack)buildMarina(city);
   buildSkyline(city);
   buildFields(city);
   buildVillages(city, Q);
@@ -2676,7 +2808,7 @@ function createCity(canvas, opts = {}) {
     if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix();}
     city.reflectBay?.(); city.reflectCourts?.(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
   city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
-  city.destroy = () => { city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
+  city.destroy = () => { city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
   return city;
 }
@@ -3598,7 +3730,9 @@ function tourShots(city,L) {
   const woods={key:'woodland',name:L?'ହ୍ରଦ କୂଲ୍ ଜଙ୍ଗଲ୍':'Lakeside woodland',
     sub:L?'ବାଲି କୂଲ୍ ପଛେ ଶାଲ୍ ଆର୍ ଘନା ଗଛ':'Sal and broadleaf groves behind the white-sand shore',dur:12,
     fn:t=>({p:V(lerp(-2620,-2170,t),lerp(165,35,t),1270),l:V(-2350,18,800)})};
-  return [overview,front,woods,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
+  const marina={key:'marina',name:'Skyline marina',sub:'Sixteen berths on the promenade opposite the stilt houses',dur:14,
+    fn:orbit([-2290,1430],180,94,105,32,-36,29,5)};
+  return [overview,front,marina,woods,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
 function mountCity(root, opts = {}) {
@@ -3713,6 +3847,7 @@ function mountCity(root, opts = {}) {
     controls = new OrbitControls(city.camera, canvas); controls.enableDamping = true; controls.dampingFactor = 0.08; controls.maxPolarAngle = 1.48; controls.minDistance = 20; controls.maxDistance = 7500; controls.screenSpacePanning = false; controls.enabled = false;
     controls.addEventListener('start', () => { if (mode === 'tour') { setMode('explore'); } fly = null; });
     canvas.addEventListener('pointerdown', () => { if (mode === 'tour') { setMode('explore'); controls.target.copy(city.focus); } });
+    city.marinaReady?.then(()=>{still='';});
     const ro = new ResizeObserver(() => { const w = stage.clientWidth, hh = stage.clientHeight; if (w && hh) { still=''; city.resize(w, hh); } }); ro.observe(stage); city.resize(stage.clientWidth || 800, stage.clientHeight || 450);
     city._ro = ro;
     // labels
