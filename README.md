@@ -6,6 +6,9 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Hirakhand Lake** (`#/hirakhand?stop=lake`) occupies a 45° sector in the southwest, from the edge of the Assembly podium to the outer ring. The river enters near the outer arc. Roads cross on bridges so the circuits remain connected.
+- **University farms** (`#/hirakhand?stop=farms`) shows the eastern farm belt. Fields follow the terrain, with irrigation strips, hedgerows, nursery tunnels, service lanes and packing sheds on the city side of the airport. The layouts are illustrative.
+
 - **Elephant Court** (`#/hirakhand?shot=2`) visits four Assembly terrace pools with original bronze elephant models, gold detailing and instanced, cutout foliage. The laterite texture and leaves are generated locally. High quality adds nearby planar reflections of the Assembly and shallow volumetric mist over the water. The pool lights use the existing night bloom. Low quality and racing skip the extra reflection and mist passes.
 
 - **Hira Rush, harder circuits**: four new circuits on the city's road grid, each a walk of ring arcs and boulevards with tight right-angle corners: Assembly Twister (4.50 km, three square detours off the inner ring), Ikat Zigzag (7.26 km, eight switchbacks), Corridor Chicanes (4.43 km, night race over the corridor bridges) and the Saptapari Grand Prix (8.72 km, across all the rings). The cable-stayed bridges now anchor every stay on the deck, and long bridges get more than one pylon.

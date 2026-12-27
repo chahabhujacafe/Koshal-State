@@ -364,13 +364,28 @@ function wallStrip(pts, closed, o, y0, y1, hfn, vlen, acc, col, faceLeft) {
 /* ================================================================ plan geometry */
 const CORRIDOR = (() => { let cache = null; return () => cache || (cache = (() => {
   const p = PLAN, o = [];
-  qbez(p(-20, 581), p(68, 635), p(128, 584), 16, o); qbez(p(128, 584), p(188, 533), p(240, 577), 16, o);
-  qbez(p(240, 577), p(311, 622), p(376, 590), 16, o); qbez(p(376, 590), p(441, 558), p(518, 574), 16, o);
+  qbez([-245, 1100], [-15, 1170], p(376, 590), 24, o); qbez(p(376, 590), p(441, 558), p(518, 574), 16, o);
   qbez(p(518, 574), p(689, 658), p(840, 529), 24, o);
   return resample(o, 10, false);
 })()); })();
-const LAKE = { c: PLAN(285, 596), rx: 220, ry: 115, rot: 14 * D2R };
-const inLake = (x, z, m = 0) => { const dx = x - LAKE.c[0], dz = z - LAKE.c[1], c = Math.cos(LAKE.rot), s = Math.sin(LAKE.rot); const lx = dx * c + dz * s, lz = -dx * s + dz * c; return (lx / (LAKE.rx + m)) ** 2 + (lz / (LAKE.ry + m)) ** 2 < 1; };
+// A full eighth of the plan, with the Assembly podium retained at its tip.
+// Bearings run clockwise from north. Positive margins include the banks.
+const shore = 192, sweep = 360 / 8, axis = shore + sweep / 2;
+const LAKE = { c: polar(350, axis), rx: 170, ry: 350*Math.tan(sweep*D2R/2), rot: (axis-270)*D2R };
+function inLake(x,z,m=0) {
+  const r=Math.hypot(x,z);
+  if (r<R.podium-m || r>R.outer+m) return false;
+  const angle=Math.abs(angDiff(bearingOf(x,z),axis))-sweep/2;
+  return angle<90 && r*Math.sin(angle*D2R)<=m;
+}
+// RingGeometry's local angle runs counterclockwise from east after rotation.
+function sector(inner,outer,start,span,segments,rows,height) {
+  const mesh=new THREE.RingGeometry(inner,outer,segments,rows,(90-start-span)*D2R,span*D2R);
+  mesh.rotateX(-Math.PI/2);
+  const p=mesh.attributes.position;
+  for(let i=0;i<p.count;i++) p.setY(i,height(p.getX(i),p.getZ(i)));
+  return mesh;
+}
 const RIVER_HALF = 47.5, WATER_DROP = 1.5;
 // Airport: terminals round a central loop road; plan drawn as the Saptapari motif of the Koshal emblem.
 // u points northeast (away from the city), v southeast. cta = centre of the terminal area.
@@ -690,9 +705,10 @@ function buildStatic(city, Q) {
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
       const x = -half + c * step, z = -half + r * step;
       if (canalDist(x, z) < 40) { carved[r * n + c] -= 6; continue; }
+      if (inLake(x,z,8)) { carved[r*n+c]-=7; continue; }
       if (z < 800 || z > 1600 || x < -2100 || x > 2600) continue;
       const d = distToPolyline(x, z, C);
-      if (d < 50 || inLake(x, z, 25)) carved[r * n + c] -= 8;
+      if (d < 50) carved[r * n + c] -= 8;
     }
     ground.carved = carved;
     const geo = new THREE.PlaneGeometry(half * 2, half * 2, n - 1, n - 1); geo.rotateX(-Math.PI / 2);
@@ -775,13 +791,13 @@ function buildStatic(city, Q) {
 
   /* ---- civic centre: podium, plaza, cross avenues, garden paths */
   {
-    const discGeo = (r0, r1, y, seg = 128, uvS = 8) => { const g = new THREE.RingGeometry(r0, r1, seg, 2); g.rotateX(-Math.PI / 2); const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, h(x, z) + y); u.setXY(i, x / uvS, z / uvS); } g.computeVertexNormals(); return g; };
+    const discGeo = (r0, r1, y, seg = 128, uvS = 8) => { const g = new THREE.RingGeometry(r0, r1, seg, 2, (90-shore)*D2R, (360-sweep)*D2R); g.rotateX(-Math.PI / 2); const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, h(x, z) + y); u.setXY(i, x / uvS, z / uvS); } g.computeVertexNormals(); return g; };
     const plaza = new THREE.Mesh(discGeo(R.podium - 2, R.plaza, 0.14, 160, 10), new THREE.MeshStandardMaterial({ map: T.paving, color: 0xf7e9d2, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); add(plaza, false, true);
     const ringPath = new THREE.Mesh(discGeo(450, 460, 0.13, 160, 8), walkMat); add(ringPath, false, true);
     // ceremonial cross avenues and the twelve garden promenades
     const gran = new THREE.MeshStandardMaterial({ map: T.granite, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const av = [];
-    for (let k = 0; k < 12; k++) { const th = k * 30, wide = k % 3 === 0; const pts = resample([polar(R.podium + 4, th), polar(R.inner - RINGS[0].w / 2, th)], 6, false); av.push(ribbon(pts, false, wide ? -21 : -5, wide ? 21 : 5, h, 0.17, 10, { across: 2 })); }
+    for (let k = 0; k < 12; k++) { const th = k * 30; if(th>shore && th<shore+sweep) continue; const wide = k % 3 === 0; const pts = resample([polar(R.podium + 4, th), polar(R.inner - RINGS[0].w / 2, th)], 6, false); av.push(ribbon(pts, false, wide ? -21 : -5, wide ? 21 : 5, h, 0.17, 10, { across: 2 })); }
     add(new THREE.Mesh(mergeGeometries(av), gran), false, true);
     // water channels down the four ceremonial avenues
     const ch = []; for (let k = 0; k < 4; k++) { const th = k * 90; ch.push(ribbon(resample([polar(R.plaza + 8, th), polar(R.garden - 12, th)], 6, false), false, -3, 3, h, 0.24, 6)); }
@@ -816,16 +832,16 @@ function buildStatic(city, Q) {
     labels.push({ id: 'assembly', name: 'Assembly', or: 'ବିଧାନସଭା', p: [0, base + 140, 0], cam: [330, 170, 360], text: 'The Assembly stands at the centre of the civic square, on a stepped laterite podium. Its spire takes the curved rekha form of the region\'s temples, with an amalaka and a gilded kalasha on top.' });
   }
 
-  /* ---- twelve civic pavilions around the plaza (secretariat, library, public counters) */
+  /* ---- ten civic pavilions around the plaza (secretariat, library, public counters) */
   {
     const acc = new Acc(), roofAcc = new Acc(), names = ['Secretariat', 'Public library', 'Civic counters', 'Treasury', 'Records office', 'Planning office', 'High court bench', 'Museum of Koshal', 'Secretariat', 'Archives', 'Public service hall', 'Languages institute'];
     const civTint = hex('#f3e3c6');
     for (let k = 0; k < 12; k++) {
-      const th = k * 30 + 15, [x, z] = polar(282, th), ry = Math.PI - th * D2R;
+      const th = k * 30 + 15; if(th>shore-10 && th<shore+sweep+10) continue; const [x, z] = polar(282, th), ry = Math.PI - th * D2R;
       acc.box(x, h(x, z), z, 64, 104, 15.6, ry, civTint, { sx: 4, sy: 3.9, topAcc: roofAcc, tx: 8, topCol: hex('#e4d9c6') });
       const pr = pidhaRoof(18, 18, 4, 2.0, mats); pr.position.set(x, h(x, z) + 15.6, z); pr.rotation.y = ry; scene.add(pr);
       pr.traverse((o) => { if (o.isMesh) o.castShadow = Q.shadows; });
-      if (k === 1 || k === 7) labels.push({ id: 'pav' + k, name: names[k], p: [x, h(x, z) + 40, z], cam: [x * 1.6, 90, z * 1.6], text: 'One of twelve civic pavilions around the square, built in sandstone with arched, screened windows and a tiered pidha roof. Public counters face the square; deliveries come from a service street behind.', minor: true });
+      if (k === 1 || k === 7) labels.push({ id: 'pav' + k, name: names[k], p: [x, h(x, z) + 40, z], cam: [x * 1.6, 90, z * 1.6], text: 'One of ten civic pavilions around the square, built in sandstone with arched, screened windows and a tiered pidha roof. Public counters face the square; deliveries come from a service street behind.', minor: true });
     }
     add(new THREE.Mesh(acc.geometry(), mats.civic)); add(new THREE.Mesh(roofAcc.geometry(), mats.roof));
   }
@@ -842,21 +858,19 @@ function buildStatic(city, Q) {
     yg.position.set(yx, y0, yz); yg.traverse((o) => { if (o.isMesh) { o.castShadow = Q.shadows; o.receiveShadow = Q.shadows; } }); scene.add(yg);
     labels.push({ id: 'yogini', name: 'Yogini gallery', p: [yx, y0 + 20, yz], cam: [yx + 70, 60, yz + 70], text: 'An open-air circular gallery in the public garden, after the roofless circle of the Chausathi Yogini temple at Ranipur-Jharial: sixty-four niches face an open court.', minor: true });
     // amphitheatre
-    const [ax, az] = polar(460, 225), amp = new THREE.Group();
+    const [ax, az] = polar(460, 255), amp = new THREE.Group();
     for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(20 + i * 3, 20 + i * 3, 0.6 * (i + 1), 48, 1, false, Math.PI * 0.15, Math.PI * 1.1), mats.sandstone); m.position.y = 0.3 * (i + 1); amp.add(m); }
     const stage = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 1, 32), mats.granite); stage.position.y = 0.5; amp.add(stage);
-    amp.position.set(ax, h(ax, az), az); amp.rotation.y = -225 * D2R + Math.PI; amp.traverse((o) => { if (o.isMesh) o.receiveShadow = Q.shadows; }); scene.add(amp);
+    amp.position.set(ax, h(ax, az), az); amp.rotation.y = -255 * D2R + Math.PI; amp.traverse((o) => { if (o.isMesh) o.receiveShadow = Q.shadows; }); scene.add(amp);
     // ponds
-    [[135, 470, 26], [315, 470, 26], [195, 445, 18]].forEach(([th, r, rad]) => { const [x, z] = polar(r, th); const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 48), mats.waterShallow); m.rotation.x = -Math.PI / 2; m.position.set(x, h(x, z) + 0.2, z); scene.add(m); const rim = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.9, 6, 48), mats.sandstone); rim.rotation.x = -Math.PI / 2; rim.position.set(x, h(x, z) + 0.3, z); scene.add(rim); });
+    [[135, 470, 26], [315, 470, 26], [165, 445, 18]].forEach(([th, r, rad]) => { const [x, z] = polar(r, th); const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 48), mats.waterShallow); m.rotation.x = -Math.PI / 2; m.position.set(x, h(x, z) + 0.2, z); scene.add(m); const rim = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.9, 6, 48), mats.sandstone); rim.rotation.x = -Math.PI / 2; rim.position.set(x, h(x, z) + 0.3, z); scene.add(rim); });
   }
 
   /* ---- the blue-green corridor: channel, ghats, promenade, lake */
   {
     const C = CORRIDOR(), wl = (x, z) => h(x, z) - WATER_DROP;
     const water = []; water.push(ribbon(C, false, -RIVER_HALF - 4, RIVER_HALF + 4, wl, 0, 30, { across: 2 }));
-    const lg = new THREE.CircleGeometry(1, 64); lg.rotateX(-Math.PI / 2); { const p = lg.attributes.position, u = lg.attributes.uv, c = Math.cos(LAKE.rot), s = Math.sin(LAKE.rot); for (let i = 0; i < p.count; i++) { const lx = p.getX(i) * (LAKE.rx + 4), lz = p.getZ(i) * (LAKE.ry + 4); const x = LAKE.c[0] + lx * c - lz * s, z = LAKE.c[1] + lx * s + lz * c; p.setXYZ(i, x, wl(x, z), z); u.setXY(i, x / 30, z / 30); } }
-    lg.deleteAttribute('normal'); lg.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(lg.attributes.position.count * 3).fill(0).map((v, i) => i % 3 === 1 ? 1 : 0), 3));
-    water.push(lg.toNonIndexed ? lg : lg);
+    water.push(sector(R.podium-2,R.outer+2,shore,sweep,96,96,wl));
     const wgeo = mergeGeometries(water.map((g) => g.index ? g.toNonIndexed() : g)); { const p = wgeo.attributes.position, u = wgeo.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 45, p.getZ(i) / 45); }
     const wm = new THREE.Mesh(wgeo, mats.water); wm.receiveShadow = false; scene.add(wm); city.water = wm;
     // ghats: six steps from the promenade down to the water on both banks
@@ -871,10 +885,26 @@ function buildStatic(city, Q) {
     const prom = []; for (const sgn of [1, -1]) prom.push(ribbon(C, false, sgn > 0 ? RIVER_HALF + 8.4 : -RIVER_HALF - 44, sgn > 0 ? RIVER_HALF + 44 : -RIVER_HALF - 8.4, h, 0.1, 10, { across: 3 }));
     add(new THREE.Mesh(mergeGeometries(prom), new THREE.MeshStandardMaterial({ map: T.granite, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })), false, true);
     // lake edge
-    const rim = new Acc(), rp = []; for (let i = 0; i <= 96; i++) { const a = i / 96 * TAU, c = Math.cos(LAKE.rot), s = Math.sin(LAKE.rot), lx = Math.cos(a) * (LAKE.rx + 3), lz = Math.sin(a) * (LAKE.ry + 3); rp.push([LAKE.c[0] + lx * c - lz * s, LAKE.c[1] + lx * s + lz * c]); }
-    { let run = []; const fl = () => { if (run.length > 1) { wallStrip(run, false, 0, -WATER_DROP - 0.6, 0.5, h, 3, rim, hex('#cbb08c'), false); wallStrip(run, false, 0, -WATER_DROP - 0.6, 0.5, h, 3, rim, hex('#cbb08c'), true); } run = []; };
-      rp.forEach((p) => { if (riverDist(p[0], p[1]) < RIVER_HALF + 10) fl(); else run.push(p); }); fl(); }
-    add(new THREE.Mesh(rim.geometry(), mats.stoneV), false, true);
+    // Paired quay walks. Leave the east bank open at the river mouth.
+    const rim=new Acc(), paths=[];
+    for(const a of [shore,shore+sweep]){
+      const side=a===shore?1:-1;
+      const bank=resample([polar(R.podium,a),polar(R.outer,a)],5,false);
+      let run=[];
+      function flush(){
+        if(run.length>1){
+          paths.push(ribbon(run,false,Math.min(0,side*10),Math.max(0,side*10),h,.12,7));
+          for(const flip of [true,false]) wallStrip(run,false,0,-10,.12,h,3,rim,hex('#d1ba91'),flip);
+        }
+        run=[];
+      }
+      for(const point of bank){
+        if(riverDist(...point)<RIVER_HALF+6) flush(); else run.push(point);
+      }
+      flush();
+    }
+    add(new THREE.Mesh(mergeGeometries(paths),walkMat),false,true);
+    add(new THREE.Mesh(rim.geometry(),mats.stoneV),false,true);
     // riverfront pavilions (ghat mandapas) on the north bank
     for (let i = 0; i < 7; i++) { const s = 0.08 + i * 0.13, p = C[Math.floor(s * (C.length - 1))], F = frames(C, false), k = Math.floor(s * (C.length - 1)), N = F.N[k];
       const x = p[0] - N[0] * (RIVER_HALF + 18), z = p[1] - N[1] * (RIVER_HALF + 18); if (onRoad(x, z, 10)) continue;
@@ -1088,7 +1118,7 @@ function makeMaterials(T, Q) {
 }
 
 /* ================================================================ vehicles geometry */
-function colorize(g, c) { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (g.attributes.uv) g.deleteAttribute('uv'); return g; }
+function colorize(g, c, keepUV=false) { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c[0]; a[i * 3 + 1] = c[1]; a[i * 3 + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); if (!keepUV && g.attributes.uv) g.deleteAttribute('uv'); return g; }
 function profileExtrude(pts, width, bevel) {
   const sh = new THREE.Shape(); pts.forEach(([x, y], i) => i ? sh.lineTo(x, y) : sh.moveTo(x, y)); sh.closePath();
   const g = new THREE.ExtrudeGeometry(sh, { depth: width - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 6 });
@@ -1189,6 +1219,82 @@ function buildNeighbourhoods(city, Q) {
   add(res, mats.resFacade); add(off, mats.officeFacade); add(roof, mats.roof); add(solar, mats.solar);
 }
 
+// Terrain-following fields in the gaps between project sites and transport corridors.
+function buildFields(city) {
+  const h=city.ground.h, random=rng(927), plots=[], houses=[], trees=[];
+  const palette=['#98b643','#668b39','#b6bd49','#d2aa4d','#508353'].map(hex);
+  const map=canvasTex(256,256,g=>{
+    g.fillStyle='#ddd2a4'; g.fillRect(0,0,256,256);
+    g.fillStyle='#ffffff'; g.fillRect(5,5,246,239);
+    g.fillStyle='#424d29'; for(let i=8;i<248;i+=8) g.fillRect(i,6,2,238);
+    speckle(g,256,244,6500,['#ffffff45','#4e541c55'],2,random);
+    g.fillStyle='#5090ac'; g.fillRect(0,247,256,7);
+  });
+  const centres=[], lanes=[], stores=[], roofs=[], doors=[];
+  const belts=[
+    [2140,255,5,3], [1580,-405,4,2], [2250,-130,4,1], [1090,-1190,3,2], [830,-1460,2,1],
+    [420,-1780,5,3], [-590,-1850,5,2], [-1580,-900,4,3],
+    [-2000,390,3,2], [1490,1660,3,2]
+  ];
+  for(const [cx,cz,n,m] of belts){
+    for(let i=-n;i<=n;i++) for(let j=-m;j<=m;j++){
+      const x=cx+i*94,z=cz+j*74;
+      if(Math.hypot(x,z)<1300 || city.blocked(x,z,61) || onRoad(x,z,60))continue;
+      if(centres.some(([a,b])=>Math.abs(a-x)<94 && Math.abs(b-z)<74))continue;
+      centres.push([x,z]);
+      const lane=resample([[x-47,z-34],[x+47,z-34]],8,false);
+      lanes.push(ribbon(lane,false,-3,3,h,.41,6));
+      const plot=new THREE.PlaneGeometry(91,66,10,8).rotateX(-Math.PI/2);
+      const p=plot.attributes.position;
+      for(let k=0;k<p.count;k++){
+        const a=x+p.getX(k), b=z+p.getZ(k);
+        p.setXYZ(k,a,h(a,b)+.38,b);
+      }
+      plot.computeVertexNormals();
+      plots.push(colorize(plot,palette[Math.floor(random()*palette.length)],true));
+      // Low packing sheds on the landside of the airport, outside the runway reserve.
+      if(z<0 && x>0 && (i+2*j)%4===0){
+        const y=h(x,z);
+        stores.push(new THREE.BoxGeometry(58,10,34).translate(x,y+4,z));
+        roofs.push(new THREE.BoxGeometry(61,1,37).translate(x,y+9.5,z));
+        for(const offset of [-20,-10,0,10,20])
+          doors.push(new THREE.BoxGeometry(7,6,.4).translate(x+offset,y+3,z-17));
+      }else if((i+3*j)%7===0){
+        for(let k=-2;k<=2;k++){
+          const a=x+k*15;
+          const roof=new THREE.CylinderGeometry(5,5,46,10,1,false,-Math.PI/2,Math.PI);
+          houses.push(roof.rotateX(Math.PI/2).translate(a,h(a,z)+.25,z));
+        }
+      }
+      for(let k=-3;k<=3;k++){
+        const a=x+k*12,b=z+32;
+        trees.push([a,h(a,b),b]);
+      }
+
+    }
+  }
+  function layer(parts,material){
+    if(!parts.length)return;
+    const mesh=new THREE.Mesh(mergeGeometries(parts),material);
+    mesh.receiveShadow=city.Q.shadows;
+    city.scene.add(mesh);
+  }
+  for(const [x,z] of centres)city.reserve(x,z,52);
+  layer(lanes,new THREE.MeshLambertMaterial({color:0xc2a475}));
+  layer(stores,new THREE.MeshStandardMaterial({color:0xeedac0}));
+  layer(roofs,new THREE.MeshStandardMaterial({color:0x467483}));
+  layer(doors,new THREE.MeshStandardMaterial({color:0x343d42}));
+  layer(plots,new THREE.MeshStandardMaterial({map,vertexColors:true,roughness:1}));
+  layer(houses,new THREE.MeshStandardMaterial({color:0xc2e1dd,roughness:.32,side:THREE.DoubleSide}));
+  const hedge=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),
+    new THREE.MeshLambertMaterial({color:0x447131}),trees.length);
+  trees.forEach(([x,y,z],i)=>hedge.setMatrixAt(i,new THREE.Matrix4().makeScale(4,3+random()*3,3).setPosition(x,y+2,z)));
+  hedge.castShadow=city.Q.shadows;
+  city.scene.add(hedge);
+  city.labels.push({id:'farms',name:'University farms',p:[2140,h(2140,255)+26,255],
+    cam:[2490,280,510],text:'Crop trials, irrigation channels and nursery tunnels on the eastern edge of campus.',minor:true});
+}
+
 function buildVillages(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, walls = new Acc(), roofs = new Acc();
   const wallCols = ['#f2ede2', '#efe0c4', '#e8d3a8', '#d9e2e6', '#cfe0e8', '#eadbc8', '#f3e6d0'].map(hex), tileCols = ['#a4533a', '#b2603f', '#9a4a34', '#8f8f8a'].map(hex);
@@ -1238,7 +1344,7 @@ function palmGeometry() {
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
-  const put = (kind, x, z, s) => list[kind].push([x, z, s]);
+  const put = (kind, x, z, s) => !inLake(x,z,4) && list[kind].push([x, z, s]);
   const greens = ['#4d7a35', '#5b8a3a', '#3f6e30', '#6a9440', '#557f2e', '#7a9a45', '#45703a'].map((c) => new THREE.Color(c));
   for(const pts of city.access){
     const F=frames(pts,false);
@@ -1424,6 +1530,7 @@ function createCity(canvas, opts = {}) {
   buildInfra(city, Q);
   opts.projects?.place(city);
   buildNeighbourhoods(city, Q);
+  buildFields(city);
   buildVillages(city, Q);
   buildTrees(city, Q);
   buildLamps(city, Q);
@@ -2056,7 +2163,7 @@ function buildLakeBridgeAndCableCar(city, Q) {
   addMesh(city, mergeGeometries(solid), M.white); addMesh(city, mergeGeometries(cables), M.cable, false, false);
   city.reserve(px, pz, 12);
   // cable car along the lake's long axis, with a tower on an island in the middle
-  let ends = null; for (const [a, b] of [[40, 0], [25, 0], [40, 40], [40, -40], [25, 60], [25, -60], [10, 80], [10, -80]]) { const e = [L2W(-(LAKE.rx + a), b), L2W(LAKE.rx + a, -b)]; if (e.every(([x, z]) => !onRoad(x, z, 14) && city.nearTrack(x, z) > 30 && !inLake(x, z, 4))) { ends = e; break; } }
+  let ends = null; for (const [a, b] of [[-100,210],[-120,-210],[-140,200]]) { const e = [L2W(-(LAKE.rx + a), b), L2W(LAKE.rx + a, -b)]; if (e.every(([x, z]) => !onRoad(x, z, 14) && city.nearTrack(x, z) > 30 && !inLake(x, z, 4))) { ends = e; break; } }
   if (ends) {
     const sts = [], twr = []; const yTop = 34;
     ends.forEach(([x, z], k) => { const y = h(x, z), b = new THREE.BoxGeometry(18, 10, 14); b.rotateY(-LAKE.rot); b.translate(x, y + yTop - 6, z); sts.push(b); const leg = new THREE.BoxGeometry(6, yTop - 11, 6); leg.translate(x, y + (yTop - 11) / 2, z); sts.push(leg); city.reserve(x, z, 16); });
@@ -2072,7 +2179,7 @@ function buildLakeBridgeAndCableCar(city, Q) {
     city.movers.push(() => { for (let i = 0; i < n; i++) { const sd = i % 2, u0 = ((city.time * 0.012 + i / n) % 1), u = sd ? 1 - u0 : u0; curves[sd].getPointAt(u, tmpP); setYaw(im.instanceMatrix.array, i, tmpP.x, tmpP.y, tmpP.z, -LAKE.rot + Math.PI / 2); } im.instanceMatrix.needsUpdate = true; });
     city.cableCar = Mi;
   }
-  city.labels.push({ id: 'lake', name: 'Lake bridge and cable car', p: [LAKE.c[0], h(...LAKE.c) + 50, LAKE.c[1]], cam: [LAKE.c[0] - 300, 80, LAKE.c[1] - 200], text: 'A curved footbridge hangs from one leaning pylon across the lake, and a cable car glides along it to an island tower, so the parks on both banks are a short walk apart.', minor: true });
+  city.labels.push({ id: 'lake', name: 'Hirakhand Lake', p: [LAKE.c[0], h(...LAKE.c) + 50, LAKE.c[1]], cam: [LAKE.c[0] - 300, 80, LAKE.c[1] - 200], text: 'The river opens into a 45-degree lake between the Assembly and the outer ring. A curved footbridge hangs from one leaning pylon across the lake, and a cable car glides along it to an island tower, so the parks on both banks are a short walk apart.', minor: true });
 }
 
 /* ---------------------------------------------------------------- observation wheel on the riverfront */
@@ -2225,7 +2332,7 @@ function tourShots(city,L) {
     { name: 'Hirakhand City', sub: 'The proposed capital of Koshal, where Bargarh, Balangir and Subarnapur meet', dur: 13, fn: orbit([0, 0], 2500, 2300, 950, 820, 200, 236, 0) },
     { name: 'The Assembly', sub: 'A rekha spire over a colonnaded hall, on a stepped laterite podium', dur: 12, fn: orbit([0, 0], 360, 290, 130, 70, 25, 85, 55) },
     { name: 'Elephant Court', sub: 'Bronze guardians flank a reflecting pool on the Assembly terrace', dur: 9, fn: orbit([0,0], 155, 132, 21, 13, 130, 140, 15) },
-    { name: 'The civic square', sub: 'Twelve pavilions with pidha roofs and a shaded ceremonial axis', dur: 11, fn: (t) => { const r = lerp(560, 230, ease(t)); return { p: V(0, h(0, r) + lerp(22, 30, t), r), l: V(0, h(0, 0) + 50, 0) }; } },
+    { name: 'The civic square', sub: 'Civic pavilions with pidha roofs and a shaded ceremonial axis', dur: 11, fn: (t) => { const r = lerp(560, 230, ease(t)); return { p: V(0, h(0, r) + lerp(22, 30, t), r), l: V(0, h(0, 0) + 50, 0) }; } },
     { name: 'The city tram', sub: 'Trams run on the inner ring, with stops at every boulevard', dur: 11, fn: (t) => { const p = city.trackers.tram ? city.trackers.tram() : V(0, 0, -R.inner), yaw = p.userData ? p.userData.yaw : 0, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 34 + fz * 22, p.y + 13, p.z - fz * 34 - fx * 22), l: V(p.x + fx * 30, p.y + 2, p.z + fz * 30) }; } },
     { name: 'Hira Tower', sub: 'A diamond crown beside Central station', dur: 12, fn: (t) => { const c = HIRA_TOWER, a = lerp(120, 200, t) * D2R, gy = h(c[0], c[1]); return { p: V(c[0] + Math.sin(a) * 210, gy + lerp(40, 330, ease(t)), c[1] - Math.cos(a) * 210), l: V(c[0], gy + lerp(120, 250, t), c[1]) }; } },
     { name: 'Central station', sub: 'A field of folded white diamonds over the concourse, each with a Saptapari skylight', dur: 13, fn: (t) => { const SI = stationInfo(), c = SI.world(0, 0), a = lerp(200, 290, t) * D2R, gy = h(c[0], c[1]), r = lerp(420, 300, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(150, 95, ease(t)), c[1] - Math.cos(a) * r), l: V(c[0], gy + 18, c[1]) }; } },
@@ -2276,7 +2383,11 @@ function tourShots(city,L) {
         l:V(cx,y+lerp(3,ty,f)*k,cz)};
     }};
   });
-  return [overview,terminal,...visits,...shots.filter(s=>s!==overview&&s!==terminal)];
+  const lake={key:'lake',name:'Hirakhand Lake',sub:'A river-fed eighth of the city, from the Assembly to the outer ring',dur:12,
+    fn:orbit(polar(655,axis),810,580,1380,840,208,235,0)};
+  const fields={key:'farms',name:'University farms',sub:'Irrigated fields and nursery houses east of campus',dur:10,
+    fn:orbit([2140,220],500,350,410,230,115,152,5)};
+  return [overview,lake,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
 function mountCity(root, opts = {}) {
@@ -2323,7 +2434,7 @@ function mountCity(root, opts = {}) {
       if(shot.night)city.setHour(20.6);
       else if(shot.id==='city'||(shot.id&&city.night>.1))city.setHour(15.5);
     }
-    showInfo({id:shot.id||''});
+    showInfo({id:shot.id||shot.key||''});
     dock?.shot(shotI);
   }
   function jump(index,manual=true){
@@ -2363,7 +2474,7 @@ function mountCity(root, opts = {}) {
   }
 
   const flyTo = (lab, instant = false) => {
-    const idx=shots.findIndex(s=>s.id===lab.id);
+    const idx=shots.findIndex(s=>(s.id||s.key)===lab.id);
     if(idx>=0){shotI=idx;shotT=0;dock?.shot(idx)}
     setMode('explore'); const p = new THREE.Vector3(...lab.p), c = new THREE.Vector3(...(lab.cam || [lab.p[0] + 200, lab.p[1] + 100, lab.p[2] + 200]));
     c.y = Math.max(c.y, city.ground.h(c.x, c.z) + 20);
@@ -2379,7 +2490,7 @@ function mountCity(root, opts = {}) {
     shots=tourShots(city,L);
     const params=new URLSearchParams(location.hash.split('?')[1]);
     const startIndex=params.has('stop')
-      ? shots.findIndex(s=>s.id===params.get('stop'))
+      ? shots.findIndex(s=>(s.id||s.key)===params.get('stop'))
       : shots.findIndex(s=>s.legacy===Number(params.get('shot')));
     shotI=opts.saved?.shotI??Math.max(0,startIndex);
     if(opts.saved){
