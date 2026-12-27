@@ -1664,6 +1664,192 @@ function buildVegetation(city, Q) {
   city.treeCount = (city.treeCount || 0) + trees; city.plantCount = plants;
 }
 
+/* ================================================================ Assembly district: gates, lions, monuments, fountains
+   Original procedural designs after the brief: Koshal Lion Gate, Veer Surendra Sai memorial, Koshal Unity Plaza with
+   eleven district pillars, a musical fountain with lotus channels, reflection pools and a seven-horse fountain. */
+function heightToNormal(hc, strength = 2.2) {
+  const w = hc.width, hh = hc.height, src = hc.getContext('2d').getImageData(0, 0, w, hh).data, out = document.createElement('canvas'); out.width = w; out.height = hh;
+  const g = out.getContext('2d'), img = g.createImageData(w, hh), H = (x, y) => src[(((y + hh) % hh) * w + ((x + w) % w)) * 4] / 255;
+  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const dx = (H(x - 1, y) - H(x + 1, y)) * strength, dy = (H(x, y - 1) - H(x, y + 1)) * strength, l = Math.hypot(dx, dy, 1), i = (y * w + x) * 4;
+    img.data[i] = (dx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (dy / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255; }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(out); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function heritageMaterials(city) {
+  if (city.heritage) return city.heritage;
+  const r = rng(4242), S = 512;
+  // sandstone: soft grain with bedding lines
+  const hs = document.createElement('canvas'); hs.width = hs.height = S; { const g = hs.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 2600; i++) { const v = 100 + r() * 60 | 0; g.fillStyle = `rgba(${v},${v},${v},0.35)`; g.beginPath(); g.arc(r() * S, r() * S, 1 + r() * 7, 0, TAU); g.fill(); }
+    for (let y = 0; y < S; y += 20 + (r() * 24 | 0)) { g.fillStyle = 'rgba(40,40,40,0.25)'; g.fillRect(0, y, S, 1 + r() * 2); } }
+  const cs = document.createElement('canvas'); cs.width = cs.height = S; { const g = cs.getContext('2d'); g.fillStyle = '#d6b089'; g.fillRect(0, 0, S, S); g.globalAlpha = 0.55; g.drawImage(hs, 0, 0); g.globalCompositeOperation = 'multiply'; g.fillStyle = '#e8c49a'; g.fillRect(0, 0, S, S); }
+  const sMap = new THREE.CanvasTexture(cs); sMap.wrapS = sMap.wrapT = THREE.RepeatWrapping; sMap.colorSpace = THREE.SRGBColorSpace; sMap.repeat.set(0.25, 0.25);
+  const sNor = heightToNormal(hs, 3); sNor.repeat.set(0.25, 0.25);
+  // carved relief: lotus petal bands, a row of niches and an ikat diamond band
+  const hc = document.createElement('canvas'); hc.width = hc.height = S; { const g = hc.getContext('2d'); g.fillStyle = '#909090'; g.fillRect(0, 0, S, S);
+    const band = (y0, hh) => { g.fillStyle = '#c8c8c8'; g.fillRect(0, y0, S, 6); g.fillStyle = '#5a5a5a'; g.fillRect(0, y0 + 6, S, 3); g.fillStyle = '#c8c8c8'; g.fillRect(0, y0 + hh - 6, S, 6); };
+    band(0, 120); for (let x = 0; x < S; x += 32) { const gr = g.createRadialGradient(x + 16, 120, 2, x + 16, 120, 30); gr.addColorStop(0, '#e0e0e0'); gr.addColorStop(1, '#707070'); g.fillStyle = gr; g.beginPath(); g.ellipse(x + 16, 116, 13, 90, 0, Math.PI, TAU); g.fill(); }
+    band(130, 170); for (let x = 8; x < S; x += 64) { g.fillStyle = '#404040'; g.beginPath(); g.moveTo(x, 290); g.lineTo(x, 175); g.arc(x + 24, 175, 24, Math.PI, 0); g.lineTo(x + 48, 290); g.fill(); g.fillStyle = '#b0b0b0'; g.beginPath(); g.arc(x + 24, 230, 11, 0, TAU); g.fill(); g.fillRect(x + 16, 238, 16, 40); }
+    band(310, 90); for (let x = 0; x < S; x += 40) { g.fillStyle = '#d8d8d8'; g.beginPath(); g.moveTo(x + 20, 322); g.lineTo(x + 38, 355); g.lineTo(x + 20, 388); g.lineTo(x + 2, 355); g.fill(); g.fillStyle = '#606060'; g.beginPath(); g.moveTo(x + 20, 338); g.lineTo(x + 29, 355); g.lineTo(x + 20, 372); g.lineTo(x + 11, 355); g.fill(); }
+    band(410, 102); for (let x = 0; x < S; x += 16) { g.fillStyle = x % 32 ? '#bcbcbc' : '#787878'; g.fillRect(x, 425, 12, 72); } }
+  const cc = document.createElement('canvas'); cc.width = cc.height = S; { const g = cc.getContext('2d'); g.drawImage(cs, 0, 0); g.globalCompositeOperation = 'multiply'; g.globalAlpha = 0.7; g.drawImage(hc, 0, 0); }
+  const cMap = new THREE.CanvasTexture(cc); cMap.colorSpace = THREE.SRGBColorSpace; cMap.wrapS = cMap.wrapT = THREE.RepeatWrapping; const cNor = heightToNormal(hc, 5);
+  const warm = 0xff9d5c, mats = {
+    sandstone: new THREE.MeshStandardMaterial({ map: sMap, normalMap: sNor, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.86, emissive: warm, emissiveIntensity: 0 }),
+    carved: new THREE.MeshStandardMaterial({ map: cMap, normalMap: cNor, normalScale: new THREE.Vector2(1.2, 1.2), roughness: 0.82, emissive: warm, emissiveIntensity: 0 }),
+    bronze: new THREE.MeshStandardMaterial({ color: 0x8f5d2c, metalness: 0.88, roughness: 0.34, envMapIntensity: 1.3, emissive: 0x6a3a10, emissiveIntensity: 0 }),
+    gold: new THREE.MeshStandardMaterial({ color: 0xe0aa3e, metalness: 1, roughness: 0.24, envMapIntensity: 1.5, emissive: 0x8a5a10, emissiveIntensity: 0 }),
+    granite: new THREE.MeshStandardMaterial({ color: 0x6f6a66, roughness: 0.5, metalness: 0.05 }),
+    mirror: new THREE.MeshStandardMaterial({ color: 0x8fb8c8, metalness: 1, roughness: 0.05, envMapIntensity: 1.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    pool: new THREE.MeshStandardMaterial({ color: 0x3f8fa6, metalness: 0.6, roughness: 0.12, envMapIntensity: 1.2, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    jet: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+    lotusPad: new THREE.MeshStandardMaterial({ color: 0x3f7a35, roughness: 0.7, side: THREE.DoubleSide }),
+    lotus: new THREE.MeshStandardMaterial({ color: 0xf2a6c2, roughness: 0.6, emissive: 0xff6aa0, emissiveIntensity: 0 }),
+    flame: new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+  };
+  (city.nightHooks = city.nightHooks || []).push((night) => { mats.sandstone.emissiveIntensity = mats.carved.emissiveIntensity = 0.12 * night; mats.bronze.emissiveIntensity = 0.5 * night; mats.gold.emissiveIntensity = 0.6 * night; mats.lotus.emissiveIntensity = 0.25 * night; });
+  return (city.heritage = mats);
+}
+const MONG = (list) => { const g = mergeGeometries(list.map((p) => p.index ? p.toNonIndexed() : p)); g.computeVertexNormals(); return g; };
+const limb = (a, b, r0, r1 = r0, seg = 7) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length(), g = new THREE.CylinderGeometry(r1, r0, L, seg); g.translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())); g.translate(A.x, A.y, A.z); return g; };
+const ball = (r, x, y, z, sx = 1, sy = 1, sz = 1, det = 1) => { const g = new THREE.IcosahedronGeometry(r, det); g.scale(sx, sy, sz); g.translate(x, y, z); return g; };
+const boxg = (w, hh, d, x, y, z, rx = 0) => { const g = new THREE.BoxGeometry(w, hh, d); if (rx) g.rotateX(rx); g.translate(x, y, z); return g; };
+// a seated guardian lion in the temple manner: upright chest, curled mane, open jaws (about 2.4 m high at scale 1)
+function lionGeometry() {
+  const P = [];
+  P.push(ball(0.62, 0, 0.55, -0.5, 1, 0.85, 1.15));                       // haunches
+  P.push(limb([0, 0.55, -0.4], [0, 1.45, 0.12], 0.46, 0.4, 10));          // body
+  P.push(ball(0.66, 0, 1.62, 0.2, 1.08, 1.12, 0.92, 1));                  // mane
+  for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; P.push(ball(0.16, Math.cos(a) * 0.62, 1.68 + Math.sin(a) * 0.62, 0.32, 1, 1, 0.8, 0)); } // curls
+  P.push(boxg(0.56, 0.52, 0.56, 0, 1.86, 0.66)); P.push(boxg(0.36, 0.22, 0.32, 0, 1.78, 0.98)); P.push(boxg(0.32, 0.1, 0.28, 0, 1.6, 0.92, 0.25)); // head, snout, jaw
+  P.push(ball(0.08, 0.16, 2.0, 0.93, 1, 1, 1, 0), ball(0.08, -0.16, 2.0, 0.93, 1, 1, 1, 0));   // brows
+  for (const s of [-1, 1]) { P.push(limb([s * 0.24, 0.05, 0.5], [s * 0.24, 1.25, 0.32], 0.15, 0.17)); P.push(boxg(0.26, 0.16, 0.36, s * 0.24, 0.08, 0.6)); P.push(boxg(0.3, 0.18, 0.5, s * 0.38, 0.09, -0.15)); P.push(ball(0.09, s * 0.22, 2.16, 0.55, 1, 1, 1, 0)); }
+  P.push(limb([0, 0.25, -1.05], [0, 0.9, -1.12], 0.06, 0.05), limb([0, 0.9, -1.12], [0, 1.25, -0.9], 0.05, 0.05), ball(0.13, 0, 1.3, -0.86, 1, 1, 1, 0));
+  return MONG(P);
+}
+// a horse, walking or galloping; with a rider who raises a sword when `rider` is set (about 2.6 m to the ears)
+function horseGeometry(pose = 'walk', rider = false) {
+  const P = [], g = pose === 'gallop';
+  P.push(limb([0, 1.55, -0.75], [0, 1.6, 0.7], 0.46, 0.5, 10)); P.push(ball(0.5, 0, 1.55, -0.72, 1, 1, 1)); P.push(ball(0.52, 0, 1.6, 0.66, 1, 1.05, 1));
+  P.push(limb([0, 1.75, 0.85], [0, g ? 2.35 : 2.55, g ? 1.35 : 1.2], 0.3, 0.2, 8));
+  P.push(limb([0, g ? 2.4 : 2.6, g ? 1.35 : 1.18], [0, g ? 2.05 : 2.2, g ? 1.95 : 1.75], 0.17, 0.12, 6));
+  P.push(boxg(0.06, 0.2, 0.08, 0.08, g ? 2.55 : 2.75, g ? 1.35 : 1.2), boxg(0.06, 0.2, 0.08, -0.08, g ? 2.55 : 2.75, g ? 1.35 : 1.2));
+  P.push(boxg(0.06, 0.55, 0.3, 0, g ? 2.2 : 2.35, g ? 1.05 : 0.95));     // mane crest
+  const legs = g ? [[0.22, 0.85, [0.22, 1.1, 1.55]], [-0.22, 0.85, [-0.22, 1.25, 1.35]], [0.22, -0.8, [0.22, 0.2, -1.45]], [-0.22, -0.8, [-0.22, 0.35, -1.6]]]
+    : [[0.22, 0.85, [0.22, 0.0, 0.95]], [-0.22, 0.85, [-0.22, 0.25, 1.25]], [0.22, -0.8, [0.22, 0.0, -0.85]], [-0.22, -0.8, [-0.22, 0.0, -0.95]]];
+  legs.forEach(([x, z, foot]) => { const knee = [x, (1.3 + foot[1]) / 2 + 0.1, (z + foot[2]) / 2 + (z > 0 ? 0.08 : -0.08)]; P.push(limb([x, 1.35, z], knee, 0.14, 0.1), limb(knee, foot, 0.09, 0.08), ball(0.1, foot[0], foot[1] + 0.05, foot[2], 1, 0.7, 1.2, 0)); });
+  P.push(limb([0, 1.65, -1.15], [0, g ? 1.5 : 0.75, g ? -1.9 : -1.4], 0.12, 0.06));
+  if (rider) {
+    for (const s of [-1, 1]) P.push(limb([s * 0.3, 2.05, 0.05], [s * 0.5, 1.45, 0.25], 0.12, 0.1), limb([s * 0.5, 1.45, 0.25], [s * 0.45, 1.05, 0.1], 0.09, 0.08));
+    P.push(limb([0, 2.05, 0], [0, 2.85, 0.1], 0.27, 0.24, 9), ball(0.18, 0, 3.08, 0.12, 1, 1.1, 1), limb([0, 3.12, 0.1], [0, 3.32, 0.1], 0.2, 0.17, 10), ball(0.08, 0.05, 3.34, -0.02, 1, 1, 1, 0));
+    P.push(limb([0.26, 2.75, 0.1], [0.42, 3.25, 0.32], 0.08), limb([0.42, 3.25, 0.32], [0.45, 3.75, 0.5], 0.07), boxg(0.05, 1.2, 0.03, 0.47, 4.35, 0.6));  // raised sword arm
+    P.push(limb([-0.26, 2.75, 0.1], [-0.3, 2.3, 0.45], 0.08), limb([-0.3, 2.3, 0.45], [-0.12, 2.15, 0.75], 0.07));                                       // rein hand
+    P.push(limb([0, 2.7, -0.08], [0, 1.9, -0.45], 0.24, 0.32, 8));    // cloak
+  }
+  return MONG(P);
+}
+function buildCivicMonuments(city, Q) {
+  const { scene, ground } = city, h = ground.h, M = heritageMaterials(city), mats = city.mats;
+  const AX = (th, r, lat = 0) => { const [x, z] = polar(r, th), n = [Math.cos(th * D2R), Math.sin(th * D2R)]; return [x + n[0] * lat, z + n[1] * lat]; };
+  const put = (geo, mat, x, y, z, ry = 0, s = 1, shadow = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.scale.setScalar(s); m.castShadow = shadow && Q.shadows; m.receiveShadow = Q.shadows; scene.add(m); return m; };
+  const outward = (th) => Math.PI - th * D2R; // local +z points away from the Assembly along bearing th
+  const lionG = lionGeometry(), lions = [];
+  const lionOn = (th, r, lat, s = 1.7, faceOut = true) => { const [x, z] = AX(th, r, lat), y = h(x, z);
+    lions.push([x, y + 2.6, z, faceOut ? outward(th) : outward(th) + Math.PI, s]);
+    put(boxg(2.6, 2.2, 3.8, 0, 1.1, 0), M.carved, x, y, z, outward(th)); put(boxg(3.0, 0.4, 4.2, 0, 2.4, 0), M.sandstone, x, y, z, outward(th)); };
+  /* --- Koshal Lion Gate on the north avenue */
+  { const th = 0, r = 520, [gx, gz] = AX(th, r), y = h(gx, gz), ry = outward(th), grp = new THREE.Group(); grp.position.set(gx, y, gz); grp.rotation.y = ry; scene.add(grp);
+    const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = Q.shadows; m.receiveShadow = Q.shadows; grp.add(m); return m; };
+    for (const s of [-1, 1]) { const x = s * 29;
+      add(boxg(12, 4, 12, x, 2, 0), M.sandstone); add(boxg(9, 26, 9, x, 17, 0), M.carved); add(boxg(10.4, 1.4, 10.4, x, 30.7, 0), M.sandstone);
+      for (let k = 0; k < 5; k++) add(boxg(9.6 - k * 1.7, 1.3, 9.6 - k * 1.7, x, 32.1 + k * 1.6, 0), M.sandstone);
+      add(ball(1.5, x, 41.2, 0, 1, 0.55, 1, 1), M.sandstone); add(limb([x, 41.8, 0], [x, 45.5, 0], 0.9, 0.25, 10), M.gold); add(ball(0.5, x, 45.9, 0, 1, 1, 1, 1), M.gold); }
+    add(boxg(68, 6, 7, 0, 29, 0), M.carved); add(boxg(70, 1.2, 8, 0, 32.6, 0), M.sandstone);
+    for (let k = -3; k <= 3; k++) add(boxg(2.4, 3, 2.4, k * 7, 34.7, 0), M.sandstone);
+    const plaque = canvasTex(1024, 192, (g) => { g.fillStyle = '#5a2a14'; g.fillRect(0, 0, 1024, 192); g.strokeStyle = '#e8c070'; g.lineWidth = 8; g.strokeRect(10, 10, 1004, 172); g.fillStyle = '#f2d38a'; g.font = 'bold 84px serif'; g.textAlign = 'center'; g.fillText('କୋଶଲ  ·  KOSHAL', 512, 125); }, { clamp: true });
+    plaque.colorSpace = THREE.SRGBColorSpace;
+    for (const f of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(26, 4.9), new THREE.MeshStandardMaterial({ map: plaque, roughness: 0.5, metalness: 0.3, emissive: 0xffffff, emissiveMap: plaque, emissiveIntensity: 0.15 })); p.position.set(0, 29, f * 3.55); if (f < 0) p.rotation.y = Math.PI; grp.add(p); }
+    for (const s of [-1, 1]) for (const d of [13, 29]) { lionOn(th, r + d, s * 24, 1.8); lionOn(th, r - d + 4, s * 24, 1.8, false); }
+    city.reserve(gx, gz, 46); [r + 29, r - 25].forEach((rr) => { const [x, z] = AX(th, rr); city.reserve(x, z, 30); });
+    city.labels.push({ id: 'liongate', name: 'Koshal Lion Gate', or: 'କୋଶଲ ସିଂହଦ୍ୱାର୍', p: [gx, y + 60, gz], cam: [AX(th, r + 120, 45)[0], y + 38, AX(th, r + 120, 45)[1]], text: 'The ceremonial north entrance to the Assembly district: two carved sandstone towers with stepped tops and gold finials carry a lintel with the name of Koshal, guarded by eight bronze lions on carved plinths.' });
+  }
+  // lion pairs at the east, west and south gates
+  [90, 180, 270].forEach((th) => { for (const s of [-1, 1]) lionOn(th, 548, s * 25, 1.6); const [x, z] = AX(th, 548); city.reserve(x, z, 34); });
+  /* --- musical fountain and lotus channels on the north axis */
+  { const th = 0, r = 455, [fx, fz] = AX(th, r), y = h(fx, fz) + 0.3;
+    put(new THREE.CylinderGeometry(24, 24.6, 1.1, 64, 1, true), M.sandstone, fx, y, fz); put(new THREE.TorusGeometry(24.3, 0.6, 6, 64).rotateX(Math.PI / 2), M.sandstone, fx, y + 0.55, fz);
+    const water = put(new THREE.CircleGeometry(24, 64).rotateX(-Math.PI / 2), M.pool, fx, y + 0.25, fz, 0, 1, false); water.receiveShadow = false;
+    put(new THREE.CylinderGeometry(4, 5, 1.6, 24), M.carved, fx, y + 0.4, fz); put(ball(1.6, 0, 0, 0, 1, 0.5, 1, 1), M.gold, fx, y + 1.5, fz);
+    const nJ = Q.low ? 40 : 76, jets = new THREE.InstancedMesh((() => { const g = new THREE.CylinderGeometry(0.08, 0.32, 1, 6, 1, true); g.translate(0, 0.5, 0); return g; })(), M.jet, nJ); jets.frustumCulled = false; scene.add(jets);
+    const spots = []; for (let i = 0; i < nJ; i++) { const ring = i < 8 ? 0 : i < 32 ? 1 : 2, n = ring === 0 ? 8 : ring === 1 ? 24 : nJ - 32, j = ring === 0 ? i : ring === 1 ? i - 8 : i - 32, rr = [2.2, 10, 19][ring], a = j / n * TAU; spots.push([fx + Math.cos(a) * rr, fz + Math.sin(a) * rr, ring, a]); }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
+    city.movers.push(() => { const t = city.time, beat = Math.floor(t / 6) % 4, n = city.night || 0;
+      spots.forEach(([x, z, ring, a], i) => { let hgt;
+        if (beat === 0) hgt = ring === 0 ? 14 + 4 * Math.sin(t * 2) : 3 + 2.5 * Math.sin(t * 3 - ring);
+        else if (beat === 1) hgt = 2 + 7 * Math.max(0, Math.sin(t * 2.2 - a * 3));
+        else if (beat === 2) hgt = ring === 2 ? 6 + 3 * Math.sin(t * 4 + a * 6) : ring === 0 ? 4 : 9 + 3 * Math.sin(t * 3);
+        else hgt = 1 + 10 * Math.abs(Math.sin(t * 1.6 + ring * 1.1));
+        sc.set(1, Math.max(0.3, hgt), 1); m4.compose(v.set(x, y + 0.3, z), q, sc); jets.setMatrixAt(i, m4);
+        c.setHSL(((a / TAU) + t * 0.05 + ring * 0.2) % 1, 0.8 * n, 0.65 + 0.25 * (1 - n)); jets.setColorAt(i, c); });
+      jets.instanceMatrix.needsUpdate = true; if (jets.instanceColor) jets.instanceColor.needsUpdate = true; M.jet.opacity = 0.45 + 0.35 * n; });
+    // lotus pads and flowers in the water channel and the fountain
+    const pads = [], flowers = [], rl = rng(77); for (let i = 0; i < (Q.low ? 120 : 320); i++) { let x, z; if (i % 3 === 0) { const a = rl() * TAU, rr = 12 + rl() * 10; x = fx + Math.cos(a) * rr; z = fz + Math.sin(a) * rr; } else { const rr = R.plaza + 10 + rl() * (R.garden - R.plaza - 24); if (Math.abs(rr - r) < 26) continue; [x, z] = AX(th, rr, (rl() - 0.5) * 5); } pads.push([x, z]); if (rl() < 0.35) flowers.push([x, z]); }
+    const padG = new THREE.CircleGeometry(0.7, 10, 0.3, TAU - 0.6).rotateX(-Math.PI / 2), flG = (() => { const P = []; for (let k = 0; k < 8; k++) { const p = new THREE.ConeGeometry(0.16, 0.5, 4); p.rotateX(0.6); p.translate(0, 0.25, 0.12); p.rotateY(k / 8 * TAU); P.push(p); } return MONG(P); })();
+    const ip = new THREE.InstancedMesh(padG, M.lotusPad, pads.length), iflo = new THREE.InstancedMesh(flG, M.lotus, flowers.length);
+    pads.forEach(([x, z], i) => { m4.compose(v.set(x, h(x, z) + 0.36, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rl() * TAU), sc.setScalar(0.7 + rl() * 0.8)); ip.setMatrixAt(i, m4); });
+    flowers.forEach(([x, z], i) => { m4.compose(v.set(x + 0.2, h(x, z) + 0.38, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rl() * TAU), sc.setScalar(0.8 + rl() * 0.5)); iflo.setMatrixAt(i, m4); });
+    scene.add(ip, iflo); city.reserve(fx, fz, 30);
+    city.labels.push({ id: 'fountain', name: 'Musical fountain', or: 'ସଙ୍ଗୀତ ଫୁଆରା', p: [fx, y + 25, fz], cam: [fx + 70, y + 34, fz + 60], text: 'A round fountain where the north avenue meets the garden path. Its jets dance in changing patterns and turn to colour after dark, and lotus flowers float in the water channels on either side.', minor: true });
+  }
+  /* --- reflection pools on the south avenue */
+  { const th = 180; for (const s of [-1, 1]) { const pts = resample([AX(th, R.podium + 30, s * 11), AX(th, R.plaza - 18, s * 11)], 6, false);
+      const pool = new THREE.Mesh(ribbon(pts, false, -3.6, 3.6, h, 0.32, 8), M.mirror); pool.receiveShadow = false; scene.add(pool);
+      const rimG = []; for (const e of [-1, 1]) rimG.push(ribbon(pts, false, e * 3.6 - 0.5, e * 3.6 + 0.5, h, 0.5, 4)); const rim = new THREE.Mesh(mergeGeometries(rimG), M.granite); rim.receiveShadow = Q.shadows; scene.add(rim); }
+    const [px, pz] = AX(th, 270); city.labels.push({ id: 'reflection', name: 'Reflection Court', p: [px, h(px, pz) + 20, pz], cam: [AX(th, R.plaza + 20, 25)[0], h(px, pz) + 16, AX(th, R.plaza + 20, 25)[1]], text: 'Two long, still pools on the south avenue mirror the Assembly and its spire.', minor: true }); }
+  /* --- seven horses fountain on the south axis */
+  { const th = 180, r = 455, [sx, sz] = AX(th, r), y = h(sx, sz) + 0.3;
+    put(new THREE.CylinderGeometry(19, 19.5, 1.1, 56, 1, true), M.sandstone, sx, y, sz); put(new THREE.CircleGeometry(19, 56).rotateX(-Math.PI / 2), M.pool, sx, y + 0.25, sz, 0, 1, false);
+    put(ball(5, 0, 0, 0, 1, 0.45, 1, 1), M.sandstone, sx, y + 0.6, sz);
+    const hg = horseGeometry('gallop'), base = outward(th);
+    for (let i = 0; i < 7; i++) { const a = base + (i - 3) * 0.3, rr = 5 + Math.abs(i - 3) * 1.6, x = sx + Math.sin(a) * rr, z = sz + Math.cos(a) * rr; put(hg, M.bronze, x, y + 0.9 + (3 - Math.abs(i - 3)) * 0.5, z, a, 2.3); }
+    const spray = new THREE.InstancedMesh((() => { const g = new THREE.ConeGeometry(0.5, 1, 8, 1, true); g.translate(0, 0.5, 0); return g; })(), M.jet, 14); spray.frustumCulled = false; scene.add(spray);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    city.movers.push(() => { for (let i = 0; i < 14; i++) { const a = i / 14 * TAU, hh = 2.5 + 1.2 * Math.sin(city.time * 2 + i); sc.set(1, hh, 1); m4.compose(v.set(sx + Math.sin(a) * 15, y + 0.3, sz + Math.cos(a) * 15), q, sc); spray.setMatrixAt(i, m4); } spray.instanceMatrix.needsUpdate = true; });
+    city.reserve(sx, sz, 26);
+    city.labels.push({ id: 'horses', name: 'Seven Horses fountain', p: [sx, y + 18, sz], cam: [sx + 45, y + 18, sz + 40], text: 'Seven galloping bronze horses burst from a rock in a round fountain, after the sun-chariot horses of Odisha\'s temple art.', minor: true });
+  }
+  /* --- Veer Surendra Sai memorial at the south gate */
+  { const th = 180, r = 506, [vx, vz] = AX(th, r), y = h(vx, vz), ry = outward(th);
+    put(boxg(22, 1.2, 18, 0, 0.6, 0), M.granite, vx, y, vz, ry); put(boxg(16, 2.4, 12, 0, 2.4, 0), M.sandstone, vx, y, vz, ry); put(boxg(12, 5, 8, 0, 6.1, 0), M.carved, vx, y, vz, ry); put(boxg(13, 0.8, 9, 0, 9, 0), M.sandstone, vx, y, vz, ry);
+    const pl = canvasTex(1024, 256, (g) => { g.fillStyle = '#3a2412'; g.fillRect(0, 0, 1024, 256); g.strokeStyle = '#d8b060'; g.lineWidth = 6; g.strokeRect(8, 8, 1008, 240); g.fillStyle = '#f0d590'; g.textAlign = 'center'; g.font = 'bold 76px serif'; g.fillText('VEER SURENDRA SAI', 512, 120); g.font = '48px serif'; g.fillText('1809 – 1884', 512, 196); }, { clamp: true });
+    pl.colorSpace = THREE.SRGBColorSpace;
+    const pm = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshStandardMaterial({ map: pl, metalness: 0.4, roughness: 0.4, emissive: 0xffffff, emissiveMap: pl, emissiveIntensity: 0.12 })); pm.rotation.y = ry; const f = [Math.sin(ry), Math.cos(ry)]; pm.position.set(vx + f[0] * 4.06, y + 6.2, vz + f[1] * 4.06); scene.add(pm);
+    put(horseGeometry('walk', true), M.bronze, vx, y + 9.4, vz, ry, 2.3);
+    // an eternal flame in front
+    const [ex, ez] = AX(th, r + 16), ey = h(ex, ez); put(new THREE.CylinderGeometry(1.6, 2, 1.2, 16), M.carved, ex, ey + 0.6, ez); const fl = put(new THREE.ConeGeometry(0.6, 2.2, 10, 1, true), M.flame, ex, ey + 2.2, ez, 0, 1, false);
+    city.movers.push(() => { const t = city.time; fl.scale.set(1 + 0.15 * Math.sin(t * 13), 1 + 0.25 * Math.sin(t * 9.3) + 0.1 * Math.sin(t * 21), 1 + 0.15 * Math.cos(t * 11)); });
+    city.reserve(vx, vz, 24); city.reserve(ex, ez, 6);
+    city.labels.push({ id: 'surendrasai', name: 'Veer Surendra Sai memorial', or: 'ବୀର ସୁରେନ୍ଦ୍ର ସାଏ', p: [vx, y + 32, vz], cam: [AX(th, r + 70, 30)[0], y + 20, AX(th, r + 70, 30)[1]], text: 'An equestrian statue of Veer Surendra Sai (1809–1884), who led the long struggle against British rule from Sambalpur, on a carved sandstone pedestal at the south gate, with an eternal flame before it.' });
+  }
+  /* --- Koshal Unity Plaza: eleven district pillars on the east axis */
+  { const th = 90, r = 455, [ux, uz] = AX(th, r), y = h(ux, uz), names = ['Athmallik', 'Balangir', 'Bargarh', 'Boudh', 'Deogarh', 'Jharsuguda', 'Kalahandi', 'Nuapada', 'Sambalpur', 'Subarnapur', 'Sundargarh'];
+    const disc = put(new THREE.CircleGeometry(36, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: city.mats.granite ? city.mats.granite.map : null, color: 0xd9cbb4, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), ux, y + 0.2, uz, 0, 1, false); disc.receiveShadow = Q.shadows;
+    if (typeof saptaTexture === 'function') { const st = saptaTexture(); const e = put(new THREE.CircleGeometry(9, 4).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: st, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), ux, y + 0.25, uz, Math.PI / 4, 1, false); }
+    const shaft = new THREE.CylinderGeometry(0.95, 1.1, 13, 16); shaft.translate(0, 6.5, 0); { const u = shaft.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 2, u.getY(i) * 2.5); }
+    const capital = MONG([limb([0, 13, 0], [0, 14.4, 0], 1.0, 1.8, 16), ball(1.9, 0, 14.6, 0, 1, 0.3, 1, 1), boxg(3.2, 0.6, 3.2, 0, 15.1, 0)]);
+    const finial = MONG([ball(1.0, 0, 16.1, 0, 1, 0.5, 1, 1), limb([0, 16.4, 0], [0, 18.6, 0], 0.62, 0.12, 10), ball(0.32, 0, 18.8, 0, 1, 1, 1, 1)]);
+    names.forEach((nm, i) => { const a = i / 11 * TAU, x = ux + Math.sin(a) * 27, z = uz + Math.cos(a) * 27, gy = h(x, z), face = a;
+      put(boxg(3.4, 2.2, 3.4, 0, 1.1, 0), M.sandstone, x, gy, z, face); put(shaft, M.carved, x, gy + 2.2, z, face); put(capital, M.sandstone, x, gy + 2.2, z, face); put(finial, M.gold, x, gy + 2.2, z, face);
+      const tx = canvasTex(512, 128, (g) => { g.fillStyle = '#4a2c16'; g.fillRect(0, 0, 512, 128); g.strokeStyle = '#d8b060'; g.lineWidth = 5; g.strokeRect(6, 6, 500, 116); g.fillStyle = '#f2d48c'; g.font = 'bold 54px serif'; g.textAlign = 'center'; g.fillText(nm, 256, 84); }, { clamp: true }); tx.colorSpace = THREE.SRGBColorSpace;
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshStandardMaterial({ map: tx, roughness: 0.5, metalness: 0.3 })); const fx2 = Math.sin(face), fz2 = Math.cos(face); p.position.set(x - fx2 * 1.72, gy + 1.3, z - fz2 * 1.72); p.rotation.y = face + Math.PI; scene.add(p); });
+    city.reserve(ux, uz, 42);
+    city.labels.push({ id: 'unity', name: 'Koshal Unity Plaza', or: 'କୋଶଲ ଏକତା ଚଉକ୍', p: [ux, y + 30, uz], cam: [ux + 70, y + 40, uz + 60], text: 'Eleven carved sandstone pillars with lotus capitals and gold finials stand in a ring, one for each district of the proposed state, around the Saptapari motif of the Koshal emblem.' });
+  }
+  /* --- all the lions as one instanced bronze mesh */
+  const li = new THREE.InstancedMesh(lionG, M.bronze, lions.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  lions.forEach(([x, y, z, ry, s], i) => { m4.compose(v.set(x, y, z), q.setFromAxisAngle(up, ry), sc.setScalar(s)); li.setMatrixAt(i, m4); }); li.castShadow = Q.shadows; li.receiveShadow = Q.shadows; scene.add(li);
+  city.lionCount = lions.length;
+}
+
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
@@ -1689,7 +1875,7 @@ function buildTrees(city, Q) {
   for (let k = 0; k < 12; k++) for (let r = R.inner + 30; r < R.outer - 20; r += 9) for (const o of [-9, 0, 9]) { const a = k * 30 + 15 + (o / r) / D2R, [x, z] = polar(r + (rnd() - 0.5) * 5, a); if (free(x, z, 3)) put(rnd() < 0.2 ? 'wide' : 'round', x, z, 3.6 + rnd() * 2.6); }
   // public garden
   for (let i = 0; i < (Q.low ? 700 : 1300); i++) { const r = R.plaza + 12 + rnd() * (R.garden - R.plaza + 30), a = rnd() * 360, [x, z] = polar(r, a); if (Math.abs(r - 455) < 9) continue; if (free(x, z, 3)) put(rnd() < 0.15 ? 'tall' : rnd() < 0.3 ? 'wide' : 'round', x, z, 3.8 + rnd() * 2.8); }
-  for (let k = 0; k < 4; k++) for (let r = R.plaza + 10; r < R.garden; r += 14) for (const sd of [-1, 1]) { const a = k * 90 + sd * (27 / r) / D2R, [x, z] = polar(r, a); put('tall', x, z, 4.6); }
+  for (let k = 0; k < 4; k++) for (let r = R.plaza + 10; r < R.garden; r += 14) for (const sd of [-1, 1]) { const a = k * 90 + sd * (27 / r) / D2R, [x, z] = polar(r, a); if (!city.blocked(x, z, 2, { trees: true })) put('tall', x, z, 4.6); }
   // riverfront promenade
   { const C = CORRIDOR(), F = frames(C, false); for (let i = 0; i < C.length; i += 1) for (const sd of [-1, 1]) { const o = sd * (RIVER_HALF + 22 + (i % 2) * 14), x = C[i][0] + F.N[i][0] * o, z = C[i][1] + F.N[i][1] * o; if (free(x, z, 3)) put(i % 5 === 0 ? 'palm' : 'round', x, z, 4 + rnd() * 1.5); } }
   // neighbourhood pocket trees between buildings
@@ -1851,6 +2037,7 @@ function createCity(canvas, opts = {}) {
     x>=Math.min(a,c)-extra && x<=Math.max(a,c)+extra && z>=Math.min(b,d)-extra && z<=Math.max(b,d)+extra);
   buildStatic(city, Q);
   buildInfra(city, Q);
+  buildCivicMonuments(city, Q);
   opts.projects?.place(city);
   buildNeighbourhoods(city, Q);
   buildBeach(city);
@@ -2730,6 +2917,11 @@ function tourShots(city,L) {
     { name: 'The Assembly', sub: 'A rekha spire over a colonnaded hall, on a stepped laterite podium', dur: 12, fn: orbit([0, 0], 360, 290, 130, 70, 25, 85, 55) },
     { name: 'Elephant Court', sub: 'Bronze guardians flank a reflecting pool on the Assembly terrace', dur: 9, fn: orbit([0,0], 155, 132, 21, 13, 130, 140, 15) },
     { name: 'The civic square', sub: 'Civic pavilions with pidha roofs and a shaded ceremonial axis', dur: 11, fn: (t) => { const r = lerp(560, 230, ease(t)); return { p: V(0, h(0, r) + lerp(22, 30, t), r), l: V(0, h(0, 0) + 50, 0) }; } },
+    { id: 'liongate', name: 'Koshal Lion Gate', sub: 'Carved sandstone towers and eight bronze lions at the north entrance', dur: 11, fn: (t) => { const r = lerp(640, 556, ease(t)), [x, z] = polar(r, 0), [gx, gz] = polar(500, 0); return { p: V(x + lerp(30, 8, t), h(x, z) + lerp(26, 9, ease(t)), z), l: V(gx, h(gx, gz) + lerp(22, 18, t), gz) }; } },
+    { id: 'fountain', name: 'The musical fountain', sub: 'Dancing jets and lotus channels on the north avenue', dur: 11, night: true, fn: orbit(polar(455, 0), 72, 54, 26, 16, 150, 220, 5) },
+    { id: 'unity', name: 'Koshal Unity Plaza', sub: 'Eleven pillars, one for each district, round the Saptapari emblem', dur: 11, fn: orbit(polar(455, 90), 86, 58, 42, 20, 20, 110, 9) },
+    { id: 'surendrasai', name: 'Veer Surendra Sai memorial', sub: 'An equestrian statue and eternal flame at the south gate', dur: 11, fn: orbit(polar(506, 180), 62, 40, 22, 12, 120, 230, 16) },
+    { id: 'horses', name: 'Seven Horses and the Reflection Court', sub: 'Bronze horses in a fountain, and still pools that mirror the Assembly', dur: 11, fn: (t) => { const r = lerp(520, 300, ease(t)), [x, z] = polar(r, 180); return { p: V(x + 18, h(x, z) + lerp(20, 14, t), z), l: V(0, h(0, 0) + 45, 0) }; } },
     { name: 'The city tram', sub: 'Trams run on the inner ring, with stops at every boulevard', dur: 11, fn: (t) => { const p = city.trackers.tram ? city.trackers.tram() : V(0, 0, -R.inner), yaw = p.userData ? p.userData.yaw : 0, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 34 + fz * 22, p.y + 13, p.z - fz * 34 - fx * 22), l: V(p.x + fx * 30, p.y + 2, p.z + fz * 30) }; } },
     { name: 'Hira Tower', sub: 'A diamond crown beside Central station', dur: 12, fn: (t) => { const c = HIRA_TOWER, a = lerp(120, 200, t) * D2R, gy = h(c[0], c[1]); return { p: V(c[0] + Math.sin(a) * 210, gy + lerp(40, 330, ease(t)), c[1] - Math.cos(a) * 210), l: V(c[0], gy + lerp(120, 250, t), c[1]) }; } },
     { name: 'Central station', sub: 'A field of folded white diamonds over the concourse, each with a Saptapari skylight', dur: 13, fn: (t) => { const SI = stationInfo(), c = SI.world(0, 0), a = lerp(200, 290, t) * D2R, gy = h(c[0], c[1]), r = lerp(420, 300, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(150, 95, ease(t)), c[1] - Math.cos(a) * r), l: V(c[0], gy + 18, c[1]) }; } },
