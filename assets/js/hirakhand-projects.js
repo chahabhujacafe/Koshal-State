@@ -755,15 +755,29 @@ function tourDock({stage,shots,L,jump,playback,open}){
   rail.setAttribute('aria-label',t('Featured tour stops','ସହର୍‌ର୍ ଜାଗା'));
   const stops=[];
   let index=0,free=false,dark=false;
+  // One Overview tile; every other stop that isn't a featured project is listed by name under the 3D view.
+  const extra=[];
   for(const [i,s] of shots.entries()){
     if(!s.id)continue;
     const project=all.find(p=>p.id===s.id);
+    if(!project&&i!==0){extra.push([i,s]);continue;}
     const label=project?project.short[L]:t('Overview','ସହର୍');
     const tile=btn('htTile',label,null,()=>jump(i),true);
     const img=node('img','');img.src=src(project);img.alt='';
     tile.dataset.stop=s.id;
     tile.append(img,node('span','',label));
     rail.append(tile);stops.push({i,tile});
+  }
+  const moreStops=[];
+  if(extra.length){
+    const list=node('div','htMoreList');
+    for(const [i,s] of extra){
+      const b=btn('htMoreStop',s.name,'pin',()=>{jump(i);stage.scrollIntoView({behavior:'smooth',block:'nearest'});});
+      list.append(b);moreStops.push({i,tile:b});
+    }
+    const section=node('section','htMore',node('h2','',t('More stops on the tour','ଆହୁରି ଜାଗା')),list);
+    section.setAttribute('aria-label',t('More stops on the tour','ଆହୁରି ଜାଗା'));
+    stage.insertAdjacentElement('afterend',section);
   }
   // Retain the original scene controls and race link in the options panel.
   fly.hidden=full.hidden=true;
@@ -799,12 +813,13 @@ function tourDock({stage,shots,L,jump,playback,open}){
     tag.textContent=free?t('Hirakhand  /  Free exploration','ହୀରାଖଣ୍ଡ  /  ନିଜେ ବୁଲୁନ୍'):
       t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା');
     photo.hidden=free||!shots[index].id||index===0;
-    for(const {i,tile} of stops)pressed(tile,!free&&i===index);
+    for(const {i,tile} of stops.concat(moreStops))pressed(tile,!free&&i===index);
   }
   function shot(i){
     index=i;
     counter.textContent=String(i+1).padStart(2,'0')+' / '+shots.length;
     photo.hidden=!shots[i].id||i===0;
+    for(const item of moreStops)pressed(item.tile,item.i===i);
     for(const item of stops){
       const on=item.i===i;
       pressed(item.tile,on);

@@ -160,3 +160,11 @@ body:has(.hpLarge){overflow:hidden}
  .htTour:fullscreen .hkCaption span{display:none}
  .htTour:fullscreen .hkBar{max-height:calc(100% - 76px);overflow:auto}
 }
+
+.htMore{margin:18px 0 6px}
+.htMore h2{font-size:1.05rem;margin:0 0 10px;color:var(--ink,#0b302c)}
+.htMoreList{display:flex;flex-wrap:wrap;gap:8px}
+.htMoreStop{display:inline-flex;align-items:center;gap:7px;border:1px solid #0b302c26;background:#fff;color:#0b302c;border-radius:999px;padding:8px 14px;font:600 .86rem/1.2 inherit;cursor:pointer}
+.htMoreStop:hover{border-color:#0b302c66}
+.htMoreStop[aria-pressed=true]{background:#0b302c;color:#f4f1e8;border-color:#0b302c}
+.htMoreStop svg{flex:none}
