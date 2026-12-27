@@ -106,11 +106,11 @@ async function crawl(port) {
     process.stdout.write('.');
   }
   process.stdout.write('\n');
-  return { pages, routes: new Set(pages.map(p => p.route)), w };
+  return { pages, routes: new Set(pages.map(p => p.route)), w, origin: 'http://127.0.0.1:' + port };
 }
 
 /* Turn the rendered page into plain HTML for search engines. */
-function cleanHtml(node, routes) {
+function cleanHtml(node, routes, origin) {
   node.querySelectorAll('script,canvas,iframe,noscript,dialog,template').forEach(e => e.remove());
   // 3D viewers can't start in the simulated browser; drop their status messages.
   for (const e of [...node.querySelectorAll('*')]) {
@@ -125,7 +125,10 @@ function cleanHtml(node, routes) {
     else a.setAttribute('href', BASE + '#' + h);
   }
   for (const img of node.querySelectorAll('img')) { img.setAttribute('loading', 'lazy'); img.setAttribute('decoding', 'async'); }
-  return node.innerHTML;
+  // Some scripts build absolute URLs from their own address; make them relative to the site again.
+  let html = node.innerHTML.split(origin + '/').join('');
+  html = html.replace(/assets\/(js|data|css)\/\.\.\//g, 'assets/');
+  return html;
 }
 
 function crumbs(page, byRoute) {
@@ -223,7 +226,7 @@ function notFound(tpl) {
 (async () => {
   const tpl = template();
   const srv = await serve(tpl);
-  const { pages, routes, w } = await crawl(srv.address().port);
+  const { pages, routes, w, origin } = await crawl(srv.address().port);
   srv.close();
   if (pages.length < 10) throw new Error('only ' + pages.length + ' pages rendered; nothing written');
   // remove pages from an earlier run that no longer exist
@@ -235,7 +238,7 @@ function notFound(tpl) {
     }
   }
   const byRoute = new Map(pages.map(p => [p.route, p]));
-  for (const p of pages) writePage(tpl, p, cleanHtml(p.node, routes), byRoute);
+  for (const p of pages) writePage(tpl, p, cleanHtml(p.node, routes, origin), byRoute);
   notFound(tpl);
   const urls = pages.map(p => '  <url><loc>' + esc(routeUrl(p.route)) + '</loc><lastmod>' + TODAY + '</lastmod></url>').join('\n');
   fs.writeFileSync(path.join(ROOT, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '\n</urlset>\n');
