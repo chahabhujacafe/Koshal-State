@@ -70,9 +70,9 @@ function ringPose(r,a,offset=0){
   const yaw=Math.atan2(next[0]-x,next[1]-z);
   return [x+offset*Math.cos(yaw),z-offset*Math.sin(yaw),yaw];
 }
-const canalR=805, canalStart=237, canalEnd=264, canalWidth=24;
+const canalR=805, canalStart=237, canalEnd=345, canalWidth=24; // the city canal runs on round the west and north-west for the water metro
 function westCanal(x,z,m=0){
-  if(x>0 || z<0)return false;
+  if(x>0)return false;
   const a=bearingOf(x,z),pad=m/canalR/D2R;
   return Math.abs(Math.hypot(x,z)-canalR)<=canalWidth+m && a>=canalStart-pad && a<=canalEnd+pad;
 }
@@ -2989,6 +2989,130 @@ function buildWildlifeHaven(city, Q) {
   city.labels.push({ id: 'bigcats', name: 'Big cat habitats', p: [cx2, h(cx2, cz2) + 25, cz2], cam: [cx2 + 150, h(cx2, cz2) + 80, cz2 + 120], text: 'Four forest habitats with rock outcrops and water moats for tigers, lions and leopards, each with a glass viewing pavilion.', minor: true });
 }
 
+/* ================================================================ Hirakhand water metro
+   Three lines of electric water buses over the lake, the river and the city canal (now running on round the west
+   and north-west of the city between the first and second ring roads): floating stations with glass shelters,
+   the Assembly Pier, timber jetties along every shore with boats tied up, and boats out on the water. Routes are
+   found on a grid of open water so boats keep off the banks. */
+function waterMetroBoatGeometry(band) {
+  const P = [], c = (g, col) => colorize(g.index ? g.toNonIndexed() : g, col);
+  const hull = new THREE.BoxGeometry(5.8, 1.6, 22, 1, 1, 4); { const p = hull.attributes.position; for (let i = 0; i < p.count; i++) { const z = p.getZ(i), t = clamp((z - 5) / 6, 0, 1); p.setX(i, p.getX(i) * (1 - 0.72 * t * t)); if (p.getY(i) < 0) p.setX(i, p.getX(i) * 0.82); } } hull.translate(0, 0.5, 0); P.push(c(hull, [0.96, 0.97, 0.98]));
+  const bd = new THREE.BoxGeometry(5.9, 0.45, 18); bd.translate(0, 1.05, -1.4); P.push(c(bd, band));
+  const cab = new THREE.BoxGeometry(5, 1.7, 14); cab.translate(0, 2.15, -2); P.push(c(cab, [0.1, 0.16, 0.2]));
+  const posts = []; for (const x of [-2.45, 2.45]) for (let z = -8.5; z <= 4.5; z += 2.6) posts.push(boxg(0.16, 1.7, 0.16, x, 2.15, z)); P.push(c(MONG(posts), [0.95, 0.95, 0.95]));
+  const roof = new THREE.BoxGeometry(5.4, 0.3, 15.2); roof.translate(0, 3.1, -2); P.push(c(roof, [0.97, 0.97, 0.96]));
+  const sol = new THREE.BoxGeometry(4.6, 0.08, 12); sol.translate(0, 3.3, -2); P.push(c(sol, [0.12, 0.2, 0.42]));
+  return mergeGeometries(P);
+}
+function buildWaterMetro(city, Q) {
+  if (city.raceTrack) return;
+  const { scene, ground, mats } = city, h = ground.h, rnd = rng(6061), lvl = Q.level || (Q.low ? 'low' : 'high'), WL = (x, z) => h(x, z) - WATER_DROP;
+  /* --- a grid of open water */
+  const X0 = -3150, X1 = 4500, Z0 = -950, Z1 = 2250, CS = 14, NX = Math.ceil((X1 - X0) / CS), NZ = Math.ceil((Z1 - Z0) / CS), Cor = CORRIDOR();
+  const isWater = (x, z, m) => inLake(x, z, -m) || (x > -400 && x < 4500 && z > 200 && z < 1400 && distToPolyline(x, z, Cor) < RIVER_HALF - m) || canalDist(x, z) < 27 - m;
+  const bentRoad = (x, z, m) => { const r = Math.hypot(x, z), th = bearingOf(x, z); return RINGS.some((g) => Math.abs(r - lakeRadius(g.r, th)) < g.w / 2 + m); };
+  const nav = new Uint8Array(NX * NZ); // 0 land, 1 water near a bank, 2 open water
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = X0 + (i + 0.5) * CS, z = Z0 + (j + 0.5) * CS; if (isWater(x, z, 7)) nav[j * NX + i] = isWater(x, z, 18) ? 2 : 1; }
+  const cellOf = (x, z) => [clamp(Math.floor((x - X0) / CS), 0, NX - 1), clamp(Math.floor((z - Z0) / CS), 0, NZ - 1)];
+  const snap = (x, z) => { let [ci, cj] = cellOf(x, z), best = null, bd = 1e9; for (let r = 0; r < 40 && !best; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue; const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= NX || j >= NZ || nav[j * NX + i] < 1) continue; const d = di * di + dj * dj; if (d < bd) { bd = d; best = [i, j]; } } return best; };
+  const dist = new Float32Array(NX * NZ), prev = new Int32Array(NX * NZ), seen = new Int32Array(NX * NZ), done = new Int32Array(NX * NZ); let gen = 0;
+  const route = (a, b) => { // A* on the grid, then pull the string tight and round the corners
+    const s = snap(...a), t = snap(...b); if (!s || !t) return null; const S = s[1] * NX + s[0], T = t[1] * NX + t[0], ti = t[0], tj = t[1];
+    gen++; const hk = new Int32Array(64), hf = new Float32Array(64); let HK = hk, HF = hf, hn = 0;
+    const push = (k, f) => { if (hn >= HK.length) { const k2 = new Int32Array(HK.length * 2), f2 = new Float32Array(HK.length * 2); k2.set(HK); f2.set(HF); HK = k2; HF = f2; } let n = hn++; while (n > 0) { const p = (n - 1) >> 1; if (HF[p] <= f) break; HK[n] = HK[p]; HF[n] = HF[p]; n = p; } HK[n] = k; HF[n] = f; };
+    const pop = () => { const top = HK[0], lk = HK[--hn], lf = HF[hn]; let n = 0; for (;;) { const l = 2 * n + 1; if (l >= hn) break; const m = l + 1 < hn && HF[l + 1] < HF[l] ? l + 1 : l; if (HF[m] >= lf) break; HK[n] = HK[m]; HF[n] = HF[m]; n = m; } HK[n] = lk; HF[n] = lf; return top; };
+    const hu = (k) => Math.hypot(k % NX - ti, ((k / NX) | 0) - tj);
+    seen[S] = gen; dist[S] = 0; prev[S] = -1; push(S, hu(S)); const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]]; let found = S === T;
+    while (hn && !found) { const k = pop(); if (k === T) { found = true; break; } if (done[k] === gen) continue; done[k] = gen; const d = dist[k], i = k % NX, j = (k / NX) | 0; for (const [di, dj, w] of NB) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= NX || jj >= NZ) continue; const kk = jj * NX + ii, v = nav[kk]; if (!v || done[kk] === gen) continue; const nd = d + w * (v === 2 ? 1 : 3.5); if (seen[kk] !== gen || nd < dist[kk]) { seen[kk] = gen; dist[kk] = nd; prev[kk] = k; push(kk, nd + hu(kk)); } } }
+    if (!found) return null; const cells = []; for (let k = T; ; k = prev[k]) { cells.push([X0 + (k % NX + 0.5) * CS, Z0 + (((k / NX) | 0) + 0.5) * CS]); if (k === S || prev[k] < 0) break; } cells.reverse();
+    const clear = (p, q) => { const L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.ceil(L / 6); for (let i = 1; i < n; i++) { const [ci, cj] = cellOf(p[0] + (q[0] - p[0]) * i / n, p[1] + (q[1] - p[1]) * i / n); if (nav[cj * NX + ci] < 1) return false; } return true; };
+    const out = [a.slice()]; let k = 0; while (k < cells.length - 1) { let m = cells.length - 1; while (m > k + 1 && !clear(cells[k], cells[m])) m--; out.push(cells[m]); k = m; } out.push(b.slice());
+    let pts = resample(out, 8, false); for (let it = 0; it < 2; it++) { const o = [pts[0]]; for (let i = 0; i < pts.length - 1; i++) { const p = pts[i], q = pts[i + 1]; o.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]); } o.push(pts[pts.length - 1]); pts = o; }
+    return resample(pts, 6, false); };
+  /* --- stations: floating pontoons with a glass shelter and a gangway to the bank */
+  const Lc = { canal: [[0.13, 0.42, 0.85], '#2169d9'], lake: [[0.1, 0.62, 0.42], '#18a06b'], river: [[0.93, 0.5, 0.12], '#ee8020'] };
+  const stations = [], st = (name, x, z, lines) => { const c = snap(x, z); if (!c) return null; const p = [X0 + (c[0] + 0.5) * CS, Z0 + (c[1] + 0.5) * CS], s = { name, p, lines }; stations.push(s); return s; };
+  const pier = polar(R.inner + 128, 214), A = st('Assembly Pier', pier[0], pier[1], ['canal', 'lake', 'river']);
+  const canalSt = [250, 272, 296, 320, 342].map((b, i) => { const p = polar(canalR, b); return st(['Telkoi Ghat', 'Ring West', 'Bargarh Road', 'Ikat Bazaar', 'North Canal'][i], p[0], p[1], ['canal']); });
+  const bayN = (w) => [-w, bankAt(w, 0) + 55], bayS = (w) => [-w, bankAt(w, 1) - 55];
+  const lakeSt = [st('Lake Gardens', ...polar(1000, 197), ['lake']), st('Beach Steps', ...bayN(1500), ['lake']), st('Skyline Quay', ...bayN(2050), ['lake']), st('Bay Head', ...[-2650, (bankAt(2650, 0) + bankAt(2650, 1)) / 2 - 60], ['lake']), st('Haven Shore', ...bayS(2150), ['lake']), st('Garden Landing', ...bayS(1450), ['lake'])];
+  const C = Cor, fg = city.ferryGhat, riverSt = [st('Corridor West', ...C[Math.floor(C.length * 0.18)], ['river']), st('Station Ghat', ...C[Math.floor(C.length * 0.42)], ['river']), st('Corridor East', ...C[Math.floor(C.length * 0.68)], ['river']), fg ? st('Ferry Ghat', fg[0] - 30, fg[2] - 30, ['river']) : null, st('Canal Junction', ...CANAL()[Math.min(CANAL().length - 1, 60)], ['river'])];
+  const lineDefs = [{ id: 'canal', stops: [A, ...canalSt].filter(Boolean), loop: false }, { id: 'lake', stops: [A, ...lakeSt].filter(Boolean), loop: true }, { id: 'river', stops: [A, ...riverSt].filter(Boolean), loop: false }];
+  const lines = []; lineDefs.forEach((L) => { const seq = L.loop ? L.stops.concat([L.stops[0]]) : L.stops; let pts = [], marks = []; for (let i = 0; i < seq.length - 1; i++) { const r = route(seq[i].p, seq[i + 1].p); if (!r) continue; if (pts.length) r.shift(); pts = pts.concat(r); }
+    if (pts.length < 4) return; const P = pathLookup(resample(pts, 6, false)), tmp = [0, 0, 0, 0];
+    seq.forEach((s) => { let best = 0, bd = 1e9; for (let d = 0; d <= P.len; d += 6) { P.at(d, tmp); const e = Math.hypot(tmp[0] - s.p[0], tmp[1] - s.p[1]); if (e < bd) { bd = e; best = d; } } marks.push(best); });
+    if (!L.loop) marks.sort((a, b) => a - b); lines.push({ ...L, P, marks, col: Lc[L.id][0] }); });
+  city.waterMetro = { stations, lines };
+  const solid = [], timber = [], glass = [], roofs = [], glow = [], posts = [];
+  stations.forEach((s) => { let [x, z] = s.p; const y = WL(x, z);
+    // find the nearest bank to aim the gangway at, and lay the pontoon along it
+    let land = null; for (let r = 10; r < 260 && !land; r += 6) for (let a = 0; a < 32; a++) { const px = x + Math.cos(a / 32 * TAU) * r, pz = z + Math.sin(a / 32 * TAU) * r; if (!isWater(px, pz, -2)) { land = [px, pz]; break; } }
+    const dir = land ? Math.atan2(land[0] - x, land[1] - z) : 0, along = dir + Math.PI / 2; s.dir = dir;
+    const big = s === A, Lp = big ? 46 : 34, Wp = big ? 12 : 9; if (land) { const sh = Wp / 2 + 5; x += Math.sin(dir) * sh; z += Math.cos(dir) * sh; } s.q = [x, z]; const cs = Math.cos(along), sn = Math.sin(along), box = (lx, ly, lz, w, hh, d, arr) => { const g = new THREE.BoxGeometry(w, hh, d); g.rotateY(along); g.translate(x + sn * lz + cs * lx, y + ly, z + cs * lz - sn * lx); arr.push(g.index ? g.toNonIndexed() : g); };
+    box(0, 0.4, 0, Wp, 0.8, Lp, solid);
+    for (const sx of [-1, 1]) box(sx * (Wp / 2 - 0.1), 1.35, 0, 0.12, 1.1, Lp, posts);
+    box(Wp * 0.1, 2.5, 0, Wp * 0.55, 3.2, Lp * 0.55, glass); box(Wp * 0.1, 4.25, 0, Wp * 0.8, 0.35, Lp * 0.7, roofs);
+    for (const lz of [-Lp * 0.3, 0, Lp * 0.3]) box(Wp * 0.1, 4.6, lz, Wp * 0.84, 0.18, 1.2, glow);
+    if (land) { const L2 = Math.hypot(land[0] - x, land[1] - z) - Wp / 2 + 4, g = new THREE.BoxGeometry(3.2, 0.4, L2); const hl = h(...land); g.rotateY(dir); const mx = x + Math.sin(dir) * (Wp / 2 + L2 / 2 - 2), mz = z + Math.cos(dir) * (Wp / 2 + L2 / 2 - 2); g.translate(mx, (y + 1 + hl + 0.2) / 2, mz); timber.push(g.toNonIndexed()); }
+    // line roundels on a mast
+    const mx = x + sn * (Lp / 2 - 2), mz = z + cs * (Lp / 2 - 2); posts.push(limb([mx, y + 0.8, mz], [mx, y + 8, mz], 0.15, 0.12, 6).toNonIndexed());
+    s.lines.forEach((ln, k) => { const d = new THREE.CylinderGeometry(0.9, 0.9, 0.2, 18); d.rotateX(Math.PI / 2); d.rotateY(along); d.translate(mx, y + 7.2 - k * 2, mz); glow.push(colorize(d.toNonIndexed(), Lc[ln][0])); });
+  });
+  /* --- the Assembly Pier: a broad promenade from the civic garden into the lake, with a pavilion at its head */
+  if (A) { let a0 = polar(R.inner + 16, 214); const AQ = A.q || A.p; { const d = [a0[0] - AQ[0], a0[1] - AQ[1]], L0 = Math.hypot(...d); for (let t = 20; t < L0; t += 2) { const px = AQ[0] + d[0] / L0 * t, pz = AQ[1] + d[1] / L0 * t; if (!isWater(px, pz, 1) || onRoad(px, pz, 9) || bentRoad(px, pz, 9)) { a0 = [px, pz]; break; } } } const dir = Math.atan2(AQ[0] - a0[0], AQ[1] - a0[1]), Lp = Math.hypot(AQ[0] - a0[0], AQ[1] - a0[1]) - 8, cx = (a0[0] + AQ[0]) / 2 - Math.sin(dir) * 4, cz = (a0[1] + AQ[1]) / 2 - Math.cos(dir) * 4, y0 = h(...a0) + 0.35;
+    const g = new THREE.BoxGeometry(12, 0.7, Lp); g.rotateY(dir); g.translate(cx, y0, cz); timber.push(g.toNonIndexed());
+    for (let t = 0; t <= Lp; t += 9) for (const sd of [-1, 1]) { const px = a0[0] + Math.sin(dir) * t + Math.cos(dir) * sd * 6, pz = a0[1] + Math.cos(dir) * t - Math.sin(dir) * sd * 6; posts.push(limb([px, y0, pz], [px, y0 + 4.2, pz], 0.1, 0.08, 5).toNonIndexed()); const b = new THREE.SphereGeometry(0.4, 10, 8); b.translate(px, y0 + 4.4, pz); glow.push(colorize(b.toNonIndexed(), [1, 0.85, 0.6])); const pl = WL(px, pz); posts.push(boxg(0.5, y0 - pl + 1, 0.5, px, (y0 + pl) / 2 - 1, pz).toNonIndexed()); }
+    const [ex, ez] = A.q || A.p, ey = WL(ex, ez); const pav = new THREE.CylinderGeometry(13, 13, 0.6, 7); pav.translate(ex, ey + 6.4, ez); roofs.push(pav.toNonIndexed()); for (let k = 0; k < 7; k++) { const a = k / 7 * TAU; posts.push(limb([ex + Math.cos(a) * 11, ey + 0.8, ez + Math.sin(a) * 11], [ex + Math.cos(a) * 11, ey + 6.2, ez + Math.sin(a) * 11], 0.35, 0.3, 6).toNonIndexed()); }
+    const fin = new THREE.ConeGeometry(4, 5, 7); fin.translate(ex, ey + 9.2, ez); roofs.push(fin.toNonIndexed()); }
+  /* --- timber jetties along the shores, each with a boat or two tied up */
+  const jetty = [], moor = []; { const shore = []; for (let j = 1; j < NZ - 1; j++) for (let i = 1; i < NX - 1; i++) { const k = j * NX + i; if (!nav[k]) continue; let lx = 0, lz = 0, n = 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!nav[k + dj * NX + di]) { lx += di; lz += dj; n++; } if (n) shore.push([X0 + (i + 0.5) * CS, Z0 + (j + 0.5) * CS, -lx, -lz]); }
+    for (let t = shore.length - 1; t > 0; t--) { const u = (rnd() * (t + 1)) | 0; [shore[t], shore[u]] = [shore[u], shore[t]]; }
+    const taken = stations.map((s) => s.p), want = lvl === 'low' ? 40 : 90;
+    for (const [x0, z0, dx, dz] of shore) { let x = x0, z = z0; if (jetty.length >= want) break; if (taken.some(([a, b]) => Math.hypot(a - x, b - z) < 160)) continue; if (Math.hypot(x + 2290, z - 1420) < 220) continue;
+      if ((city.buildings || []).some(([bx, bz, br]) => Math.abs(bx - x) < br + 25 && Math.abs(bz - z) < br + 25)) continue; if (onRoad(x, z, 22) || bentRoad(x, z, 22)) continue;
+      let L = 22 + rnd() * 24; const dir = Math.atan2(dx, dz); let back = 0; while (back < 30 && isWater(x - Math.sin(dir) * back, z - Math.cos(dir) * back, -1)) back += 2; x -= Math.sin(dir) * back; z -= Math.cos(dir) * back; L += back; const ex = x + Math.sin(dir) * L, ez = z + Math.cos(dir) * L; if (!isWater(ex, ez, 6)) continue;
+      taken.push([x, z]); jetty.push({ x, z, dir, L });
+      const y = Math.max(h(x, z) - 0.6, WL(x, z) + 0.9), g = new THREE.BoxGeometry(3.4, 0.4, L + 6); g.rotateY(dir); g.translate(x + Math.sin(dir) * (L / 2 - 3), y, z + Math.cos(dir) * (L / 2 - 3)); timber.push(g.toNonIndexed());
+      for (let t = 0; t <= L; t += 5) for (const sd of [-1.3, 1.3]) { const px = x + Math.sin(dir) * t + Math.cos(dir) * sd, pz = z + Math.cos(dir) * t - Math.sin(dir) * sd; posts.push(boxg(0.25, 3, 0.25, px, y - 1, pz).toNonIndexed()); }
+      if (rnd() < 0.35) { const hx = ex, hz = ez, g2 = new THREE.BoxGeometry(4, 2.6, 4); g2.rotateY(dir); g2.translate(hx, y + 1.5, hz); solid.push(g2.toNonIndexed()); }
+      for (let b = 0; b < 1 + (rnd() < 0.5 ? 1 : 0); b++) { const sd = b ? -1 : 1, t = L * (0.45 + 0.35 * rnd()), px = x + Math.sin(dir) * t + Math.cos(dir) * sd * 4.5, pz = z + Math.cos(dir) * t - Math.sin(dir) * sd * 4.5; moor.push({ x: px, z: pz, yaw: dir + (rnd() < 0.5 ? 0 : Math.PI) }); } } }
+  const strip = (g, keep) => { g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!keep.includes(k)) g.deleteAttribute(k); if (!g.attributes.normal) g.computeVertexNormals(); return g; };
+  const add = (arr, m, sh = true) => { if (!arr.length) return null; const mesh = new THREE.Mesh(mergeGeometries(arr.map((g) => strip(g, m.vertexColors ? ['position', 'normal', 'color'] : ['position', 'normal']))), m); mesh.castShadow = sh && Q.shadows; mesh.receiveShadow = Q.shadows; scene.add(mesh); return mesh; };
+  add(solid, new THREE.MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.6 })); add(timber, new THREE.MeshStandardMaterial({ color: 0x9a6a45, roughness: 0.85 })); add(posts, new THREE.MeshStandardMaterial({ color: 0x5b4a3c, roughness: 0.8 }), false);
+  add(glass, new THREE.MeshStandardMaterial({ color: 0x9fc7d6, metalness: 0.4, roughness: 0.08, transparent: true, opacity: 0.55 }), false); add(roofs, new THREE.MeshStandardMaterial({ color: 0xf6f4ee, roughness: 0.4 }));
+  const gm = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, emissive: 0xffe0a8, emissiveIntensity: 0.1, roughness: 0.4 }); add(glow.map((g) => g.attributes.color ? g : colorize(g, [1, 0.92, 0.75], true)), gm, false); city.nightHooks.push((n) => { gm.emissiveIntensity = 0.1 + 1.8 * n; });
+  /* --- water buses: three or so a line, pausing at each station */
+  const tmp = [0, 0, 0, 0], perLine = lvl === 'low' ? 2 : 3, mm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.1 });
+  lines.forEach((L) => { const im = new THREE.InstancedMesh(waterMetroBoatGeometry(L.col), mm, perLine); im.frustumCulled = false; im.castShadow = Q.shadows; scene.add(im);
+    const boats = []; for (let k = 0; k < perLine; k++) boats.push({ s: L.loop ? k * L.P.len / perLine : L.P.len * k / perLine, dir: k % 2 ? -1 : 1, v: 0, wait: k * 4 });
+    city.movers.push((dt) => { boats.forEach((b, k) => { if (b.wait > 0) b.wait -= dt; else {
+        let next = null; for (const m of L.marks) { const d = (m - b.s) * b.dir; if (d > 1 && (next === null || d < next)) next = d; } if (L.loop && next === null) next = (L.marks[0] + L.P.len - b.s);
+        const target = next === null ? 8 : Math.min(8, Math.sqrt(2 * 0.35 * next) + 0.4); b.v += clamp(target - b.v, -0.8 * dt, 0.5 * dt); b.s += b.v * dt * b.dir;
+        if (next !== null && next < 1.2 && b.v < 1) { b.wait = 14; b.v = 0; b.s += 2 * b.dir; }
+        if (L.loop) b.s = (b.s + L.P.len) % L.P.len; else if (b.s > L.P.len - 3) { b.dir = -1; b.wait = 10; } else if (b.s < 3) { b.dir = 1; b.wait = 10; } }
+      L.P.at(b.s, tmp); const yaw = Math.atan2(tmp[2], tmp[3]) + (b.dir < 0 ? Math.PI : 0), lane = L.loop ? 0 : b.dir * 5, x = tmp[0] + tmp[3] * lane, z = tmp[1] - tmp[2] * lane; setYaw(im.instanceMatrix.array, k, x, WL(x, z) + 0.05 + Math.sin(city.time * 1.3 + k) * 0.06, z, yaw); }); im.instanceMatrix.needsUpdate = true; });
+    city.trackers['wm_' + L.id] = () => { const b = boats[0]; L.P.at(b.s, tmp); const v = new THREE.Vector3(tmp[0], WL(tmp[0], tmp[1]), tmp[1]); v.userData = { yaw: Math.atan2(tmp[2], tmp[3]) + (b.dir < 0 ? Math.PI : 0) }; return v; }; });
+  /* --- boats from the site's own model set: tied up at the jetties, and some out cruising */
+  const keys = ['wooden', 'colorful', 'blue', 'aluminum', 'luxury'], LEN = { wooden: 9, colorful: 11, blue: 12, aluminum: 8, luxury: 22 };
+  const cruisers = []; { const n = lvl === 'low' ? 6 : lvl === 'medium' ? 12 : 20, open = []; for (let k = 0; k < nav.length; k += 7) if (nav[k] === 2) open.push(k);
+    for (let c = 0; c < n && open.length; c++) { const way = []; const k0 = open[(rnd() * open.length) | 0], c0 = [X0 + (k0 % NX + 0.5) * CS, Z0 + (((k0 / NX) | 0) + 0.5) * CS]; way.push(c0); for (let w = 1, tries = 0; w < 4 && tries < 200; tries++) { const k = open[(rnd() * open.length) | 0], p = [X0 + (k % NX + 0.5) * CS, Z0 + (((k / NX) | 0) + 0.5) * CS]; if (Math.hypot(p[0] - c0[0], p[1] - c0[1]) < 700) { way.push(p); w++; } } if (way.length < 4) continue; let pts = []; for (let w = 0; w < 4; w++) { const r = route(way[w], way[(w + 1) % 4]); if (r) { if (pts.length) r.shift(); pts = pts.concat(r); } } if (pts.length > 10) cruisers.push({ P: pathLookup(resample(pts, 6, false)), s: 0, v: 2.5 + rnd() * 3.5, key: keys[(rnd() * 4) | 0] }); } }
+  if (lvl === 'low') moor.length = Math.min(moor.length, 40);
+  const loader = new GLTFLoader(), byKey = new Map(); keys.forEach((k) => byKey.set(k, { moor: [], cruise: [] })); moor.forEach((m) => byKey.get(keys[(rnd() * 4) | 0]).moor.push(m)); cruisers.forEach((c) => byKey.get(c.key).cruise.push(c));
+  byKey.forEach(async (use, key) => { if (!use.moor.length && !use.cruise.length) return; try {
+    const src = window.KoshalMarina?.[key] || new URL('../models/marina/' + key + '.glb', import.meta.url).href, { scene: mdl } = await loader.loadAsync(src);
+    mdl.updateMatrixWorld(true); const bounds = new THREE.Box3().setFromObject(mdl), size = bounds.getSize(new THREE.Vector3()), base = bounds.getCenter(new THREE.Vector3()); base.y = bounds.min.y;
+    const sc = LEN[key] / Math.max(size.x, size.z), turn = size.x > size.z ? Math.PI / 2 : 0, all = use.moor.concat(use.cruise), parts = [];
+    mdl.traverse((part) => { if (!part.isMesh) return; const im = new THREE.InstancedMesh(part.geometry, part.material, all.length); im.castShadow = Q.shadows; im.frustumCulled = false; scene.add(im); parts.push({ im, mw: part.matrixWorld.clone() }); });
+    const M = new THREE.Matrix4(), R0 = new THREE.Matrix4(), S0 = new THREE.Matrix4().makeScale(sc, sc, sc), B0 = new THREE.Matrix4().makeTranslation(-base.x, -base.y, -base.z), K = new THREE.Matrix4();
+    const put = (i, x, z, yaw, bob) => { M.makeRotationY(yaw + turn).setPosition(x, WL(x, z) - 0.35 + bob, z); K.copy(M).multiply(S0).multiply(B0); parts.forEach(({ im, mw }) => { R0.copy(K).multiply(mw); im.setMatrixAt(i, R0); }); };
+    use.moor.forEach((m, i) => put(i, m.x, m.z, m.yaw, 0)); parts.forEach(({ im }) => { im.instanceMatrix.needsUpdate = true; });
+    if (use.cruise.length) { const o = use.moor.length; city.movers.push((dt) => { use.cruise.forEach((c, i) => { c.s = (c.s + c.v * dt) % c.P.len; c.P.at(c.s, tmp); put(o + i, tmp[0], tmp[1], Math.atan2(tmp[2], tmp[3]), Math.sin(city.time + i) * 0.08); }); parts.forEach(({ im }) => { im.instanceMatrix.needsUpdate = true; }); }); }
+  } catch (err) { console.warn('Could not load boat model', key, err); } });
+  /* --- labels and a station list */
+  if (A) city.labels.push({ id: 'assemblypier', name: 'Assembly Pier', or: 'ବିଧାନସଭା ଘାଟ୍', p: [A.p[0], WL(...A.p) + 26, A.p[1]], cam: [A.p[0] + 140, WL(...A.p) + 70, A.p[1] + 150], text: 'A broad lamp-lit pier runs from the civic gardens into the lake, to a seven-sided pavilion where all three water metro lines meet.' });
+  const total = stations.length; city.labels.push({ id: 'watermetro', name: 'Hirakhand water metro', or: 'ହୀରାଖଣ୍ଡ ଜଳ ମେଟ୍ରୋ', p: [-900, 60, 700], cam: [-300, 420, 1500], text: `Three lines of electric water buses with ${total} floating stations: the blue Canal line round the west and north-west of the city on the extended city canal, the green Lake line round the lake and the bay, and the orange River line down the blue-green corridor to the ferry ghat and the Mahanadi canal. ${jetty.length} timber jetties line the shores.` });
+}
+
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
@@ -3193,6 +3317,7 @@ function createCity(canvas, opts = {}) {
   buildVegetation(city, Q);
   buildLamps(city, Q);
   buildMovers(city, Q, opts);
+  buildWaterMetro(city, Q);
 
   city.setHour = (hr) => { city.hour = ((hr % 24) + 24) % 24; applyLight(true); };
   function applyLight(force) {
@@ -4117,6 +4242,8 @@ function tourShots(city,L) {
     { name: 'Departures', sub: 'Two parallel runways beyond the terminals, away from the city', dur: 10, fn: (t) => { const p = city.trackers.plane(); const c = AIRPORT.rw[0]; return { p: V(c[0] - AIRPORT.u[0] * 760 + AIRPORT.v[0] * 150, h(c[0], c[1]) + 150, c[1] - AIRPORT.u[1] * 760 + AIRPORT.v[1] * 150), l: p }; } },
     { name: 'Garden neighbourhoods', sub: 'Homes, schools and markets within a short walk of the tram', dur: 11, fn: (t) => { const r = lerp(640, 1150, t), a = 240 * D2R + 0.02; return { p: V(Math.sin(a) * r, h(0, -r) + 11, -Math.cos(a) * r), l: V(Math.sin(a) * (r + 120), h(0, -r) + 8, -Math.cos(a) * (r + 120)) }; } },
     { name: 'Cricket stadium', sub: 'Beside the east-west expressway, outside the outer ring', dur: 10, fn: orbit(STADIUM.c, 330, 280, 160, 110, 300, 350, 10) },
+    { id: 'watermetro', name: 'Hirakhand water metro', sub: 'Three lines of electric water buses on the lake, the river and the city canal', dur: 14, fn: (t) => { const W = city.waterMetro, tr = city.trackers.wm_lake; if (!W || !tr) return { p: V(-600, 380, 1500), l: V(-1000, 0, 800) }; const b = tr(), y = b.userData.yaw, a = y + lerp(2.4, 1.6, t); return { p: V(b.x + Math.sin(a) * 60, b.y + lerp(26, 16, t), b.z + Math.cos(a) * 60), l: V(b.x, b.y + 2, b.z) }; } },
+    { id: 'assemblypier', name: 'Assembly Pier', sub: 'Where the three water metro lines meet below the Assembly', dur: 11, fn: (t) => { const A = city.waterMetro?.stations?.[0]; if (!A) return { p: V(-400, 120, 800), l: V(-330, 0, 520) }; const [x, z] = A.p, gy = h(x, z), a = (214 + lerp(-50, 10, t)) * D2R; return { p: V(x + Math.sin(a) * 150, gy + lerp(55, 30, t), z - Math.cos(a) * 150), l: V(x - Math.sin(214 * D2R) * 60, gy + 6, z + Math.cos(214 * D2R) * 60) }; } },
     { id: 'wildlife', name: 'Koshal Wildlife Haven', sub: 'A rescue and conservation park ten times the size of the zoo', dur: 14, fn: (t) => { const Wl = city.wildlife; if (!Wl) return { p: V(-900, 700, 2600), l: V(-900, 0, 1500) }; const [cx, cz] = Wl.c, gy = h(cx, cz), a = lerp(120, 200, t) * D2R, r = lerp(900, 560, ease(t)); return { p: V(cx + Math.sin(a) * r, gy + lerp(420, 170, ease(t)), cz - Math.cos(a) * r), l: V(cx + 40, gy + 10, cz) }; } },
     { id: 'wetland', name: 'The wetland', sub: 'Flamingos, crocodiles and islands, with mist over the water', dur: 11, fn: (t) => { const Wl = city.wildlife; if (!Wl) return { p: V(-900, 300, 2000), l: V(-900, 0, 1800) }; const [lx, wl, lz] = Wl.lake, a = lerp(200, 250, t) * D2R; return { p: V(lx + Math.sin(a) * 230, wl + lerp(40, 22, t), lz - Math.cos(a) * 230), l: V(lx, wl + 4, lz) }; } },
     { id: 'townships', name: 'Apartment townships', sub: 'Towers round a park, a school and shops, just outside the outer ring', dur: 12, fn: (t) => { const T0 = (city.townships || [])[0]; if (!T0) return { p: V(0, 900, 2000), l: V(0, 0, 0) }; const a = (T0.a + lerp(-70, 10, t)) * D2R, gy = h(T0.x, T0.z), r = lerp(520, 360, ease(t)); return { p: V(T0.x + Math.sin(a) * r, gy + lerp(260, 150, t), T0.z - Math.cos(a) * r), l: V(T0.x, gy + 25, T0.z) }; } },
