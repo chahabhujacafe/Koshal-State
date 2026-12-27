@@ -521,11 +521,15 @@ function links(ring,highway){
     return [[x-sign*150*k,z],[sign*target,z]];
   });
 }
+// The models' faces are not all wound the same way, so their normals point in and out at random. In the city the
+// sun's shadow box follows the camera and its texel size changes as the tour moves, so with normals like these the
+// buildings fell in and out of their own shadow and flashed dark and light. They still cast shadows on the ground.
+function calm(group){group.traverse(o=>{if(o.isMesh&&o.material?.vertexColors)o.receiveShadow=false;});}
 function place(city){
   city.approach=[];
   for(const project of projects){
     const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false,true);
-    site.scale.setScalar(k);site.position.set(x,y+.34,z);
+    site.scale.setScalar(k);site.position.set(x,y+.34,z);calm(site);
     city.scene.add(site);city.reserve(x,z,k*181);
     // Load fine geometry on approach, keeping the rest of the city lightweight.
     let close,near=false;
@@ -534,7 +538,7 @@ function place(city){
       if(near&&!close){
         close=model(project,true,true);
         close.scale.copy(site.scale);close.position.copy(site.position);
-        city.scene.add(close);
+        city.scene.add(close);calm(close);
         light(close,city.night||0);
       }
       site.visible=!near;
@@ -759,15 +763,29 @@ function tourDock({stage,shots,L,jump,playback,open}){
   rail.setAttribute('aria-label',t('Featured tour stops','ସହର୍‌ର୍ ଜାଗା'));
   const stops=[];
   let index=0,free=false,dark=false;
+  // One Overview tile; every other stop that isn't a featured project is listed by name under the 3D view.
+  const extra=[];
   for(const [i,s] of shots.entries()){
-    if(!s.id)continue;
+    if(!s.id&&s.key!=="waterfront")continue;
     const project=all.find(p=>p.id===s.id);
+    if(!project&&i!==0){extra.push([i,s]);continue;}
     const label=project?project.short[L]:t('Overview','ସହର୍');
     const tile=btn('htTile',label,null,()=>jump(i),true);
     const img=node('img','');img.src=src(project);img.alt='';
     tile.dataset.stop=s.id;
     tile.append(img,node('span','',label));
     rail.append(tile);stops.push({i,tile});
+  }
+  const moreStops=[];
+  if(extra.length){
+    const list=node('div','htMoreList');
+    for(const [i,s] of extra){
+      const b=btn('htMoreStop',s.name,'pin',()=>{jump(i);stage.scrollIntoView({behavior:'smooth',block:'nearest'});});
+      list.append(b);moreStops.push({i,tile:b});
+    }
+    const section=node('section','htMore',node('h2','',t('More stops on the tour','ଆହୁରି ଜାଗା')),list);
+    section.setAttribute('aria-label',t('More stops on the tour','ଆହୁରି ଜାଗା'));
+    stage.insertAdjacentElement('afterend',section);
   }
   // Retain the original scene controls and race link in the options panel.
   fly.hidden=full.hidden=true;
@@ -803,12 +821,13 @@ function tourDock({stage,shots,L,jump,playback,open}){
     tag.textContent=free?t('Hirakhand  /  Free exploration','ହୀରାଖଣ୍ଡ  /  ନିଜେ ବୁଲୁନ୍'):
       t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା');
     photo.hidden=free||!shots[index].id||index===0;
-    for(const {i,tile} of stops)pressed(tile,!free&&i===index);
+    for(const {i,tile} of stops.concat(moreStops))pressed(tile,!free&&i===index);
   }
   function shot(i){
     index=i;
     counter.textContent=String(i+1).padStart(2,'0')+' / '+shots.length;
     photo.hidden=!shots[i].id||i===0;
+    for(const item of moreStops)pressed(item.tile,item.i===i);
     for(const item of stops){
       const on=item.i===i;
       pressed(item.tile,on);
