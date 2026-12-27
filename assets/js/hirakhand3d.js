@@ -1802,15 +1802,23 @@ function buildCableStays(city, Q) {
   const { ground, mats: M } = city, h = ground.h, solid = [], cables = []; city.pylons = [];
   (city.bridgeRuns || []).forEach((br) => {
     const F = frames(br.pts, false); if (F.len < 40 || br.key === 'local') return;
-    const mi = Math.floor(br.pts.length / 2), [x, z] = br.pts[mi], N = F.N[mi], Tg = F.T[mi], y = h(x, z), W = br.W;
-    const legOff = W / 2 + 4.5, top = y + Math.max(34, F.len * 0.45), mast = top + 22;
-    const P3 = (al, lat, yy) => [x + Tg[0] * al + N[0] * lat, yy, z + Tg[1] * al + N[1] * lat];
-    beamGeo(P3(0, legOff, y - 1.5), P3(0, 0, top), 2.6, solid); beamGeo(P3(0, -legOff, y - 1.5), P3(0, 0, top), 2.6, solid);
-    beamGeo(P3(0, legOff * 0.62, y - 1.2), P3(0, -legOff * 0.62, y - 1.2), 2.2, solid);
-    beamGeo(P3(0, 0, top - 1), P3(0, 0, mast), 3.0, solid, 4.5);
-    const span = Math.min(F.len / 2 + 30, 110);
-    for (let k = 0; k < 8; k++) { const al = 14 + (span - 14) * k / 7, yy = top + 2 + (mast - top - 4) * k / 7; for (const sd of [-1, 1]) for (const dir of [-1, 1]) beamGeo(P3(0, 0, yy), P3(dir * al, sd * (W / 2 + 0.6), y + 1.0), 0.22, cables); }
-    city.pylons.push([x, y + top - y, z]);
+    const W = br.W, nP = Math.max(1, Math.round(F.len / 240)), seg = F.len / nP;
+    const atS = (sq) => { let i = 0; while (i < F.S.length - 2 && F.S[i + 1] < sq) i++; const t = Math.max(0, Math.min(1, (sq - F.S[i]) / ((F.S[i + 1] - F.S[i]) || 1))), a = br.pts[i], b = br.pts[i + 1], n0 = F.N[i], n1 = F.N[i + 1], t0 = F.T[i], t1 = F.T[i + 1];
+      const nx = n0[0] + (n1[0] - n0[0]) * t, nz = n0[1] + (n1[1] - n0[1]) * t, nl = Math.hypot(nx, nz) || 1, tx = t0[0] + (t1[0] - t0[0]) * t, tz = t0[1] + (t1[1] - t0[1]) * t, tl = Math.hypot(tx, tz) || 1;
+      return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, nx: nx / nl, nz: nz / nl, tx: tx / tl, tz: tz / tl }; };
+    for (let pi = 0; pi < nP; pi++) {
+      const sMid = seg * (pi + 0.5), c0 = atS(sMid), x = c0.x, z = c0.z, N = [c0.nx, c0.nz], Tg = [c0.tx, c0.tz], y = h(x, z);
+      // stays reach only along this pylon's own stretch of deck, never past the bridge ends
+      const reach = Math.min(seg / 2, 115) - 4; if (reach < 14) continue;
+      const legOff = W / 2 + 4.5, top = y + Math.min(78, 30 + reach * 0.38), mast = top + 20;
+      const P3 = (al, lat, yy) => [x + Tg[0] * al + N[0] * lat, yy, z + Tg[1] * al + N[1] * lat];
+      beamGeo(P3(0, legOff, y - 1.5), P3(0, 0, top), 2.6, solid); beamGeo(P3(0, -legOff, y - 1.5), P3(0, 0, top), 2.6, solid);
+      beamGeo(P3(0, 0, top - 1), P3(0, 0, mast), 3.0, solid, 4.5);
+      const nC = Math.max(3, Math.min(8, Math.floor((reach - 10) / 9)));
+      for (let k = 0; k < nC; k++) { const al = 10 + (reach - 10) * k / (nC - 1), yy = top + 2 + (mast - top - 4) * k / (nC - 1);
+        for (const dir of [-1, 1]) { const q = atS(sMid + dir * al); for (const sd of [-1, 1]) beamGeo(P3(0, 0, yy), [q.x + q.nx * sd * (W / 2 + 0.6), h(q.x, q.z) + 1.1, q.z + q.nz * sd * (W / 2 + 0.6)], 0.22, cables); } }
+      city.pylons.push([x, top, z]);
+    }
   });
   if (solid.length) addMesh(city, mergeGeometries(solid), M.white);
   if (cables.length) addMesh(city, mergeGeometries(cables), M.cable, false, false);
@@ -2018,7 +2026,7 @@ function tourShots(city) {
     { name: 'City metro', sub: 'A driverless elevated loop on the third ring road', dur: 11, fn: (t) => { const p = city.trackers.metro(), yaw = p.userData.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 70 - fz * 40, p.y + 22, p.z - fz * 70 + fx * 40), l: V(p.x + fx * 30, p.y, p.z + fz * 30) }; } },
     { name: 'The blue-green corridor', sub: 'Ponds, a lake and a planted channel hold monsoon water on the lowest ground', dur: 13, fn: (t) => { const s = lerp(0.22, 0.6, t) * CP.len; CP.at(s, tmp); const x = tmp[0], z = tmp[1], fx = tmp[2], fz = tmp[3]; CP.at(s + 160, tmp); return { p: V(x - fz * 30, h(x, z) + 26, z + fx * 30), l: V(tmp[0], h(tmp[0], tmp[1]) + 4, tmp[1]) }; } },
     { name: 'Hirakhand Eye and the ferry ghat', sub: 'An observation wheel on the riverfront, and catamarans for Sambalpur and Sonepur', dur: 13, fn: (t) => { const w = city.wheelPos || [0, 0, 0], F = city.labels.find((q) => q.id === 'ferry'), g = F ? F.p : w, c = [(w[0] + g[0]) / 2, (w[2] + g[2]) / 2], gy = h(c[0], c[1]), a = lerp(140, 200, t) * D2R, r = lerp(470, 400, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(95, 120, t), c[1] - Math.cos(a) * r), l: V(c[0], gy + 35, c[1]) }; } },
-    { name: 'Cable-stayed bridges', sub: 'White pylons carry the boulevards over the corridor', dur: 10, fn: (t) => { const p = city.pylons && city.pylons[0] || [0, 0, 0], a = lerp(200, 260, t) * D2R; return { p: V(p[0] + Math.sin(a) * 200, h(p[0], p[2]) + 45, p[2] - Math.cos(a) * 200), l: V(p[0], h(p[0], p[2]) + 25, p[2]) }; } },
+    { name: 'Cable-stayed bridges', sub: 'White pylons carry the boulevards over the corridor', dur: 10, fn: (t) => { const p = city.pylons && city.pylons[0] || [0, 0, 0], a = lerp(200, 260, t) * D2R; return { p: V(p[0] + Math.sin(a) * 280, h(p[0], p[2]) + 75, p[2] - Math.cos(a) * 280), l: V(p[0], h(p[0], p[2]) + 30, p[2]) }; } },
     { name: 'University and health quarter', sub: 'Courtyards in laterite red, a clock tower and a teaching hospital', dur: 10, fn: orbit(polar(880, 90), 380, 330, 170, 120, 30, 75, 20) },
     { name: 'The Saptapari airport', sub: 'Four stepped-cross terminals around a loop road, in the shape of the Koshal emblem', dur: 14, fn: (t) => { const c = AIRPORT.cta, gy = h(c[0], c[1]), a = (lerp(-20, 50, t) + 225) * D2R, r = lerp(1150, 900, ease(t)); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(720, 520, ease(t)), c[1] - Math.cos(a) * r), l: V(c[0], gy, c[1]) }; } },
     { name: 'Departures', sub: 'Two parallel runways beyond the terminals, away from the city', dur: 10, fn: (t) => { const p = city.trackers.plane(); const c = AIRPORT.rw[0]; return { p: V(c[0] - AIRPORT.u[0] * 760 + AIRPORT.v[0] * 150, h(c[0], c[1]) + 150, c[1] - AIRPORT.u[1] * 760 + AIRPORT.v[1] * 150), l: p }; } },
@@ -2145,14 +2153,25 @@ const TEAMS = [
   { id: 'tel', name: 'Tel Valley', car: 'Confluence', color: '#ef6a1f', accent: '#1b2a41', top: 0.99, acc: 1.04, grip: 0.99 },
   { id: 'silk', name: 'Sonepur Silk', car: 'Loom V', color: '#7a3ec8', accent: '#ffd8f0', top: 1.0, acc: 0.99, grip: 1.02 }
 ];
+// a circuit is a walk on the city's own road grid: [ring radius, bearing] nodes joined by ring arcs or radial boulevards
+function gridWalk(nodes) {
+  const o = [];
+  for (let i = 0; i < nodes.length - 1; i++) { const [ra, da] = nodes[i], [rb, db] = nodes[i + 1];
+    const seg = ra === rb ? ringPts(ra, 3, da, db) : resample([polar(ra, da), polar(rb, db)], 3, false);
+    seg.forEach((p, j) => { if (i && !j) return; o.push(p); }); }
+  return o;
+}
 const TRACKS = [
-  { id: 'assembly', name: 'Assembly Ring', sub: 'Flat-out laps of the inner ring road around the civic centre and its garden.', hour: 16.8,
-    raw: () => ringPts(R.inner, 3) },
-  { id: 'ikat', name: 'Ikat Boulevards', sub: 'Two boulevards and two ring roads: four tight corners made for drifting.', hour: 18.0,
-    raw: () => { const o = []; ringPts(R.inner, 3, 10, 90).forEach((p) => o.push(p)); resample([polar(R.inner, 90), polar(R.l2, 90)], 3, false).forEach((p) => o.push(p)); ringPts(R.l2, 3, 90, 0).forEach((p) => o.push(p)); resample([polar(R.l2, 0), polar(R.inner, 0)], 3, false).forEach((p) => o.push(p)); ringPts(R.inner, 3, 0, 10).forEach((p) => o.push(p)); return o; } },
-  { id: 'river', name: 'Riverfront Sprint', sub: 'Past Central station, round the outer ring and over the corridor bridges.', hour: 21.0,
-    raw: () => { const o = []; resample([polar(R.inner, 150), polar(R.outer, 150)], 3, false).forEach((p) => o.push(p)); ringPts(R.outer, 3, 150, 210).forEach((p) => o.push(p)); resample([polar(R.outer, 210), polar(R.inner, 210)], 3, false).forEach((p) => o.push(p)); ringPts(R.inner, 3, 210, 150).forEach((p) => o.push(p)); return o; } }
+  { id: 'twister', name: 'Assembly Twister', sub: 'The inner ring with three square detours out to the first local ring: twelve right-angle corners.', hour: 16.8,
+    nodes: [[R.inner, 0], [R.inner, 30], [R.l1, 30], [R.l1, 60], [R.inner, 60], [R.inner, 150], [R.l1, 150], [R.l1, 180], [R.inner, 180], [R.inner, 270], [R.l1, 270], [R.l1, 300], [R.inner, 300], [R.inner, 360]] },
+  { id: 'zigzag', name: 'Ikat Zigzag', sub: 'Eight switchbacks between the inner ring and the second ring, like the steps of an ikat border. Made for drifting.', hour: 18.0,
+    nodes: [[R.l2, 30], [R.l2, 60], [R.inner, 60], [R.inner, 90], [R.l2, 90], [R.l2, 120], [R.inner, 120], [R.inner, 150], [R.l2, 150], [R.l2, 180], [R.inner, 180], [R.inner, 210], [R.l2, 210], [R.l2, 240], [R.inner, 240], [R.inner, 270], [R.l2, 270], [R.l2, 390]] },
+  { id: 'corridor', name: 'Corridor Chicanes', sub: 'Over the corridor bridges at night, with a quick in-and-out on the outer ring and a long run home on the inner ring.', hour: 21.0,
+    nodes: [[R.inner, 195], [R.inner, 150], [R.outer, 150], [R.outer, 180], [R.l2, 180], [R.l2, 210], [R.outer, 210], [R.outer, 240], [R.inner, 240], [R.inner, 195]] },
+  { id: 'grandprix', name: 'Saptapari Grand Prix', sub: 'The long one: in and out across all the rings, eight boulevards, fast sweepers and tight corners.', hour: 17.4,
+    nodes: [[R.inner, 345], [R.inner, 360], [R.l2, 360], [R.l2, 420], [R.inner, 420], [R.inner, 450], [R.outer, 450], [R.outer, 510], [R.l2, 510], [R.l2, 570], [R.outer, 570], [R.outer, 630], [R.inner, 630], [R.inner, 660], [R.l2, 660], [R.l2, 690], [R.inner, 690], [R.inner, 705]] }
 ];
+TRACKS.forEach((t) => { t.raw = () => gridWalk(t.nodes); });
 const TRACK_HALF = 12, CAR_HALF_W = 1.05;
 function buildTrack(def) {
   let pts = def.raw(); const dedup = [pts[0]]; for (let i = 1; i < pts.length; i++) { const a = dedup[dedup.length - 1]; if (Math.hypot(pts[i][0] - a[0], pts[i][1] - a[1]) > 0.5) dedup.push(pts[i]); }
@@ -2273,6 +2292,7 @@ function mountRace(root, opts = {}) {
 
   const sel = { track: 0, team: 0, laps: 3, diff: 1, hour: 'track', music: true, sound: true };
   try { Object.assign(sel, JSON.parse(localStorage.getItem('koshal-hirarush') || '{}')); } catch (e) {}
+  { const mt = /[?&]track=(\d)/.exec(location.hash); if (mt) sel.track = +mt[1]; if (!(sel.track >= 0 && sel.track < TRACKS.length)) sel.track = 0; }
   const save = () => { try { localStorage.setItem('koshal-hirarush', JSON.stringify(sel)); } catch (e) {} };
   const bestKey = () => 'koshal-hirarush-best-' + TRACKS[sel.track].id;
   let city = null, cityTrack = -1, track = null, raf = 0, alive = true, audio = null, state = 'menu', paused = false;
@@ -2601,3 +2621,4 @@ export function __info(canvas) {
   const SI = stationInfo();
   return { station: [Math.round(SI.x), Math.round(SI.z), +SI.dev.toFixed(2), +(SI.ang / D2R).toFixed(1)], wheel: city.wheelPos && city.wheelPos.map(Math.round), ferry: city.ferryGhat && city.ferryGhat.map(Math.round), pylons: (city.pylons || []).map((p) => p.map(Math.round)), runs: (city.bridgeRuns || []).map((b) => b.key + ':' + Math.round(frames(b.pts, false).len)), ev: city.evPlaza && city.evPlaza.map(Math.round), energy: city.energy, cable: !!city.cableCar, labels: city.labels.map((l) => l.id + '@' + l.cam.map(Math.round).join(',') + '>' + l.p.map(Math.round).join(',')) };
 }
+export function __tracks() { return TRACKS.map((t) => { const tk = buildTrack(t); let kmax = 0, slow = 0; for (let i = 0; i < tk.n; i++) { kmax = Math.max(kmax, Math.abs(tk.K[i])); if (tk.vp[i] < 30) slow++; } return { id: t.id, len: Math.round(tk.len), minR: Math.round(1 / kmax), slowPct: Math.round(slow / tk.n * 100), minV: Math.round(Math.min(...tk.vp) * 3.6) }; }); }

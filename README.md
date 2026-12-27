@@ -6,6 +6,7 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Hira Rush, harder circuits**: four new circuits on the city's road grid, each a walk of ring arcs and boulevards with tight right-angle corners: Assembly Twister (4.50 km, three square detours off the inner ring), Ikat Zigzag (7.26 km, eight switchbacks), Corridor Chicanes (4.43 km, night race over the corridor bridges) and the Saptapari Grand Prix (8.72 km, across all the rings). The cable-stayed bridges now anchor every stay on the deck, and long bridges get more than one pylon.
 - **Hirakhand City projects** (`#/hirakhand`) adds five proposed sites to the city tour and a close-up of the international airport. Open `#/hirakhand?project=airport` for the Saptapari terminals in daylight or at night. The other project keys are `university`, `sports`, `research`, `garden` and `malls`. Each has an interactive model and an AI aerial illustration. The airport aerial is rendered from the model. Locations and architecture are illustrative.
 
 - **Koshal universities** (`#/campuses`) presents the twelve proposed campuses and three research centres. Each site has an original AI aerial illustration and a schematic three.js model with five selectable landmarks. The layouts illustrate ideas for the proposed institutions. The regional markers locate towns, not surveyed building plots.
