@@ -6,6 +6,7 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Apartment townships**: six residential townships just outside the outer ring (Sal Vihar, Ikat Nagar, Tel Gardens, Hirakud Heights, Mahanadi Residency, Kosala Park), each with about 55 apartment towers in rings round a central park, paved courts, a loop road with tree lines, a school with a playing field, a shopping arcade and a link road to the ring. Sites are picked clear of the projects, the lake, the airport, highways and rail lines. The tour row now has one Overview tile, with the other stops listed by name under the 3D view.
 - **Lake sailing and West Canal** (`#/hirakhand?stop=boats`) shows the five rings bending around an open sailing basin. Ring 2 curves toward 1, and rings 3 and 4 curve toward 5. The city tour opens the middle of the radial crossing to boats. Hira Rush restores the through road for its race routes. The sailboats and launches are original procedural models.
 
 - **Hirakhand Lake** (`#/hirakhand?stop=lake`) begins at the inner ring, leaving the Assembly gardens intact. The 45° sector flows beneath the outer ring into an irregular white-sand bay. The combined footprint is about 1.13 km².

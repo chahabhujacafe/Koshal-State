@@ -1850,6 +1850,71 @@ function buildCivicMonuments(city, Q) {
   city.lionCount = lions.length;
 }
 
+/* ================================================================ apartment townships outside the outer ring
+   Each township is a loop road round a central park, with apartment towers in courtyard rows, a school with a
+   playing field, a shopping arcade and a link road to the outer ring. Sites are chosen clear of the projects,
+   the lake, the airport, highways and rail lines. */
+function buildTownships(city, Q) {
+  const { scene, ground, mats } = city, h = ground.h, rnd = rng(5150);
+  const ZZ = 0, NAMES = [['Sal Vihar', 'ଶାଳ ବିହାର୍'], ['Ikat Nagar', 'ଇକତ୍ ନଗର୍'], ['Tel Gardens', 'ତେଲ୍ ବଗିଚା'], ['Hirakud Heights', 'ହୀରାକୁଦ୍ ହାଇଟ୍ସ'], ['Mahanadi Residency', 'ମହାନଦୀ ରେସିଡେନ୍ସି'], ['Kosala Park', 'କୋଶଲ ପାର୍କ']];
+  const PAL = [['#f1e4cb', '#e9c7a8', '#d9b58e'], ['#e7eef2', '#d2dfe6', '#c3d3dc'], ['#efe2d2', '#e4cfb9', '#f4ebdf'], ['#f2efe6', '#e5ddd0', '#d8cdbd'], ['#efdcd2', '#e7cabc', '#f3e6dc'], ['#e6efe3', '#d6e4d2', '#eef3ea']].map((p) => p.map(hex));
+  const FLOORS = [[9, 14], [12, 20], [8, 12], [16, 26], [10, 16], [7, 11]];
+  const R0 = 175, RAD = 245, sites = [];
+  const hwyClear = (x, z) => HIGHWAYS.every((hw) => distToPolyline(x, z, hw.pts) > RAD + HWY_W / 2 + 25);
+  for (const r of [R.outer + 330, R.outer + 480, R.outer + 640, R.outer + 820]) for (let a = 0; a < 360; a += 5) {
+    if (sites.length >= 6) break;
+    const [x, z] = polar(r, a + (r % 7));
+    if (sites.some((s) => Math.hypot(s.x - x, s.z - z) < 2 * RAD + 160)) continue;
+    if (city.blocked(x, z, RAD, { country: true }) || !hwyClear(x, z) || inLake(x, z, RAD + 40)) continue;
+    sites.push({ x, z, a: bearingOf(x, z), r });
+  }
+  const res = new Acc(), roof = new Acc(), low = new Acc(), parks = [], roads = [], links = [], trees = [], paved = [];
+  const { tex: rTex, LEN } = roadTexture(ROAD_SPECS.local, 77);
+  sites.forEach((s, ti) => {
+    const pal = PAL[ti % PAL.length], c = [s.x, s.z]; let [f0, f1] = FLOORS[ti % FLOORS.length];
+    // loop road and link to the outer ring
+    const loop = []; for (let i = 0; i < 72; i++) { const a = i / 72 * TAU; loop.push([c[0] + Math.cos(a) * R0, c[1] + Math.sin(a) * R0]); }
+    roads.push(ribbon(loop, true, -5.5, 5.5, h, 0.16, LEN, { across: 2 }));
+    const inward = polar(1, s.a).map((v) => -v), start = [c[0] + inward[0] * (R0 + 4), c[1] + inward[1] * (R0 + 4)], end = polar(R.outer + RINGS[RINGS.length - 1].w / 2 + 2, s.a);
+    links.push(ribbon(resample([start, end], 6, false), false, -5.5, 5.5, h, 0.17, LEN, { across: 2 }));
+    // central park
+    { const g = new THREE.CircleGeometry(62, 40); g.rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, h(c[0] + p.getX(i), c[1] + p.getZ(i)) + 0.14); g.translate(c[0], 0, c[1]); parks.push(g.toNonIndexed());
+      for (let i = 0; i < 34; i++) { const a = rnd() * TAU, rr = 14 + rnd() * 44; trees.push([c[0] + Math.cos(a) * rr, c[1] + Math.sin(a) * rr, 3.6 + rnd() * 2.4]); } }
+    // apartment towers in two rings of courtyard rows, facing the park
+    const towers = (rr, n, w, d, skip = 9) => { for (let i = 0; i < n; i++) { const a = (i + (rr > 120 ? 0.5 : 0)) / n * TAU + ti * 0.3, x = c[0] + Math.cos(a) * rr, z = c[1] + Math.sin(a) * rr;
+      if (Math.abs(angDiff(a / D2R, Math.atan2(inward[1], inward[0]) / D2R)) < skip) continue; // keep the link road (and school and shops) open
+      const floors = f0 + ((rnd() * (f1 - f0 + 1)) | 0), H = floors * 3.2 + 0.6, y = h(x, z) - 0.2, ry = -a + Math.PI / 2;
+      res.box(x, y, z, w, d, H, ry, pal[(rnd() * pal.length) | 0], { sx: 4, sy: 3.2, u0: (rnd() * 16) | 0, v0: (rnd() * 16) | 0, topAcc: roof, topCol: rnd() < 0.3 ? [0.36, 0.55, 0.26] : [0.78, 0.77, 0.74], tx: 8 });
+      roof.box(x, y + H, z, 6, 7, 3.2, ry, [0.72, 0.71, 0.68], { sx: 4, sy: 4 });
+      city.buildings.push([x, z, Math.max(w, d) / 2, H + y]); } };
+    towers(88, 9, 16, 22); towers(122, 13, 17, 23); towers(156, 17, 16, 21);
+    { const sv = [f0, f1]; f0 = Math.max(4, sv[0] - 5); f1 = Math.max(6, sv[0] - 2); towers(212, 20, 15, 20, 42); f0 = sv[0]; f1 = sv[1]; }
+    // paved courts between the park and the loop road
+    { const g = new THREE.RingGeometry(62, R0 - 6, 48, 1); g.rotateX(-Math.PI / 2); const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i) + c[0], z = p.getZ(i) + c[1]; p.setXYZ(i, x, h(x, z) + 0.12, z); u.setXY(i, x / 10, z / 10); } paved.push(g.toNonIndexed()); }
+    for (let i = 0; i < 40; i++) { const a = i / 40 * TAU, rr = R0 + 14; trees.push([c[0] + Math.cos(a) * rr, c[1] + Math.sin(a) * rr, 3.4 + rnd() * 1.6]); }
+    // outside the loop: school with a playing field, and a shopping arcade, both towards the city
+    const side = (lat, along) => { const n = [-inward[1], inward[0]]; return [c[0] + inward[0] * along + n[0] * lat, c[1] + inward[1] * along + n[1] * lat]; };
+    const ryIn = Math.atan2(inward[0], inward[1]);
+    { const [x, z] = side(-70, R0 + 40); low.box(x, h(x, z) - 0.2, z, 46, 18, 10, ryIn, hex('#e9d2a6'), { sx: 4, sy: 3.4, topAcc: roof, topCol: [0.62, 0.3, 0.22], tx: 8 });
+      const [fx, fz] = side(-70, R0 + 78); const fg = new THREE.PlaneGeometry(52, 34); fg.rotateX(-Math.PI / 2); fg.rotateY(ryIn); fg.translate(fx, h(fx, fz) + 0.2, fz); parks.push(fg.toNonIndexed()); }
+    { const [x, z] = side(72, R0 + 40); low.box(x, h(x, z) - 0.2, z, 60, 16, 7, ryIn, hex('#f2ead8'), { sx: 4, sy: 3.4, topAcc: roof, topCol: [0.85, 0.48, 0.2], tx: 8 }); }
+    city.reserve(c[0], c[1], RAD + 10);
+    city.labels.push({ id: 'township' + ti, name: NAMES[ti % NAMES.length][0] + ' township', or: NAMES[ti % NAMES.length][1], p: [c[0], h(...c) + 90, c[1]], cam: [c[0] + inward[0] * 420 + inward[1] * 160, h(...c) + 190, c[1] + inward[1] * 420 - inward[0] * 160], minor: ti > 0,
+      text: `A residential township just outside the outer ring: about 55 apartment towers, the tallest ${FLOORS[ti % FLOORS.length][1]} floors, in courtyard rows round a central park, with a school and playing field, a shopping arcade and a link road to the ring.` });
+  });
+  const add = (geo, m, shadow = true) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = shadow && Q.shadows; mesh.receiveShadow = Q.shadows; scene.add(mesh); return mesh; };
+  if (res.count) add(res.geometry(), mats.resFacade); if (low.count) add(low.geometry(), mats.civic || mats.resFacade); if (roof.count) add(roof.geometry(), mats.roof);
+  const roadMat = new THREE.MeshStandardMaterial({ map: rTex, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  if (roads.length) add(mergeGeometries(roads.concat(links).map((g) => g.index ? g.toNonIndexed() : g)), roadMat, false);
+  if (paved.length) add(mergeGeometries(paved), new THREE.MeshStandardMaterial({ map: city.T.paving, color: 0xeee4d2, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), false);
+  if (parks.length) add(mergeGeometries(parks), new THREE.MeshStandardMaterial({ color: 0x6f9a4a, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), false);
+  if (trees.length) { const g = canopyGeometry('round'), im = new THREE.InstancedMesh(g, mats.tree, trees.length), tg = new THREE.CylinderGeometry(0.16, 0.24, 1, 5); tg.translate(0, 0.5, 0); const tr = new THREE.InstancedMesh(tg, mats.trunk, trees.length);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+    trees.forEach(([x, z, s], i) => { const y = h(x, z); m4.compose(v.set(x, y + s * 1.3, z), q, sc.setScalar(s)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHSL(0.27 + rnd() * 0.06, 0.45, 0.3 + rnd() * 0.1)); m4.compose(v.set(x, y - 0.2, z), q, sc.set(s * 0.6, s * 1.2, s * 0.6)); tr.setMatrixAt(i, m4); });
+    scene.add(im, tr); city.treeCount = (city.treeCount || 0) + trees.length; }
+  city.townships = sites;
+}
+
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
@@ -2040,6 +2105,7 @@ function createCity(canvas, opts = {}) {
   buildCivicMonuments(city, Q);
   opts.projects?.place(city);
   buildNeighbourhoods(city, Q);
+  buildTownships(city, Q);
   buildBeach(city);
   buildFields(city);
   buildVillages(city, Q);
@@ -2935,6 +3001,7 @@ function tourShots(city,L) {
     { name: 'Departures', sub: 'Two parallel runways beyond the terminals, away from the city', dur: 10, fn: (t) => { const p = city.trackers.plane(); const c = AIRPORT.rw[0]; return { p: V(c[0] - AIRPORT.u[0] * 760 + AIRPORT.v[0] * 150, h(c[0], c[1]) + 150, c[1] - AIRPORT.u[1] * 760 + AIRPORT.v[1] * 150), l: p }; } },
     { name: 'Garden neighbourhoods', sub: 'Homes, schools and markets within a short walk of the tram', dur: 11, fn: (t) => { const r = lerp(640, 1150, t), a = 240 * D2R + 0.02; return { p: V(Math.sin(a) * r, h(0, -r) + 11, -Math.cos(a) * r), l: V(Math.sin(a) * (r + 120), h(0, -r) + 8, -Math.cos(a) * (r + 120)) }; } },
     { name: 'Cricket stadium', sub: 'Beside the east-west expressway, outside the outer ring', dur: 10, fn: orbit(STADIUM.c, 330, 280, 160, 110, 300, 350, 10) },
+    { id: 'townships', name: 'Apartment townships', sub: 'Towers round a park, a school and shops, just outside the outer ring', dur: 12, fn: (t) => { const T0 = (city.townships || [])[0]; if (!T0) return { p: V(0, 900, 2000), l: V(0, 0, 0) }; const a = (T0.a + lerp(-70, 10, t)) * D2R, gy = h(T0.x, T0.z), r = lerp(520, 360, ease(t)); return { p: V(T0.x + Math.sin(a) * r, gy + lerp(260, 150, t), T0.z - Math.cos(a) * r), l: V(T0.x, gy + 25, T0.z) }; } },
     { name: 'Smart expressway', sub: 'Gantries, glowing lane studs, solar noise barriers and EV charging', dur: 10, fn: (t) => { const g = (city.gantries || []).filter((q) => q.hw === 'e' && q.s > 900)[0]; if (!g) return { p: V(2400, 80, 300), l: V(2800, 10, 0) }; const d = lerp(170, 40, ease(t)); return { p: V(g.x - g.T[0] * d + g.N[0] * 9, g.y + lerp(22, 12, t), g.z - g.T[1] * d + g.N[1] * 9), l: V(g.x + g.T[0] * 160, g.y + 6, g.z + g.T[1] * 160) }; } },
     { name: 'Solar and wind', sub: 'Clean power for the metro, the trams and the street lights', dur: 11, fn: (t) => { const L = city.labels.find((q) => q.id === 'energy'); const p = L ? L.p : [-2275, 0, 2527], gy = h(p[0], p[2]), a = lerp(185, 235, t) * D2R, r = lerp(430, 330, t); return { p: V(p[0] + Math.sin(a) * r, gy + lerp(110, 70, t), p[2] - Math.cos(a) * r), l: V(p[0], gy + 4, p[2]) }; } },
     { name: 'Hirakhand by night', sub: 'Lit windows, street lights and the Assembly\'s floodlit spire', dur: 13, fn: orbit([0, 0], 1500, 1200, 520, 380, 120, 160, 40), night: true }
@@ -3634,6 +3701,6 @@ export function __test(canvas, o = {}) {
 export function __info(canvas) {
   const city = createCity(canvas, { hour: 15, quality: { shadows: false, bloom: false } });
   const SI = stationInfo();
-  return { station: [Math.round(SI.x), Math.round(SI.z), +SI.dev.toFixed(2), +(SI.ang / D2R).toFixed(1)], wheel: city.wheelPos && city.wheelPos.map(Math.round), ferry: city.ferryGhat && city.ferryGhat.map(Math.round), pylons: (city.pylons || []).map((p) => p.map(Math.round)), runs: (city.bridgeRuns || []).map((b) => b.key + ':' + Math.round(frames(b.pts, false).len)), ev: city.evPlaza && city.evPlaza.map(Math.round), energy: city.energy, cable: !!city.cableCar, labels: city.labels.map((l) => l.id + '@' + l.cam.map(Math.round).join(',') + '>' + l.p.map(Math.round).join(',')) };
+  return { townships: (city.townships || []).map((t) => [Math.round(t.x), Math.round(t.z), Math.round(t.a)]), station: [Math.round(SI.x), Math.round(SI.z), +SI.dev.toFixed(2), +(SI.ang / D2R).toFixed(1)], wheel: city.wheelPos && city.wheelPos.map(Math.round), ferry: city.ferryGhat && city.ferryGhat.map(Math.round), pylons: (city.pylons || []).map((p) => p.map(Math.round)), runs: (city.bridgeRuns || []).map((b) => b.key + ':' + Math.round(frames(b.pts, false).len)), ev: city.evPlaza && city.evPlaza.map(Math.round), energy: city.energy, cable: !!city.cableCar, labels: city.labels.map((l) => l.id + '@' + l.cam.map(Math.round).join(',') + '>' + l.p.map(Math.round).join(',')) };
 }
 export function __tracks() { return TRACKS.map((t) => { const tk = buildTrack(t); let kmax = 0, slow = 0; for (let i = 0; i < tk.n; i++) { kmax = Math.max(kmax, Math.abs(tk.K[i])); if (tk.vp[i] < 30) slow++; } return { id: t.id, len: Math.round(tk.len), minR: Math.round(1 / kmax), slowPct: Math.round(slow / tk.n * 100), minV: Math.round(Math.min(...tk.vp) * 3.6) }; }); }
