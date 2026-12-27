@@ -1,7 +1,7 @@
 /* Hirakhand City and its architectural studies */
 .hpStrip,.hpDetail,.hpCity{font-family:DM,Kosli,sans-serif;--hp-ink:#093f38}
 .hpCity[hidden],.hpDetail[hidden],.hpDetail [hidden]{display:none!important}
-.hpStrip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin:0 0 22px;scroll-margin-top:16px}
+.hpStrip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;margin:0 0 22px;scroll-margin-top:16px}
 .hpTile{position:relative;isolation:isolate;background:var(--hp-ink);display:flex;align-items:flex-end;overflow:hidden;text-align:left;min-width:0;border-radius:15px;padding:0;min-height:clamp(96px,8.4vw,132px)}
 .hpTile img,.hpTile:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;transition:transform .38s ease}
 .hpTile:before{content:"";background:linear-gradient(to top,#031c1bf7 0,#021a18ac 27%,#0624200d 81%);z-index:-1}
@@ -44,7 +44,6 @@ body:has(.hpLarge){overflow:hidden}
 .hpCity .hkCard .hpInspect{margin-left:6px;background:#e9f2ed;color:#074436}
 @media(max-width:1000px){
  .hpStrip{grid-template-columns:repeat(4,1fr);gap:9px 10px}
- .hpStrip .hpTile:first-child{grid-row:span 2}
  .hpTile{min-height:80px}
  .hpTile span{font-size:.91rem}
 }
@@ -109,7 +108,7 @@ body:has(.hpLarge){overflow:hidden}
 .htCount{font-weight:680;letter-spacing:.03em;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px #0009;font-size:.85rem;margin:0 4px 0 8px;white-space:nowrap}
 .htTrack{height:3px;width:clamp(70px,12cqw,155px);background:#ffffff50;border-radius:2px}
 .htFill{display:block;width:100%;height:100%;transform-origin:left;background:var(--gold);border-radius:2px}
-.htRail{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;padding:4px;overflow:auto hidden;scrollbar-width:none}
+.htRail{position:relative;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:10px;padding:4px;overflow:auto hidden;scrollbar-width:none}
 .htRail::-webkit-scrollbar{display:none}
 .htTile{position:relative;isolation:isolate;overflow:hidden;background:#082f2c;color:white;display:flex;align-items:flex-end;justify-content:flex-start;height:clamp(58px,6.3cqw,80px);padding:8px 10px;border-radius:12px;min-width:0;text-align:left;border:1px solid #ffffff57;cursor:pointer}
 .htTile img,.htTile:before{position:absolute;inset:0;object-fit:cover;width:100%;height:100%;z-index:-2}
@@ -124,7 +123,7 @@ body:has(.hpLarge){overflow:hidden}
 .htPictureControls{position:absolute;left:0;right:0;bottom:0;justify-content:space-between;padding:43px var(--pad) 18px;background:linear-gradient(transparent,#061d1be0);color:white}
 .htCredit{font-weight:600;text-shadow:0 2px 6px black}
 @container(max-width:930px){
- .htRail{grid-template-columns:repeat(7,minmax(102px,1fr));gap:8px}
+ .htRail{grid-template-columns:repeat(8,minmax(102px,1fr));gap:8px}
  .htTile{padding:7px;height:62px}
  .htTour .htHint{display:none}
  .htTour .hkCaption{max-width:86%}
@@ -143,7 +142,7 @@ body:has(.hpLarge){overflow:hidden}
  .htCount{font-size:.76rem;margin:0 0 0 3px}
  .htTrack{display:none}
  .htDock{bottom:10px;gap:7px}
- .htRail{margin-inline:-14px;padding:4px 14px;grid-template-columns:repeat(7,104px)}
+ .htRail{margin-inline:-14px;padding:4px 14px;grid-template-columns:repeat(8,104px)}
  .htTour .htPictureControls{flex-wrap:wrap}
  .htCredit{order:3;width:100%;text-align:center}
 }
@@ -168,3 +167,22 @@ body:has(.hpLarge){overflow:hidden}
 .htMoreStop:hover{border-color:#0b302c66}
 .htMoreStop[aria-pressed=true]{background:#0b302c;color:#f4f1e8;border-color:#0b302c}
 .htMoreStop svg{flex:none}
+.htTour .htVisit{background:#ffda90;color:#082f2c;margin-left:auto;border-color:transparent}
+.htTour .htVisit:hover{background:#ffedbf}
+.hpCircuit{height:clamp(530px,78vh,960px);min-height:0;background:#090d16}
+.hpRacing:is(.hpLarge,:fullscreen) .hpCircuit{flex:1}
+.hpRacing .hpModes .hpCircuitFull{padding:10px}
+.hpRacing .hpModes .hpLocate{background:var(--hp-ink);color:white}
+.hpRacing .hpModes .hpLocate:hover{background:#116059}
+.hpRacing .hpHead{padding-block:13px}
+@container(max-width:485px){
+ .htRow:has(.htVisit:not([hidden])) :is(.htCount,.htTrack){display:none}
+ .htRow:has(.htVisit:not([hidden])) .htPill:last-child{font-size:0;gap:0;width:34px;padding:0}
+ .htRow:has(.htVisit:not([hidden])) .htPill:last-child svg{display:block}
+}
+@media(max-width:720px){
+ .hpRacing .hpName h2{font-size:1.24rem}
+ .hpRacing .hpHead{gap:7px;padding:10px 12px}
+ .hpRacing .hpName small{display:none}
+ .hpCircuit{height:clamp(415px,71svh,700px)}
+}
