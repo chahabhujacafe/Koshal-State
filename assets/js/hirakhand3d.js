@@ -1052,6 +1052,146 @@ function palmGeometry() {
   return mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g));
 }
 
+/* ================================================================ vegetation: forests, groves, field rows, shrubs and grass
+   Approach after a populate-and-instance workflow (random scatter on a surface with varied scale, rotation and species,
+   every copy sharing one geometry) and a painted-foliage approach (density brushes, thousands of instances, culling).
+   All geometry here is original and procedural. */
+function vegGeometries() {
+  const tint = (g, c) => colorize(g.index ? g.toNonIndexed() : g, c);
+  const trunk = (hgt, r0 = 0.06, r1 = 0.1) => { const t = new THREE.CylinderGeometry(r0, r1, hgt, 5, 1, true); t.translate(0, hgt / 2, 0); return tint(t, [0.42, 0.3, 0.2]); };
+  const blob = (sx, sy, sz, x, y, z, seed, c = [1, 1, 1]) => { const g = new THREE.IcosahedronGeometry(1, 0); g.scale(sx, sy, sz); g.translate(x, y, z); const p = g.attributes.position, r = rng(seed); for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * (1 + (r() - 0.5) * 0.16), p.getY(i), p.getZ(i) * (1 + (r() - 0.5) * 0.16)); return tint(g, c); };
+  const merge = (list) => { const g = mergeGeometries(list); g.computeVertexNormals(); return g; };
+  const G = {};
+  // broad dome: mango, neem, banyan, flowering gulmohar and amaltas (colour comes from the instance)
+  G.dome = merge([trunk(0.45), blob(0.62, 0.42, 0.62, 0, 0.78, 0, 3), blob(0.4, 0.32, 0.4, 0.28, 0.95, -0.15, 5, [0.9, 0.95, 0.9]), blob(0.38, 0.3, 0.38, -0.3, 0.9, 0.2, 7, [0.92, 0.9, 0.92])]);
+  // upright oval: sal, teak, ashoka
+  G.oval = merge([trunk(0.4, 0.05, 0.08), blob(0.32, 0.62, 0.32, 0, 0.95, 0, 11), blob(0.22, 0.34, 0.22, 0.12, 1.35, 0.05, 13, [0.92, 0.95, 0.9])]);
+  // bamboo clump
+  { const parts = []; const r = rng(17); for (let i = 0; i < 9; i++) { const c = new THREE.ConeGeometry(0.07, 1, 4, 1, true); c.translate(0, 0.5, 0); c.rotateZ((r() - 0.5) * 0.7); c.rotateY(r() * TAU); c.translate((r() - 0.5) * 0.2, 0, (r() - 0.5) * 0.2); parts.push(tint(c, [0.75, 0.9, 0.55])); } G.bamboo = merge(parts); }
+  // shrub and hedge clumps
+  G.shrub = merge([blob(0.55, 0.42, 0.55, 0, 0.32, 0, 19), blob(0.35, 0.3, 0.35, 0.4, 0.22, 0.1, 23, [0.9, 0.92, 0.9])]);
+  // grass tuft or flowers: three crossed blades, both sides drawn
+  { const parts = []; for (let i = 0; i < 3; i++) { const b = new THREE.PlaneGeometry(0.5, 1, 1, 1); b.translate(0, 0.5, 0); const p = b.attributes.position; p.setX(2, 0); p.setX(3, 0); b.rotateY(i * Math.PI / 3); parts.push(tint(b, [1, 1, 1])); } G.tuft = mergeGeometries(parts); G.tuft.computeVertexNormals(); }
+  return G;
+}
+function vegMaterial(city, sway, side) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true, side: side || THREE.FrontSide });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uWind = city.windU;
+    sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 wp = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+        float sw = sin(uWind * 1.3 + wp.x * 0.031 + wp.y * 0.027) * 0.5 + sin(uWind * 2.7 + wp.x * 0.11) * 0.25;
+        transformed.x += sw * ${sway.toFixed(3)} * max(transformed.y - 0.35, 0.0);
+        transformed.z += sw * ${(sway * 0.6).toFixed(3)} * max(transformed.y - 0.35, 0.0);
+      #endif`);
+  };
+  m.customProgramCacheKey = () => 'veg' + sway + (side || 0);
+  return m;
+}
+function buildVegetation(city, Q) {
+  const { scene, ground } = city, h = ground.h, rnd = rng(9173);
+  const race = !!city.raceTrack, k = (Q.veg != null ? Q.veg : Q.low ? 0.25 : 1) * (race ? 0.6 : 1), kg = (Q.grass != null ? Q.grass : Q.low ? 0 : 1) * (race ? 0.5 : 1);
+  city.windU = { value: 0 };
+  /* --- occupancy mask: 8 m cells over the whole ground */
+  const EXT = 6300, CELL = 8, NM = Math.ceil(EXT * 2 / CELL), mask = new Uint8Array(NM * NM);
+  const stampDisk = (x, z, r) => { const c0 = Math.floor((x + EXT - r) / CELL), c1 = Math.floor((x + EXT + r) / CELL), r0 = Math.floor((z + EXT - r) / CELL), r1 = Math.floor((z + EXT + r) / CELL);
+    for (let rr = Math.max(0, r0); rr <= Math.min(NM - 1, r1); rr++) for (let cc = Math.max(0, c0); cc <= Math.min(NM - 1, c1); cc++) { const cx = cc * CELL - EXT + CELL / 2, cz = rr * CELL - EXT + CELL / 2; if ((cx - x) ** 2 + (cz - z) ** 2 <= r * r) mask[rr * NM + cc] = 1; } };
+  const stampLine = (pts, r, closed) => { const n = pts.length; for (let i = 0; i < n - (closed ? 0 : 1); i++) { const a = pts[i], b = pts[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]), steps = Math.max(1, Math.ceil(L / (r * 0.6 + 2))); for (let s = 0; s <= steps; s++) stampDisk(a[0] + (b[0] - a[0]) * s / steps, a[1] + (b[1] - a[1]) * s / steps, r); } };
+  HIGHWAYS.forEach((hw) => stampLine(hw.pts, HWY_W / 2 + 7));
+  stampLine(BULLET(), 13); stampLine(AIRRAIL(), 9);
+  stampLine(CORRIDOR(), RIVER_HALF + 7); stampLine(CANAL(), 36);
+  if (city.raceTrack) stampLine(city.raceTrack.pts.filter((p, i) => i % 3 === 0), 17, true);
+  (city.buildings || []).forEach(([x, z, r]) => stampDisk(x, z, r * 1.25 + 3));
+  (city.villages || []).forEach(([x, z]) => stampDisk(x, z, 95));
+  city.reserved.forEach(([x, z, r]) => stampDisk(x, z, r + 4));
+  const masked = (x, z) => { const c = Math.floor((x + EXT) / CELL), r = Math.floor((z + EXT) / CELL); return c < 0 || r < 0 || c >= NM || r >= NM || mask[r * NM + c] === 1; };
+  const free = (x, z, m = 3) => {
+    if (masked(x, z)) return false;
+    const r = Math.hypot(x, z), th = bearingOf(x, z);
+    for (const g of RINGS) if (Math.abs(r - g.r) < g.w / 2 + m) return false;
+    if (r > R.inner - 20 && r < R.outer + 20 && Math.abs(angDiff(th, Math.round(th / 30) * 30)) * D2R * r < BLVD_W / 2 + m) return false;
+    if (r < R.garden + 40) return false; // the civic centre keeps its own planting
+    if (Math.abs(r - R.inner) < 45) return false; // keep the tram's view along the inner ring clear
+    if (inLake(x, z, 8)) return false;
+    { const dx = x - AIRPORT.c[0], dz = z - AIRPORT.c[1], a = dx * AIRPORT.u[0] + dz * AIRPORT.u[1], b = dx * AIRPORT.v[0] + dz * AIRPORT.v[1]; if (Math.abs(a) < 930 && Math.abs(b) < 1730) return false; }
+    if (Math.hypot((x - STADIUM.c[0]) / (STADIUM.rx + 30), (z - STADIUM.c[1]) / (STADIUM.rz + 30)) < 1) return false;
+    if (stationInfo().inFoot(x, z, 8)) return false;
+    if (Math.hypot(x - HIRA_TOWER[0], z - HIRA_TOWER[1]) < 60) return false;
+    return true;
+  };
+  /* --- smooth value noise for forest patches */
+  const hash = (i, j) => { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263) ^ 0x5bd1e995; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  const vnoise = (x, z, s) => { const fx = x / s, fz = z / s, i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, uu = u * u * (3 - 2 * u), vv = v * v * (3 - 2 * v);
+    const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1); return a + (b - a) * uu + (c - a) * vv + (a - b - c + d) * uu * vv; };
+  const forest = (x, z) => vnoise(x, z, 900) * 0.6 + vnoise(x + 7000, z - 3000, 260) * 0.4;
+  /* --- placements: [x, z, scale, colourIndex] per species */
+  const P = { dome: [], oval: [], palm: [], bamboo: [], shrub: [], tuft: [], flower: [] };
+  const add = (sp, x, z, s, c) => P[sp].push([x, z, s, c]);
+  const tree = (x, z, s) => { const q = rnd(); if (q < 0.42) add('dome', x, z, s * (1 + rnd() * 0.5), 0); else if (q < 0.8) add('oval', x, z, s * (1.05 + rnd() * 0.4), 0); else if (q < 0.94) add('palm', x, z, 0.8 + rnd() * 0.5, 0); else if (q < 0.975) add('dome', x, z, s * 1.2, 0); else add('dome', x, z, s * 1.1, 1 + (rnd() * 3 | 0)); };
+  const scatter = (n, gen, test) => { let made = 0; for (let i = 0; i < n * 3 && made < n; i++) { const p = gen(); if (!p || !free(p[0], p[1], p[2] || 3) || (test && !test(p[0], p[1]))) continue; made++; p[3](p[0], p[1]); } return made; };
+  const box = () => [(rnd() - 0.5) * 2 * (EXT - 150), (rnd() - 0.5) * 2 * (EXT - 150)];
+  // 1. an urban forest belt round the outer ring
+  scatter(16000 * k, () => { const a = rnd() * 360, r = R.outer + 70 + Math.pow(rnd(), 1.4) * 760, [x, z] = polar(r, a); return [x, z, 4, (x2, z2) => tree(x2, z2, 9 + rnd() * 6)]; }, (x, z) => forest(x, z) > 0.3 || rnd() < 0.35);
+  // 2. forests and groves across the countryside, thicker on the higher ground
+  scatter(24000 * k, () => { const [x, z] = box(); if (Math.hypot(x, z) < R.outer + 300) return null; return [x, z, 4, (x2, z2) => tree(x2, z2, 8 + rnd() * 7)]; }, (x, z) => { const f = forest(x, z) + Math.max(0, (h(x, z) - 30) / 160); return f > 0.58 || (f > 0.48 && rnd() < 0.3); });
+  // 2b. single trees and small clumps dotted over the farmland
+  scatter(16000 * k, () => { const [x, z] = box(); if (Math.hypot(x, z) < R.outer + 300) return null; return [x, z, 4, (x2, z2) => { const n = rnd() < 0.3 ? 2 + (rnd() * 4 | 0) : 1; for (let j = 0; j < n; j++) { const xx = x2 + (j ? (rnd() - 0.5) * 18 : 0), zz = z2 + (j ? (rnd() - 0.5) * 18 : 0); if (j === 0 || free(xx, zz, 3)) tree(xx, zz, 8 + rnd() * 6); } }]; });
+  // 3. tree rows on the field bunds, with palmyra palms
+  { const ang = 18 * D2R, c = Math.cos(ang), s = Math.sin(ang); let n = 0, lim = 9000 * k;
+    for (let line = -34; line <= 34 && n < lim; line++) for (let t = -EXT; t < EXT && n < lim; t += 14) { const off = line * 185 + (hash(line, 3) - 0.5) * 40;
+      if (vnoise(line * 50, t, 700) < 0.45) continue; for (const swap of [0, 1]) { const lx = swap ? off : t, lz = swap ? t : off, x = lx * c - lz * s + (rnd() - 0.5) * 3, z = lx * s + lz * c + (rnd() - 0.5) * 3;
+        if (Math.hypot(x, z) < R.outer + 500 || !free(x, z, 5)) continue; n++; if (rnd() < 0.3) add('palm', x, z, 0.85 + rnd() * 0.5, 0); else add(rnd() < 0.5 ? 'dome' : 'oval', x, z, 7 + rnd() * 5, 0); } } }
+  // 4. mango orchards beside the villages, in rows
+  (city.villages || []).forEach(([vx, vz], vi) => { const a0 = rnd() * TAU, dist = 170 + rnd() * 90, ox = vx + Math.cos(a0) * dist, oz = vz + Math.sin(a0) * dist, ry = rnd() * Math.PI, c = Math.cos(ry), s = Math.sin(ry);
+    for (let i = -6; i <= 6; i++) for (let j = -5; j <= 5; j++) { if (rnd() > k + 0.2) continue; const x = ox + (i * 11) * c - (j * 11) * s, z = oz + (i * 11) * s + (j * 11) * c; if (free(x, z, 4)) add('dome', x, z, 6 + rnd() * 2, 0); } });
+  // 5. bamboo and trees on the river and canal banks
+  [[CORRIDOR(), RIVER_HALF + 26, 70], [CANAL(), 44, 55]].forEach(([C, o0, w]) => { const F = frames(C, false); for (let i = 0; i < C.length; i++) for (let m = 0; m < 4 * k + 1; m++) { const sd = rnd() < 0.5 ? -1 : 1, o = sd * (o0 + rnd() * w), x = C[i][0] + F.N[i][0] * o + (rnd() - 0.5) * 8, z = C[i][1] + F.N[i][1] * o + (rnd() - 0.5) * 8; if (!free(x, z, 3)) continue; if (rnd() < 0.35) add('bamboo', x, z, 7 + rnd() * 5, 0); else tree(x, z, 7 + rnd() * 5); } });
+  // 6. city planting: flowering trees and shrubs in the green strips between sectors, beds along the boulevards
+  for (let s = 0; s < 12; s++) for (let r = R.inner + 34; r < R.outer - 24; r += 7) for (let m = 0; m < 2; m++) { const a = s * 30 + 15 + (rnd() - 0.5) * (22 / r) / D2R * 2, [x, z] = polar(r, a); if (!free(x, z, 3)) continue; if (rnd() < 0.18) add('dome', x, z, 4 + rnd() * 2, 1 + (rnd() * 3 | 0)); else add('shrub', x, z, 1.4 + rnd() * 1.4, rnd() < 0.3 ? 4 : 0); }
+  for (let b = 0; b < 12; b++) for (const sd of [-1, 1]) for (let r = R.inner + 30; r < R.outer - 20; r += 4.5) { const off = sd * (BLVD_W / 2 + 3.2), [x, z] = polar(r, b * 30), n = [Math.cos(b * 30 * D2R), Math.sin(b * 30 * D2R)], px = x + n[0] * off, pz = z + n[1] * off; if (masked(px, pz) || inWater(px, pz, -6)) continue; if (rnd() < 0.55 * k + 0.2) add(rnd() < 0.35 ? 'flower' : 'shrub', px, pz, rnd() < 0.35 ? 0.7 + rnd() * 0.4 : 1 + rnd() * 0.5, 5 + (rnd() * 4 | 0)); }
+  // 7. shrubs at forest edges and across open ground; grass tufts and wild flowers near the city
+  scatter(30000 * k, () => { const a = rnd() * 360, r = R.garden + 60 + Math.pow(rnd(), 0.8) * 4200, [x, z] = polar(r, a); return [x, z, 2, (x2, z2) => add('shrub', x2, z2, 1.2 + rnd() * 2.2, rnd() < 0.15 ? 4 : 0)]; }, (x, z) => forest(x, z) > 0.42 || rnd() < 0.25);
+  if (kg > 0) scatter(70000 * kg, () => { const a = rnd() * 360, r = R.garden + 50 + Math.pow(rnd(), 1.3) * 2600, [x, z] = polar(r, a); return [x, z, 2, (x2, z2) => { if (rnd() < 0.12) add('flower', x2, z2, 0.6 + rnd() * 0.5, 5 + (rnd() * 4 | 0)); else add('tuft', x2, z2, 0.7 + rnd() * 0.9, 0); }]; });
+  /* --- instancing, in chunks so far chunks are culled */
+  const geo = vegGeometries(), palmG = palmGeometry();
+  const mats = { tree: vegMaterial(city, 0.05), low: vegMaterial(city, 0.18, THREE.DoubleSide), bamboo: vegMaterial(city, 0.09, THREE.DoubleSide) };
+  const leaf = ['#4f7d33', '#5d8c37', '#3f6b2c', '#6b9640', '#4a7a3a', '#7d9c44', '#3a6634', '#587a2e'].map((c) => new THREE.Color(c));
+  const bloom = [null, new THREE.Color('#e2502a'), new THREE.Color('#f0c22a'), new THREE.Color('#e48fb4'), new THREE.Color('#c9a03a'), new THREE.Color('#f2a91f'), new THREE.Color('#e8487a'), new THREE.Color('#f7f0e2'), new THREE.Color('#e06a2c')];
+  const grassC = ['#7f9a3c', '#8fa548', '#6d8a34', '#a3ab55', '#94a04a'].map((c) => new THREE.Color(c));
+  const CH = 900, nearOnly = { shrub: 2600, tuft: 1100, flower: 1100 }, chunks = [];
+  const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+  const spec = { dome: [geo.dome, mats.tree], oval: [geo.oval, mats.tree], palm: [palmG, mats.bamboo], bamboo: [geo.bamboo, mats.bamboo], shrub: [geo.shrub, mats.low], tuft: [geo.tuft, mats.low], flower: [geo.tuft, mats.low] };
+  let trees = 0, plants = 0;
+  Object.entries(P).forEach(([sp, list]) => {
+    if (!list.length) return; const groups = new Map();
+    list.forEach((p) => { const key = Math.floor((p[0] + EXT) / CH) * 64 + Math.floor((p[1] + EXT) / CH); (groups.get(key) || groups.set(key, []).get(key)).push(p); });
+    groups.forEach((L) => {
+      const [g, m] = spec[sp], im = new THREE.InstancedMesh(g, m, L.length); let cx = 0, cz = 0;
+      L.forEach(([x, z, s, ci], i) => {
+        q.setFromAxisAngle(up, rnd() * TAU); const tilt = sp === 'palm' || sp === 'bamboo' ? 1 : 1, y = h(x, z) - 0.15;
+        if (sp === 'palm') sc.set(s, s * (0.9 + rnd() * 0.3), s); else if (sp === 'tuft' || sp === 'flower') sc.set(s * 1.2, s, s * 1.2); else sc.set(s * (0.9 + rnd() * 0.2), s * tilt, s * (0.9 + rnd() * 0.2));
+        M4.compose(v.set(x, y, z), q, sc); im.setMatrixAt(i, M4);
+        if (sp === 'palm') col.setRGB(0.95 + rnd() * 0.1, 0.95 + rnd() * 0.1, 0.95);
+        else if (sp === 'tuft') col.copy(grassC[(rnd() * grassC.length) | 0]).multiplyScalar(0.85 + rnd() * 0.3);
+        else if (sp === 'flower' || ci >= 5) col.copy(bloom[ci] || bloom[5]);
+        else if (ci >= 1 && ci <= 3) col.copy(bloom[ci]).lerp(leaf[0], 0.18 + rnd() * 0.2);
+        else if (ci === 4) col.copy(bloom[4]).lerp(leaf[1], 0.5);
+        else if (sp === 'bamboo') col.setRGB(0.5 + rnd() * 0.1, 0.68 + rnd() * 0.1, 0.3);
+        else col.copy(leaf[(rnd() * leaf.length) | 0]).multiplyScalar(0.82 + rnd() * 0.36);
+        im.setColorAt(i, col); cx += x; cz += z;
+      });
+      im.castShadow = false; im.receiveShadow = false; im.computeBoundingSphere(); scene.add(im);
+      if (nearOnly[sp]) chunks.push({ im, x: cx / L.length, z: cz / L.length, d: nearOnly[sp] + CH * 0.7 });
+      if (sp === 'shrub' || sp === 'tuft' || sp === 'flower') plants += L.length; else trees += L.length;
+    });
+  });
+  // wind and distance culling for the small plants
+  let acc = 0; const camP = city.camera ? city.camera.position : null;
+  city.movers.push(() => { city.windU.value = city.time; if ((acc++ % 20) || !city.camera) return; const c = city.camera.position; for (const ch of chunks) ch.im.visible = Math.hypot(c.x - ch.x, c.z - ch.z) < ch.d && c.y < ch.d * 0.9; });
+  city.treeCount = (city.treeCount || 0) + trees; city.plantCount = plants;
+}
+
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
@@ -1221,7 +1361,7 @@ function createCity(canvas, opts = {}) {
 
   // lights and sky
   const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1), sun = new THREE.DirectionalLight(0xffffff, 3);
-  sun.castShadow = Q.shadows; sun.shadow.mapSize.set(Q.low ? 1024 : 4096, Q.low ? 1024 : 4096); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
+  sun.castShadow = Q.shadows; { const ms = Q.shadowMap || (Q.low ? 1024 : 4096); sun.shadow.mapSize.set(ms, ms); } sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.6;
   const S = sun.shadow.camera; S.left = -650; S.right = 650; S.top = 650; S.bottom = -650; S.near = 10; S.far = 6000;
   scene.add(hemi, sun, sun.target);
   const skyU = { sunDir: { value: new THREE.Vector3() }, moonDir: { value: new THREE.Vector3() }, topC: { value: new THREE.Color() }, horC: { value: new THREE.Color() }, sunC: { value: new THREE.Color() }, night: { value: 0 }, time: { value: 0 }, cloudAmt: { value: 0.45 } };
@@ -1243,6 +1383,7 @@ function createCity(canvas, opts = {}) {
   buildNeighbourhoods(city, Q);
   buildVillages(city, Q);
   buildTrees(city, Q);
+  buildVegetation(city, Q);
   buildLamps(city, Q);
   buildMovers(city, Q, opts);
 
@@ -2022,16 +2163,29 @@ const HK_T = {
   tour: ['Cinematic tour', 'ସିନେମା ଭଳି ବୁଲା'], explore: ['Explore freely', 'ନିଜେ ବୁଲୁନ୍'], time: ['Time of day', 'ସମିଆ'], cycle: ['Day and night cycle', 'ଦିନ୍-ରାତି'],
   labels: ['Labels', 'ନାଁ'], full: ['Full screen', 'ପୂରା ପରଦା'], race: ['Race through the city', 'ସହର୍‌ନେ ଦଉଡ଼ ଖେଲୁନ୍'], loading: ['Building Hirakhand City…', 'ହୀରାଖଣ୍ଡ ସହର୍ ଗଢ଼ା ହେଉଛେ…'],
   fly: ['Fly there', 'ସେଠି ଉଡ଼ୁନ୍'], drag: ['Drag to turn, right-drag or two fingers to move, scroll or pinch to zoom', 'ଘୁରାଉନ୍, ସରାଉନ୍, ବଡ଼ କରୁନ୍'],
-  quality: ['Graphics', 'ଗ୍ରାଫିକ୍ସ'], hi: ['High', 'ଭଲ୍'], lo: ['Fast', 'ଜଲ୍‌ଦି'], places: ['Places in the city', 'ସହରର୍ ଜାଗା'],
+  quality: ['Graphics', 'ଗ୍ରାଫିକ୍ସ'], hi: ['High', 'ଭଲ୍'], lo: ['Fast', 'ଜଲ୍‌ଦି'], low: ['Low', 'କମ୍'], medium: ['Medium', 'ମଝି'], high: ['High', 'ଭଲ୍'], ultra: ['Ultra', 'ସବୁଠୁ ଭଲ୍'], places: ['Places in the city', 'ସହରର୍ ଜାଗା'],
   day: ['Day', 'ଦିନ୍'], dusk: ['Dusk', 'ସଞ୍ଜ୍'], night: ['Night', 'ରାତି'], noGL: ['Your browser could not start 3D graphics.', '3D ଚାଲୁ ହେଲା ନାଇଁ।']
 };
 const tr = (k, L) => (HK_T[k] || [k])[L] || HK_T[k][0];
 function el(tag, attrs, ...kids) { const e = document.createElement(tag); for (const k in attrs || {}) { const v = attrs[k]; if (v == null || v === false) continue; if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v === true ? '' : v); } kids.flat().forEach((c) => { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); }); return e; }
 const fmtHour = (h) => { const H = Math.floor(h), M = Math.floor((h - H) * 60); return String(H).padStart(2, '0') + ':' + String(M).padStart(2, '0'); };
+const QUALITY_LEVELS = ['low', 'medium', 'high', 'ultra'];
+function qualityPreset(level) {
+  const dpr = window.devicePixelRatio || 1;
+  const P = {
+    low: { low: true, shadows: false, bloom: false, pixelRatio: Math.min(dpr, 1), veg: 0.25, grass: 0 },
+    medium: { low: false, shadows: true, bloom: false, pixelRatio: Math.min(dpr, 1.25), veg: 0.55, grass: 0.4, shadowMap: 2048 },
+    high: { low: false, shadows: true, bloom: true, pixelRatio: Math.min(dpr, 1.75), veg: 1, grass: 1 },
+    ultra: { low: false, shadows: true, bloom: true, pixelRatio: Math.min(dpr, 2), veg: 1.6, grass: 1.8, shadowMap: 8192 }
+  };
+  return Object.assign({ level }, P[level] || P.high);
+}
 function defaultQuality() {
+  let saved = null; try { saved = localStorage.getItem('koshal-hk-quality'); } catch (e) {}
+  if (saved === 'hi') saved = 'high'; if (saved === 'lo') saved = 'low';
+  if (QUALITY_LEVELS.includes(saved)) return qualityPreset(saved);
   const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches, small = Math.min(screen.width, screen.height) < 820;
-  const low = coarse || small;
-  return { low, shadows: !low, bloom: !low, pixelRatio: Math.min(window.devicePixelRatio || 1, low ? 1.25 : 1.75) };
+  return qualityPreset(coarse || small ? 'low' : 'high');
 }
 
 function tourShots(city,L) {
@@ -2106,7 +2260,7 @@ function mountCity(root, opts = {}) {
   const modeBtn = el('button', { type: 'button', class: 'hkBtn hkPrimary', 'aria-pressed': 'true' }, tr('tour', L));
   const cycleBtn = el('button', { type: 'button', class: 'hkBtn', 'aria-pressed': 'true' }, tr('cycle', L));
   const labelBtn = el('button', { type: 'button', class: 'hkBtn', 'aria-pressed': 'true' }, tr('labels', L));
-  const qBtn = el('button', { type: 'button', class: 'hkBtn' }, tr('quality', L) + ': ' + (Q.low ? tr('lo', L) : tr('hi', L)));
+  const qBtn = el('button', { type: 'button', class: 'hkBtn' }, tr('quality', L) + ': ' + tr(Q.level || (Q.low ? 'low' : 'high'), L));
   const fullBtn = el('button', { type: 'button', class: 'hkBtn' }, tr('full', L));
   const looks = el('div', { class: 'hkLooks' }, ...[['day', 12.5], ['dusk', 17.25], ['night', 21.5]].map(([k, hr]) => el('button', { type: 'button', class: 'hkChip', onclick: () => { cycling = false; cycleBtn.setAttribute('aria-pressed', 'false'); city && city.setHour(hr); } }, tr(k, L))));
   const stage = el('div', { class: 'hkStage' }, canvas, labelsBox, caption, fade, boot,
@@ -2169,8 +2323,8 @@ function mountCity(root, opts = {}) {
   labelBtn.onclick = () => { showLabels = !showLabels; labelBtn.setAttribute('aria-pressed', String(showLabels)); labelsBox.hidden = !showLabels; };
   slider.oninput = () => { cycling = false; cycleBtn.setAttribute('aria-pressed', 'false'); city && city.setHour(+slider.value); };
   fullBtn.onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (stage.requestFullscreen) stage.requestFullscreen(); else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen(); };
-  qBtn.onclick = () => { try { localStorage.setItem('koshal-hk-quality', Q.low ? 'hi' : 'lo'); } catch (e) {} rebuild(); };
-  try { const s = localStorage.getItem('koshal-hk-quality'); if (s === 'hi') Object.assign(Q, { low: false, shadows: true, bloom: true, pixelRatio: Math.min(window.devicePixelRatio || 1, 1.75) }); if (s === 'lo') Object.assign(Q, { low: true, shadows: false, bloom: false, pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25) }); } catch (e) {}
+  qBtn.title = L ? 'ଗ୍ରାଫିକ୍ସ ବଦଲାଉନ୍' : 'Low, Medium, High or Ultra: lower levels run better on phones';
+  qBtn.onclick = () => { const i = QUALITY_LEVELS.indexOf(Q.level || 'high'); try { localStorage.setItem('koshal-hk-quality', QUALITY_LEVELS[(i + 1) % QUALITY_LEVELS.length]); } catch (e) {} rebuild(); };
   function rebuild() {
     const saved={shotI,shotT,cycling,paused,showLabels,hour:city?.hour};
     api.destroy();
