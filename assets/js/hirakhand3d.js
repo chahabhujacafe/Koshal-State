@@ -573,6 +573,7 @@ function buildStatic(city, Q) {
     jAcc.push({ c: st, th: bearingOf(st[0], st[1]), along: HWY_W + 6, across: RINGS[4].w + 6 });
   });
   {
+    city.access.forEach(points=>roadStrip('local',points,false,specWidth(ROAD_SPECS.local)));
     const pos = [], uv = [], idx = [];
     jAcc.forEach((j) => {
       const tr = [Math.cos(j.th * D2R), Math.sin(j.th * D2R)], ra = [Math.sin(j.th * D2R), -Math.cos(j.th * D2R)];
@@ -712,7 +713,7 @@ function buildStatic(city, Q) {
       wallStrip(pts, false, deckW / 2, H - 2.4, H + 1.4, h, 6, acc, col, false); wallStrip(pts, false, -deckW / 2, H - 2.4, H + 1.4, h, 6, acc, col, true);
       wallStrip(pts, false, deckW / 2 - 0.3, H, H + 1.4, h, 6, acc, col2, true); wallStrip(pts, false, -deckW / 2 + 0.3, H, H + 1.4, h, 6, acc, col2, false);
       const under = ribbon(pts, false, deckW / 2, -deckW / 2, (x, z) => h(x, z) + H - 2.4, 0, 8); { const nn = under.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setY(i, -1); }
-      let next = 0; for (let i = 0; i < pts.length; i++) { if (F.S[i] < next) continue; next = F.S[i] + pierEvery; const [x, z] = pts[i], y = h(x, z); if (inWater(x, z) || onRoad(x, z, 3) || city.nearTrack(x, z) < 15) continue; acc.box(x, y - 1, z, deckW * 0.36, 2.6, H - 1.4, Math.atan2(F.T[i][0], F.T[i][1]), col2, { sx: 3, sy: 3, topCol: col2 }); }
+      let next = 0; for (let i = 0; i < pts.length; i++) { if (F.S[i] < next) continue; next = F.S[i] + pierEvery; const [x, z] = pts[i], y = h(x, z); if (inWater(x, z) || onRoad(x, z, 3) || city.onAccess(x,z,14) || city.nearTrack(x, z) < 15) continue; acc.box(x, y - 1, z, deckW * 0.36, 2.6, H - 1.4, Math.atan2(F.T[i][0], F.T[i][1]), col2, { sx: 3, sy: 3, topCol: col2 }); }
       const gs = new THREE.Group(); const m1 = new THREE.Mesh(mergeGeometries([top, under]), matDeck); m1.receiveShadow = Q.shadows; m1.castShadow = Q.shadows; gs.add(m1); const m2 = new THREE.Mesh(acc.geometry(), mats.concreteV); m2.castShadow = Q.shadows; m2.receiveShadow = Q.shadows; gs.add(m2); scene.add(gs);
       return { pts, F, H };
     };
@@ -1056,6 +1057,15 @@ function buildTrees(city, Q) {
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
   const put = (kind, x, z, s) => list[kind].push([x, z, s]);
   const greens = ['#4d7a35', '#5b8a3a', '#3f6e30', '#6a9440', '#557f2e', '#7a9a45', '#45703a'].map((c) => new THREE.Color(c));
+  for(const pts of city.access){
+    const F=frames(pts,false);
+    for(let i=4;i<pts.length-4;i+=3){
+      for(const side of [-1,1]){
+        const x=pts[i][0]+side*F.N[i][0]*17,z=pts[i][1]+side*F.N[i][1]*17;
+        if(!onRoad(x,z,4)&&distToPolyline(x,z,AIRRAIL())>10&&distToPolyline(x,z,BULLET())>10)put('round',x,z,4.4);
+      }
+    }
+  }
   // avenue trees along boulevards and rings
   for (let k = 0; k < 12; k++) for (const sd of [-1, 1]) for (let r = R.inner + 28; r < R.outer - 26; r += 13) {
     if (RINGS.some((g) => Math.abs(r - g.r) < g.w / 2 + 10)) continue;
@@ -1104,6 +1114,7 @@ function buildLamps(city, Q) {
   RINGS.forEach((g) => along(ringPts(g.r, 6), true, g.w / 2 + 1.2, g.id === 'outer' || g.id === 'inner' ? 34 : 46));
   for (let k = 0; k < 12; k++) for (let i = 0; i < 4; i++) { const a = RINGS[i], b = RINGS[i + 1]; along(resample([polar(a.r + a.w / 2 + 8, k * 30), polar(b.r - b.w / 2 - 8, k * 30)], 6, false), false, BLVD_W / 2 + 1.2, 34); }
   HIGHWAYS.forEach((hw) => along(hw.road, false, HWY_W / 2 + 1.2, 52));
+  city.access.forEach(pts=>along(pts.slice(2,-2),false,8.5,34));
   const poleG = mergeGeometries([new THREE.CylinderGeometry(0.11, 0.16, 10, 6).translate(0, 5, 0), new THREE.BoxGeometry(0.12, 0.12, 2.2).translate(0, 9.9, 1.0)]);
   const headG = new THREE.BoxGeometry(0.45, 0.18, 0.9); headG.translate(0, 9.8, 2.0);
   const poles = new THREE.InstancedMesh(poleG, city.mats.lampPole, pts.length), heads = new THREE.InstancedMesh(headG, city.mats.lampHead, pts.length);
@@ -1187,6 +1198,7 @@ function createCity(canvas, opts = {}) {
   city.reserve = (x, z, r) => city.reserved.push([x, z, r]);
   city.blocked = (x, z, rad, o = {}) => {
     const r = Math.hypot(x, z);
+    if (city.onAccess(x,z,14+rad)) return true;
     if (RT && distToPolyline(x, z, RT) < 15 + rad) return true;
     if (!o.trees && !o.noRoad && onRoad(x, z, Math.max(3, rad * 0.75))) return true;
     if (o.trees && onRoad(x, z, 1.5)) return true;
@@ -1221,6 +1233,10 @@ function createCity(canvas, opts = {}) {
   city.sun = sun; city.hemi = hemi; city.sky = sky; city.skyU = skyU;
 
   city.trackers = {};
+  const entries=opts.projects?.links(R.outer+RINGS[4].w/2-1,HWY_W/2) || [];
+  city.access=entries.map(points=>resample(points,5,false));
+  city.onAccess=(x,z,extra)=>entries.some(([[a,b],[c,d]])=>
+    x>=Math.min(a,c)-extra && x<=Math.max(a,c)+extra && z>=Math.min(b,d)-extra && z<=Math.max(b,d)+extra);
   buildStatic(city, Q);
   buildInfra(city, Q);
   opts.projects?.place(city);
@@ -1304,6 +1320,13 @@ function buildMovers(city, Q, opts) {
     RINGS.forEach((g) => laneOffsets(g.spec).forEach((o) => lanes.push({ ring: true, r: g.r + o, dir: o > 0 ? 1 : -1, v: g.id === 'outer' ? 19 : g.id === 'inner' ? 15 : 11, gap: g.id === 'outer' ? 70 : g.id === 'inner' ? 56 : 105, bus: g.id !== 'inner' })));
     for (let k = 0; k < 12; k++) { const pts = resample([polar(R.inner + 16, k * 30), polar(R.outer - 17, k * 30)], 6, false), F = frames(pts, false); laneOffsets('blvd').forEach((o) => { const sh = pts.map((p, i) => [p[0] + F.N[i][0] * o, p[1] + F.N[i][1] * o]); lanes.push({ path: pathLookup(o > 0 ? sh : sh.slice().reverse()), v: 13, gap: 78 }); }); }
     HIGHWAYS.forEach((hw) => { const F = frames(hw.road, false); laneOffsets('hwy').forEach((o) => { const sh = hw.road.map((p, i) => [p[0] + F.N[i][0] * o, p[1] + F.N[i][1] * o]); lanes.push({ path: pathLookup(o > 0 ? sh : sh.slice().reverse()), v: 24, gap: hw.id === 'ne' ? 140 : 170, bus: true }); }); });
+    for(const pts of city.access){
+      const F=frames(pts,false);
+      for(const off of [-3,3]){
+        const path=pts.map(([x,z],i)=>[x+off*F.N[i][0],z+off*F.N[i][1]]);
+        lanes.push({path:pathLookup(off>0?path:path.reverse()),v:9,gap:80,bus:false});
+      }
+    }
     const dens = Q.low ? 0.45 : 1, cars = [], buses = [];
     lanes.forEach((L) => { const len = L.ring ? TAU * L.r : L.path.len; let s = rnd() * L.gap; while (s < len) { const isBus = L.bus && rnd() < 0.06; (isBus ? buses : cars).push({ L, s, v: L.v * (0.85 + rnd() * 0.3), len }); s += L.gap * (0.6 + rnd() * 0.9) / dens; } });
     const palette = ['#f4f4f2', '#f4f4f2', '#1d1f22', '#c7ccd1', '#a7adb3', '#8a1f24', '#1f3f7a', '#d9b44a', '#3d5f45', '#f4f4f2', '#2b2f36', '#b5462f', '#6b7c8d'].map((c) => new THREE.Color(c));
@@ -2011,7 +2034,7 @@ function defaultQuality() {
   return { low, shadows: !low, bloom: !low, pixelRatio: Math.min(window.devicePixelRatio || 1, low ? 1.25 : 1.75) };
 }
 
-function tourShots(city) {
+function tourShots(city,L) {
   const h = city.ground.h, V = (x, y, z) => new THREE.Vector3(x, y, z), ease = (t) => t * t * (3 - 2 * t);
   const orbit = (c, r0, r1, y0, y1, a0, a1, ly = 0) => (t) => { const a = lerp(a0, a1, t) * D2R, r = lerp(r0, r1, t), gy = h(c[0], c[1]); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(y0, y1, t), c[1] - Math.cos(a) * r), l: V(c[0], gy + ly, c[1]) }; };
   const C = CORRIDOR(), CP = pathLookup(C), tmp = [0, 0, 0, 0], lab = (id) => city.labels.find((l) => l.id === id) || { p: [0, 0, 0] };
@@ -2028,7 +2051,7 @@ function tourShots(city) {
     { name: 'Hirakhand Eye and the ferry ghat', sub: 'An observation wheel on the riverfront, and catamarans for Sambalpur and Sonepur', dur: 13, fn: (t) => { const w = city.wheelPos || [0, 0, 0], F = city.labels.find((q) => q.id === 'ferry'), g = F ? F.p : w, c = [(w[0] + g[0]) / 2, (w[2] + g[2]) / 2], gy = h(c[0], c[1]), a = lerp(140, 200, t) * D2R, r = lerp(470, 400, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(95, 120, t), c[1] - Math.cos(a) * r), l: V(c[0], gy + 35, c[1]) }; } },
     { name: 'Cable-stayed bridges', sub: 'White pylons carry the boulevards over the corridor', dur: 10, fn: (t) => { const p = city.pylons && city.pylons[0] || [0, 0, 0], a = lerp(200, 260, t) * D2R; return { p: V(p[0] + Math.sin(a) * 280, h(p[0], p[2]) + 75, p[2] - Math.cos(a) * 280), l: V(p[0], h(p[0], p[2]) + 30, p[2]) }; } },
     { name: 'University and health quarter', sub: 'Courtyards in laterite red, a clock tower and a teaching hospital', dur: 10, fn: orbit(polar(880, 90), 380, 330, 170, 120, 30, 75, 20) },
-    { name: 'The Saptapari airport', sub: 'Four stepped-cross terminals around a loop road, in the shape of the Koshal emblem', dur: 14, fn: (t) => { const c = AIRPORT.cta, gy = h(c[0], c[1]), a = (lerp(-20, 50, t) + 225) * D2R, r = lerp(1150, 900, ease(t)); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(720, 520, ease(t)), c[1] - Math.cos(a) * r), l: V(c[0], gy, c[1]) }; } },
+    { id: 'airport', dur: 14 },
     { name: 'Departures', sub: 'Two parallel runways beyond the terminals, away from the city', dur: 10, fn: (t) => { const p = city.trackers.plane(); const c = AIRPORT.rw[0]; return { p: V(c[0] - AIRPORT.u[0] * 760 + AIRPORT.v[0] * 150, h(c[0], c[1]) + 150, c[1] - AIRPORT.u[1] * 760 + AIRPORT.v[1] * 150), l: p }; } },
     { name: 'Garden neighbourhoods', sub: 'Homes, schools and markets within a short walk of the tram', dur: 11, fn: (t) => { const r = lerp(640, 1150, t), a = 240 * D2R + 0.02; return { p: V(Math.sin(a) * r, h(0, -r) + 11, -Math.cos(a) * r), l: V(Math.sin(a) * (r + 120), h(0, -r) + 8, -Math.cos(a) * (r + 120)) }; } },
     { name: 'Cricket stadium', sub: 'Beside the east-west expressway, outside the outer ring', dur: 10, fn: orbit(STADIUM.c, 330, 280, 160, 110, 300, 350, 10) },
@@ -2036,11 +2059,40 @@ function tourShots(city) {
     { name: 'Solar and wind', sub: 'Clean power for the metro, the trams and the street lights', dur: 11, fn: (t) => { const L = city.labels.find((q) => q.id === 'energy'); const p = L ? L.p : [-2275, 0, 2527], gy = h(p[0], p[2]), a = lerp(185, 235, t) * D2R, r = lerp(430, 330, t); return { p: V(p[0] + Math.sin(a) * r, gy + lerp(110, 70, t), p[2] - Math.cos(a) * r), l: V(p[0], gy + 4, p[2]) }; } },
     { name: 'Hirakhand by night', sub: 'Lit windows, street lights and the Assembly\'s floodlit spire', dur: 13, fn: orbit([0, 0], 1500, 1200, 520, 380, 120, 160, 40), night: true }
   ];
-  for (const lab of city.labels.filter(p=>p.project)) {
-    const [x,y,z]=lab.p,k=lab.k;
-    shots.push({name:lab.name,sub:lab.text,dur:9,fn:orbit([x,z],275*k,210*k,250*k,145*k,206,160,6)});
+  // Keep old numbered shot links working when the order of the tour changes.
+  shots.forEach((shot,index)=>{shot.legacy=index});
+  const overview=shots[0],terminal=shots.find(s=>s.id==='airport');
+  overview.id='city';
+  overview.dur=9;
+  if(L){
+    overview.name='ହୀରାଖଣ୍ଡ ସହର୍';
+    overview.sub='ବରଗଡ଼, ବଲାଙ୍ଗିର୍ ଆର୍ ସୁବର୍ଣ୍ଣପୁର୍ ଯେନ୍‌ଠାନେ ମିଶୁଛେ, ସେଠାନେ କୋଶଲର୍ ପ୍ରସ୍ତାବିତ ରାଜଧାନୀ।';
   }
-  return shots;
+  // Shoot each site in city coordinates. Widen the establishing shot on portrait
+  // screens, then move towards the main building without passing through it.
+  const framing=()=>clamp(1.12/city.camera.aspect,1,2.2);
+  terminal.name=L?'ହୀରାଖଣ୍ଡ ଆନ୍ତର୍ଜାତୀୟ ବିମାନବନ୍ଦର୍':'Hirakhand International Airport';
+  terminal.sub=L?'ଚାର୍‌ଟା ଟର୍ମିନାଲ୍ ମଝିନେ ରେଲ୍ ଷ୍ଟେସନ୍।':'Four Saptapari terminals meet at a glass-roofed rail station.';
+  terminal.fn=t=>{
+    const a=lerp(31,-23,t)*D2R, k=lerp(framing(),Math.sqrt(framing()),t);
+    const d=lerp(1120,476,ease(t))*k;
+    const [x,z]=AIRPORT.at(-Math.cos(a)*d,Math.sin(a)*d);
+    const [cx,cz]=AIRPORT.cta, y=h(cx,cz);
+    return {p:V(x,y+lerp(975,263,ease(t))*k,z),l:V(cx,y+15,cz)};
+  };
+  const visits=city.labels.filter(l=>l.project).map((label,index)=>{
+    const {id,k,project}=label, [x,,z]=label.p, y=h(x,z);
+    const [,,tx,tz,ty]=project.stops[0];
+    return {id,legacy:shots.length+index,name:project.name[L],sub:project.text[L],dur:13,fn:t=>{
+      const f=ease(t),a=(project.angle+lerp(19,-23,t))*D2R;
+      const scale=k*lerp(framing(),Math.sqrt(framing()),f);
+      const d=lerp(288,132,f)*scale;
+      const cx=x+tx*k*f,cz=z+tz*k*f;
+      return {p:V(cx+Math.sin(a)*d,y+lerp(300,92,f)*scale,cz+Math.cos(a)*d),
+        l:V(cx,y+lerp(3,ty,f)*k,cz)};
+    }};
+  });
+  return [overview,terminal,...visits,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
 function mountCity(root, opts = {}) {
@@ -2065,18 +2117,70 @@ function mountCity(root, opts = {}) {
   root.append(stage, info);
 
   let city = null, controls = null, raf = 0, alive = true, mode = 'tour', cycling = true, showLabels = true, shots = null, shotI = 0, shotT = 0, fly = null, visible = true, last = performance.now();
+  let dock=null,paused=false,cutIn=false,still='';
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((e) => { visible = e[0].isIntersecting; }) : null; io && io.observe(stage);
-  const setMode = (m) => { mode = m; modeBtn.textContent = m === 'tour' ? tr('tour', L) : tr('explore', L); modeBtn.setAttribute('aria-pressed', String(m === 'tour')); stage.classList.toggle('hkExploring', m !== 'tour'); if (controls) controls.enabled = m !== 'tour'; if (m === 'tour') { shotT = 0; } else caption.classList.remove('hkShow'); };
-  modeBtn.onclick = () => { if(!city)return; if (mode === 'tour') { setMode('explore'); controls.target.copy(city.focus).setY(city.ground.h(city.focus.x, city.focus.z) + 20); } else setMode('tour'); };
+  function setMode(m){
+    mode=m;
+    const touring=mode==='tour';
+    modeBtn.textContent=touring?tr('tour',L):tr('explore',L);
+    modeBtn.setAttribute('aria-pressed',String(touring));
+    stage.classList.toggle('hkExploring',!touring);
+    if(controls)controls.enabled=!touring;
+    if(touring)fly=null;
+    else caption.classList.remove('hkShow');
+    paused=false;
+    dock?.mode(touring,paused);
+  }
+  function showShot(){
+    const shot=shots[shotI];
+    caption.replaceChildren(el('strong',null,shot.name),el('span',null,shot.sub));
+    caption.classList.add('hkShow');
+    if(cycling){
+      if(shot.night)city.setHour(20.6);
+      else if(shot.id==='city'||(shot.id&&city.night>.1))city.setHour(15.5);
+    }
+    showInfo({id:shot.id||''});
+    dock?.shot(shotI);
+  }
+  function jump(index,manual=true){
+    const hold=paused;
+    setMode('tour');
+    paused=hold;
+    shotI=(index+shots.length)%shots.length;
+    shotT=0;
+    cutIn=!manual;
+    showShot();
+    dock?.mode(true,paused);
+  }
+  function playback(){
+    if(mode==='explore'){
+      setMode('tour');cutIn=false;showShot();
+    }else{
+      paused=!paused;
+      dock?.mode(true,paused);
+    }
+  }
+  modeBtn.onclick=()=>{
+    if(!city)return;
+    if(mode==='tour'){setMode('explore');controls.target.copy(city.focus)}
+    else playback();
+  };
   cycleBtn.onclick = () => { cycling = !cycling; cycleBtn.setAttribute('aria-pressed', String(cycling)); };
   labelBtn.onclick = () => { showLabels = !showLabels; labelBtn.setAttribute('aria-pressed', String(showLabels)); labelsBox.hidden = !showLabels; };
   slider.oninput = () => { cycling = false; cycleBtn.setAttribute('aria-pressed', 'false'); city && city.setHour(+slider.value); };
   fullBtn.onclick = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (stage.requestFullscreen) stage.requestFullscreen(); else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen(); };
   qBtn.onclick = () => { try { localStorage.setItem('koshal-hk-quality', Q.low ? 'hi' : 'lo'); } catch (e) {} rebuild(); };
   try { const s = localStorage.getItem('koshal-hk-quality'); if (s === 'hi') Object.assign(Q, { low: false, shadows: true, bloom: true, pixelRatio: Math.min(window.devicePixelRatio || 1, 1.75) }); if (s === 'lo') Object.assign(Q, { low: true, shadows: false, bloom: false, pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25) }); } catch (e) {}
-  function rebuild() { const keep = { root, opts }; api.destroy(); const n = mountCity(keep.root, keep.opts); Object.assign(api, n); }
+  function rebuild() {
+    const saved={shotI,shotT,cycling,paused,showLabels,hour:city?.hour};
+    api.destroy();
+    const n=mountCity(root,{...opts,saved});
+    Object.assign(api,n);
+  }
 
   const flyTo = (lab, instant = false) => {
+    const idx=shots.findIndex(s=>s.id===lab.id);
+    if(idx>=0){shotI=idx;shotT=0;dock?.shot(idx)}
     setMode('explore'); const p = new THREE.Vector3(...lab.p), c = new THREE.Vector3(...(lab.cam || [lab.p[0] + 200, lab.p[1] + 100, lab.p[2] + 200]));
     c.y = Math.max(c.y, city.ground.h(c.x, c.z) + 20);
     const look = p.clone(); look.y = Math.max(city.ground.h(p.x, p.z) + 10, p.y - 60);
@@ -2087,12 +2191,23 @@ function mountCity(root, opts = {}) {
 
   function start() {
     try { city = createCity(canvas, { hour: 16.5, quality: Q, projects: opts.projects, cycle: () => cycling ? (city ? cycleRate(city) : 0) : 0 }); }
-    catch (e) { console.error(e); boot.textContent = tr('noGL', L); return; }
-    shots = tourShots(city); { const m = /shot=(\d+)/.exec(location.hash); if (m) shotI = (+m[1]) % shots.length; }
+    catch (e) { console.error(e); boot.textContent = tr('noGL', L); opts.projects?.fallback(); return; }
+    shots=tourShots(city,L);
+    const params=new URLSearchParams(location.hash.split('?')[1]);
+    const startIndex=params.has('stop')
+      ? shots.findIndex(s=>s.id===params.get('stop'))
+      : shots.findIndex(s=>s.legacy===Number(params.get('shot')));
+    shotI=opts.saved?.shotI??Math.max(0,startIndex);
+    if(opts.saved){
+      ({shotT,cycling,showLabels,paused}=opts.saved);
+      cycleBtn.setAttribute('aria-pressed',String(cycling));
+      labelBtn.setAttribute('aria-pressed',String(showLabels));labelsBox.hidden=!showLabels;
+      if(opts.saved.hour!=null)city.setHour(opts.saved.hour);
+    }
     controls = new OrbitControls(city.camera, canvas); controls.enableDamping = true; controls.dampingFactor = 0.08; controls.maxPolarAngle = 1.48; controls.minDistance = 20; controls.maxDistance = 7500; controls.screenSpacePanning = false; controls.enabled = false;
     controls.addEventListener('start', () => { if (mode === 'tour') { setMode('explore'); } fly = null; });
     canvas.addEventListener('pointerdown', () => { if (mode === 'tour') { setMode('explore'); controls.target.copy(city.focus); } });
-    const ro = new ResizeObserver(() => { const w = stage.clientWidth, hh = stage.clientHeight; if (w && hh) city.resize(w, hh); }); ro.observe(stage); city.resize(stage.clientWidth || 800, stage.clientHeight || 450);
+    const ro = new ResizeObserver(() => { const w = stage.clientWidth, hh = stage.clientHeight; if (w && hh) { still=''; city.resize(w, hh); } }); ro.observe(stage); city.resize(stage.clientWidth || 800, stage.clientHeight || 450);
     city._ro = ro;
     // labels
     city.labels.forEach((lab) => { const d = el('button', { type: 'button', class: 'hkLabel' + (lab.minor ? ' hkMinor' : ''), onclick: () => flyTo(lab) }, lab.name); lab.el = d; labelsBox.appendChild(d); });
@@ -2108,31 +2223,44 @@ function mountCity(root, opts = {}) {
       if(tile&&opts.projects)tile.append(el('button',{type:'button',class:'hkBtn hkSmall hpInspect',onclick:()=>opts.projects.open(id)},L?'୩ଡି ମଡେଲ୍':'View 3D model'));
     }
     boot.remove(); stage.classList.add('hkReady');
+    dock=opts.projects?.tourDock({stage,shots,L,jump,playback,open:opts.projects.open});
+    showShot();dock?.mode(true,paused);
     opts.projects?.ready(flyTo,city);
-    last = performance.now(); loop();
+    if(!opts.saved&&params.has('stop')&&startIndex>=0&&!root.hidden){
+      stage.scrollIntoView({behavior:'instant',block:'center'});
+    }
+    last = performance.now(); raf=requestAnimationFrame(loop);
   }
   function cycleRate(c) { const e = c.sunInfo ? c.sunInfo.e : 30; return e < -6 ? 0.3 : e < 14 ? 0.055 : 0.1; }
   const tmpV = new THREE.Vector3();
   function loop() {
     if (!alive) return; raf = requestAnimationFrame(loop);
-    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!visible || document.hidden || root.hidden) return;
+    const now=performance.now(), elapsed=Math.min(.75,(now-last)/1000);last=now;
+    if(!visible||document.hidden||root.hidden||dock?.covered)return;
+    // Hold a paused frame until the time, size or stop changes.
+    const key=paused?[shotI,shotT,city.hour,canvas.width,canvas.height].join('/'):'';
+    if(paused&&key===still)return;
+    still=key;
+    const dt=paused?0:Math.min(.05,elapsed);
     city.update(dt);
-    const cam = city.camera;
-    if (mode === 'tour') {
-      const s = shots[shotI]; shotT += dt; const t = clamp(shotT / s.dur, 0, 1); const r = s.fn(t);
-      cam.position.copy(r.p); cam.lookAt(r.l); city.focus.copy(r.l);
-      const fo = 0.7; fade.style.opacity = String(Math.max(0, 1 - shotT / fo, 1 - (s.dur - shotT) / fo));
-      if (shotT <= dt) { caption.innerHTML = ''; caption.append(el('strong', null, s.name), el('span', null, s.sub)); caption.classList.add('hkShow'); if (s.night && city.night < 0.5 && cycling) city.setHour(20.6); }
-      if (shotT > s.dur - 1.6) caption.classList.remove('hkShow');
-      if (shotT >= s.dur) { shotI = (shotI + 1) % shots.length; shotT = 0; }
+    const cam=city.camera;
+    if(mode==='tour'){
+      if(!paused)shotT+=elapsed;
+      if(shotT>=shots[shotI].dur)jump(shotI+1,false);
+      const s=shots[shotI], t=clamp(shotT/s.dur,0,1), r=s.fn(t);
+      cam.position.copy(r.p);cam.lookAt(r.l);city.focus.copy(r.l);
+      const fo=.48;
+      fade.style.opacity=String(paused?0:Math.max(0,cutIn?1-shotT/fo:0,1-(s.dur-shotT)/fo));
+      caption.classList.toggle('hkShow',paused||shotT<s.dur-.35);
+      dock?.frame(t,city.night>.35);
     } else {
       fade.style.opacity = '0';
       if (fly) { fly.t += dt; const k = clamp(fly.t / fly.dur, 0, 1), e = k * k * (3 - 2 * k); cam.position.lerpVectors(fly.p0, fly.p1, e); cam.position.y += Math.sin(Math.PI * e) * fly.p0.distanceTo(fly.p1) * 0.18; controls.target.lerpVectors(fly.l0, fly.l1, e); if (k >= 1) fly = null; }
       controls.update(); const gy = city.ground.h(cam.position.x, cam.position.z) + 6; if (cam.position.y < gy) cam.position.y = gy;
-      city.focus.copy(controls.target);
+      city.focus.copy(controls.target);dock?.frame(0,city.night>.35);
     }
     if (!slider.matches(':active')) slider.value = String(city.hour.toFixed(2)); hourOut.textContent = fmtHour(city.hour);
+    city.approach?.forEach(update=>update());
     city.render();
     if (showLabels) { const w = stage.clientWidth, hh = stage.clientHeight, far = cam.position.length() > 1600 || cam.position.y > 600; city.labels.forEach((lab) => { tmpV.set(...lab.p); const d = tmpV.distanceTo(cam.position); tmpV.project(cam); const vis = tmpV.z < 1 && Math.abs(tmpV.x) < 1.05 && Math.abs(tmpV.y) < 1.05 && d < (lab.minor ? 1400 : 6000) && !(lab.minor && far) && mode !== 'tour'; lab.el.style.display = vis ? '' : 'none'; if (vis) lab.el.style.transform = `translate(${((tmpV.x + 1) / 2 * w).toFixed(0)}px, ${((1 - tmpV.y) / 2 * hh).toFixed(0)}px) translate(-50%, -100%)`; }); }
   }
