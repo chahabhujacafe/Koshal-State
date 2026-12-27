@@ -623,6 +623,8 @@
     }else if(zone==='edu'){
       network(root,ctx,sites,L,sites.find(s=>s.town===area)?.town);
       gallery(root,L);
+      // A separate page, so it is left out of the single-file copy.
+      if(location.protocol!=='file:')root.append(link('kuDistrictLink','videos/central-institutes/',L?'ଫିଲ୍ମ ଆର୍ ତାଲିକା: ଓଡ଼ିଶାର୍ ୩୬ଟା କେନ୍ଦ୍ରୀୟ ସଂସ୍ଥା':'Film and list: Odisha’s 36 central institutes','camera'));
     }
     else if(zone==='teaser')teaser(root,L);
     else preview(root,ctx,sites,L,area);

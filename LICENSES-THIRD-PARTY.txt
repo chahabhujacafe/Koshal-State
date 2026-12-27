@@ -731,6 +731,14 @@ Hirakhand City in 3D and Hira Rush
 - assets/data/hirakhand-dem.js: elevation from Terrain Tiles on AWS (https://registry.opendata.aws/terrain-tiles/), Terrarium encoding, zoom 13. At this location the tiles derive from SRTM (NASA, public domain). Terrain Tiles attribution: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
 - All models, textures, the game's music and sound effects are procedural and original to this site.
 
+Central institutes film (assets/video)
+--------------------------------------
+- Relief: NOAA ETOPO1 (public domain), through the contourlines project (MIT), https://github.com/linad3d/contourlines. Heights are exaggerated and the slopes were eroded by computer.
+- District borders: https://github.com/udit-001/india-maps-data, which gathers public maps and names no licence.
+- Rivers and lakes: Natural Earth (public domain).
+- Drawn with three.js r170 (MIT, see assets/vendor/three/LICENSE). Voice made with the Kokoro speech model (Apache 2.0). Lettering in Big Shoulders, Instrument Sans and Anek Odia (SIL Open Font License).
+- Music and sound effects are synthesised and original to the film.
+
 Campus photography
 ------------------
 Images are resized and encoded in WebP for the campus index. Gallery frames use CSS to show the campus architecture and grounds. The credited photographers retain their rights. Files with a Creative Commons licence remain available under the indicated licence. Other listings use small reference thumbnails linked to their publishers. No licence to reuse those photographs is implied.
