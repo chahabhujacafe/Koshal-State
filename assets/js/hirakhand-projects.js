@@ -3,6 +3,8 @@
    Local plan coordinates are east, south; +Y is height in the 3D scene. */
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
+const park=await import(window.KoshalCircuitURL || new URL('./hirakhand-circuit.js',import.meta.url).href);
+const circuit=park.circuit;
 
 const projects = [
   {id:'university', short:['University','ବିଶ୍ୱବିଦ୍ୟାଳୟ'], name:['Central University of Koshal','କୋଶଲ କେନ୍ଦ୍ରୀୟ ବିଶ୍ୱବିଦ୍ୟାଳୟ'],
@@ -162,8 +164,12 @@ function model(project,detail=true,inCity=false) {
   const map=new T.CanvasTexture(cn);map.colorSpace=T.SRGBColorSpace;map.anisotropy=4;
   const floor=new T.Mesh(new T.PlaneGeometry(300,200),new T.MeshLambertMaterial({map}));
   floor.rotation.x=-PI/2;floor.receiveShadow=true;group.add(floor);
-  const base=new T.Mesh(new T.BoxGeometry(300,detail?4:1.8,200),new T.MeshLambertMaterial({color:'#c7bfa9'}));
-  base.position.y=detail?-2.03:-.93;group.add(base);
+  // The city already has graded ground. A second top face just below the
+  // artwork competed for depth at aerial distances. Only the viewer needs a base.
+  if(!inCity){
+    const base=new T.Mesh(new T.BoxGeometry(300,4,200),new T.MeshLambertMaterial({color:'#c7bfa9'}));
+    base.position.y=-2.15;group.add(base);
+  }
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
@@ -498,6 +504,7 @@ function malls({paint,rect,frame,beam,rail,box,dome,loft,solid,tree,avenue,detai
 // Keep each new footprint clear of the roads, rail lines and river. Elevations
 // blend back into the terrain over the last 40 metres outside the parcel.
 function grade(ground){
+  park.cutSite(ground);
   const {n,step,half,g}=ground;
   for(const {site:[x,z,k]} of projects){
     const y=ground.h(x,z);
@@ -515,22 +522,23 @@ function links(ring,highway){
     const sign=Math.sign(x);
     const target=z>1000 ? highway : Math.sqrt(ring*ring-z*z);
     return [[x-sign*150*k,z],[sign*target,z]];
-  });
+  }).concat([park.entrance]);
 }
 // The models' faces are not all wound the same way, so their normals point in and out at random. In the city the
 // sun's shadow box follows the camera and its texel size changes as the tour moves, so with normals like these the
 // buildings fell in and out of their own shadow and flashed dark and light. They still cast shadows on the ground.
 function calm(group){group.traverse(o=>{if(o.isMesh&&o.material?.vertexColors)o.receiveShadow=false;});}
 function place(city){
+  park.install(city);
   city.approach=[];
   for(const project of projects){
-    const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false);
+    const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false,true);
     site.scale.setScalar(k);site.position.set(x,y+.34,z);calm(site);
     city.scene.add(site);city.reserve(x,z,k*181);
     // Load fine geometry on approach, keeping the rest of the city lightweight.
-    let close;
+    let close,near=false;
     city.approach.push(()=>{
-      const near=city.camera.position.distanceToSquared(site.position)<(k*690)**2;
+      near=city.camera.position.distanceToSquared(site.position)<(k*(near?790:660))**2;
       if(near&&!close){
         close=model(project,true,true);
         close.scale.copy(site.scale);close.position.copy(site.position);
@@ -556,7 +564,7 @@ const airport={id:'airport',short:['Airport','ବିମାନବନ୍ଦର୍'
   text:['Four terminals form a Saptapari motif around the train station. Switch to night to see the bronze roof lattice and taxiway lights.',
     'ଚାର୍‌ଟା ଟର୍ମିନାଲ୍ ମଝିନେ ରେଲ୍ ଷ୍ଟେସନ୍। ରାତି ଦୃଶ୍ୟନେ ଛାତ୍ ଆର୍ ରନ୍‌ୱେର୍ ଆଲୁଅ ଦେଖୁନ୍।'],
   stops:[['Terminal roof','ଟର୍ମିନାଲ୍ ଛାତ୍',-24.5,46.5,2],['Rail plaza','ରେଲ୍ ଛକ୍',0,27,2],['Runways','ରନ୍‌ୱେ',0,-65,.1]]};
-const all=[...projects,airport];
+const all=[...projects,airport,circuit];
 const src=p=>window.KoshalFiles[p?'/hk-'+p.id+'.webp':'/hirakhand-3d.webp'];
 function view(host,p,cityModule){
   const scene=new T.Scene();
@@ -736,8 +744,12 @@ function tourDock({stage,shots,L,jump,playback,open}){
   const fullscreen=icon('expand',full.textContent,()=>full.click());
   const more=icon('tune',t('Scene settings','ସେଟିଂ'),()=>settingsOpen(settings.hidden));
   const photo=btn('htPill htPhoto',t('Aerial view','ଉପରୁ ଦୃଶ୍ୟ'),'image',()=>picture(true));
+  const visit=btn('htPill htVisit',t('Open circuit','ରେସ୍ ଦେଖୁନ୍'),null,async()=>{
+    if(document.fullscreenElement===stage)await document.exitFullscreen();
+    open('circuit');
+  });
   const actions=node('div','htActions',photo,night,more,fullscreen);
-  const row=node('div','htRow',transport,explore);
+  const row=node('div','htRow',transport,visit,explore);
   const rail=node('div','htRail'),dock=node('div','htDock',row,rail);
   const tag=node('small','htTag',t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା'));
   const hint=node('span','htHint',stage.querySelector('.hkHint').textContent);
@@ -762,7 +774,7 @@ function tourDock({stage,shots,L,jump,playback,open}){
   // One Overview tile; every other stop that isn't a featured project is listed by name under the 3D view.
   const extra=[];
   for(const [i,s] of shots.entries()){
-    if(!s.id)continue;
+    if(!s.id&&s.key!=="waterfront"&&s.key!=="woodland")continue;
     const project=all.find(p=>p.id===s.id);
     if(!project&&i!==0){extra.push([i,s]);continue;}
     const label=project?project.short[L]:t('Overview','ସହର୍');
@@ -799,7 +811,7 @@ function tourDock({stage,shots,L,jump,playback,open}){
     if(on){
       const project=all.find(p=>p.id===shots[index].id);
       image.src=src(project);image.alt=project.name[L];
-      credit.textContent=project===airport?t('3D rendering','୩ଡି ନକ୍ସା'):t('AI aerial illustration','ଏଆଇରେ ତିଆରି ଦୃଶ୍ୟ');
+      credit.textContent=project===airport||project===circuit?t('3D rendering','୩ଡି ନକ୍ସା'):t('AI aerial illustration','ଏଆଇରେ ତିଆରି ଦୃଶ୍ୟ');
       back.focus({preventScroll:true});
     }else photo.focus({preventScroll:true});
   }
@@ -816,12 +828,14 @@ function tourDock({stage,shots,L,jump,playback,open}){
     explore.lastChild.textContent=label;
     tag.textContent=free?t('Hirakhand  /  Free exploration','ହୀରାଖଣ୍ଡ  /  ନିଜେ ବୁଲୁନ୍'):
       t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା');
+    visit.hidden=free||shots[index].id!=='circuit';
     photo.hidden=free||!shots[index].id||index===0;
     for(const {i,tile} of stops.concat(moreStops))pressed(tile,!free&&i===index);
   }
   function shot(i){
     index=i;
     counter.textContent=String(i+1).padStart(2,'0')+' / '+shots.length;
+    visit.hidden=free||shots[i].id!=='circuit';
     photo.hidden=!shots[i].id||i===0;
     for(const item of moreStops)pressed(item.tile,item.i===i);
     for(const item of stops){
@@ -859,6 +873,42 @@ function tourDock({stage,shots,L,jump,playback,open}){
   };
 }
 
+function showCircuit(panel,p,mod,L,goCity){
+  const header=node('div','hpHead',
+    node('div','hpName',node('small','label',L?'ପ୍ରସ୍ତାବିତ ଖେଲ୍ ଜାଗା':'Proposed motorsport park'),
+      node('h2','',p.name[L])));
+  const wrap=node('div','hpCircuit');
+  const back=btn('hpLocate',L?'ସହର୍ ବୁଲାକେ ଫିରୁନ୍':'Back to city tour','prev',async()=>{
+    if(document.fullscreenElement===panel)await document.exitFullscreen();
+    goCity(p);
+  });
+  const full=btn('hpCircuitFull',L?'ପୂରା ପରଦା':'Full screen','expand',async()=>{
+    if(document.fullscreenElement){await document.exitFullscreen();return}
+    if(panel.classList.contains('hpLarge')){panel.classList.remove('hpLarge');return}
+    try{await panel.requestFullscreen()}catch{panel.classList.add('hpLarge')}
+  },true);
+  header.append(node('div','hpModes',back,full));
+  panel.append(header,wrap);
+  panel.classList.add('hpRacing');
+  let cleanup;
+  const escape=e=>{if(e.key==='Escape')panel.classList.remove('hpLarge')};
+  document.addEventListener('keydown',escape);
+  const start=requestAnimationFrame(()=>{
+    try{cleanup=park.mountCircuit(wrap)}
+    catch(error){
+      console.warn('Circuit viewer unavailable',error);
+      const fallback=node('img','hpAerial');
+      fallback.src=src(circuit);fallback.alt=p.name[L];
+      wrap.replaceWith(node('div','hpBlock',fallback));
+      panel.append(node('p','hpFoot',L?'୩ଡି ନାଇଁ ଚାଲ୍‌ଲା · ନକ୍ସା':'3D is unavailable on this device. Showing the circuit from above.'));
+    }
+  });
+  return ()=>{
+    cancelAnimationFrame(start);cleanup?.();document.removeEventListener('keydown',escape);
+    panel.classList.remove('hpRacing','hpLarge');panel.replaceChildren();
+  };
+}
+
 export function mount(root,mod,L){
   const cityHost=node('div','hpCity'),panel=node('section','hpDetail');
   const tabs=node('div','hpStrip'),options=[null,...all];
@@ -875,16 +925,17 @@ export function mount(root,mod,L){
   });
   let inTour=true;
   function fallback(){inTour=false;tabs.hidden=false}
-  function ready(fn,data){
+  function ready(fn,data,playStop){
     inTour=true;if(!selected)tabs.hidden=true;
     fly=(id)=>{
+      if(id==='circuit'){playStop(id);return}
       const target=data.labels.find(l=>l.id===id);
       if(target)fn(target,true);
     };
     if(pending){fly(pending);pending=null}
   }
   function open(id){
-    select(all.find(p=>p.id===id));tabs.scrollIntoView({block:'start',behavior:'instant'});
+    select(all.find(p=>p.id===id));(id==='circuit'?panel:tabs).scrollIntoView({block:'start',behavior:'instant'});
   }
   function select(p,update=true,locate=false){
     if(!alive)return;
@@ -892,13 +943,15 @@ export function mount(root,mod,L){
     clear?.();clear=null;
     selected=p;buttons.forEach((button,i)=>pressed(button,options[i]===p));
     if(update){
+      if(locate&&selected===null&&pending==='circuit')params.set('stop','circuit');
       if(p)params.set('project',p.id);else params.delete('project');
       const qs=params.toString();
       history.replaceState(history.state,'','#/hirakhand'+(qs?'?'+qs:''));
     }
     panel.hidden=!p;cityHost.hidden=!!p;tabs.hidden=!p&&inTour;
     if(p){
-      clear=showDetail(panel,p,mod,L,site=>{
+      const show=p===circuit?showCircuit:showDetail;
+      clear=show(panel,p,mod,L,site=>{
         pending=site.id;select(null,true,true);
         if(fly&&pending){fly(pending);pending=null}
       });
@@ -908,5 +961,6 @@ export function mount(root,mod,L){
   }
   root.replaceChildren(tabs,cityHost,panel);
   select(all.find(p=>p.id===params.get('project'))||null,false);
+  if(selected===circuit)panel.scrollIntoView({block:'start',behavior:'instant'});
   return {destroy(){alive=false;clear?.();city?.destroy();root.replaceChildren()}};
 }
