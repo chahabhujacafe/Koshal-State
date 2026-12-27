@@ -1352,12 +1352,12 @@ function glassDistrict(city){
   const glass=new THREE.MeshStandardMaterial({map:facade(false),vertexColors:true,
     roughness:.23,metalness:.42,envMapIntensity:1.5,emissive:0xffdfaa,emissiveMap:facade(true)});
   city.nightHooks.push(n=>glass.emissiveIntensity=n*1.55);
-  function tower(x,z,y,r,H,type,turn=0){
+  function tower(x,z,y,r,H,type,turn=0,tintHex=null){
     const n=[32,4,8,6,24][type], twist=type===4?.64:0;
     const taper=[.95,.96,.68,.87,.89][type],segments=twist?16:1;
     const geo=new THREE.CylinderGeometry(r*taper,r,H,n,segments,true,turn+Math.PI/n);
     const {position:p,uv}=geo.attributes;
-    const tint=hex(['#e2ecee','#f5f4ff','#bfc9d1','#b5d9dc','#f7eee1'][Math.floor(random()*5)]);
+    const tint=hex(tintHex||['#e2ecee','#f5f4ff','#bfc9d1','#b5d9dc','#f7eee1'][Math.floor(random()*5)]);
     for(let i=0;i<p.count;i++){
       const t=uv.getY(i),a=t*twist,u=p.getX(i),v=p.getZ(i);
       const slope=type===2?t*u*.79:0;
@@ -1439,6 +1439,34 @@ function buildCuboid(city,district,x,z,ground){
     cam:[x+150,y+143,z-267],text:'A rectangular glass tower with limestone corners, bronze screens and a flat roof overlooks the promenade. The diamond pattern draws on local weaving.'});
 }
 
+// The Hira Spire: an original centrepiece for the lakefront. Three blades twist
+// a quarter turn round a glass core to 400 m, four lit halos ring it, a sky disc
+// sits at 330 m and a needle carries a beacon to 470 m.
+function hiraSpire(city,district,x,z,y0){
+  const blades=[],core=[],halos=[],H=400,N=90;
+  const strip=g=>{g=g.index?g.toNonIndexed():g;for(const k of Object.keys(g.attributes))if(k!=='position'&&k!=='normal')g.deleteAttribute(k);return g;};
+  const base=y0+2;
+  const cg=new THREE.CylinderGeometry(4.5,11,H,24,40,false);cg.translate(x,base+H/2,z);core.push(strip(cg));
+  for(let b=0;b<3;b++)for(let i=0;i<N;i++){
+    const t=(i+.5)/N,a=b*TAU/3+t*Math.PI/2,rc=11-6.5*t,rb=rc+(30*Math.sin(Math.PI*(.12+.8*t))*(1-.55*t)+3),len=rb-rc;
+    const g=new THREE.BoxGeometry(len,H/N+.25,3.2-1.6*t);g.translate(rc+len/2,0,0);g.rotateY(-a);g.translate(x,base+t*H,z);blades.push(strip(g));
+  }
+  [[70,40],[150,34],[230,28],[300,22]].forEach(([yy,r])=>{const g=new THREE.TorusGeometry(r,.9,8,64);g.rotateX(Math.PI/2);g.translate(x,base+yy,z);halos.push(strip(g));});
+  const disc=new THREE.CylinderGeometry(26,20,6,40);disc.translate(x,base+330,z);core.push(strip(disc));
+  const rim=new THREE.TorusGeometry(26,.7,8,64);rim.rotateX(Math.PI/2);rim.translate(x,base+333,z);halos.push(strip(rim));
+  const needle=new THREE.ConeGeometry(2.2,72,12);needle.translate(x,base+H+36,z);blades.push(strip(needle));
+  const beacon=new THREE.SphereGeometry(1.6,12,10);beacon.translate(x,base+H+73,z);halos.push(strip(beacon));
+  const plinth=new THREE.CylinderGeometry(44,48,4,48);plinth.translate(x,y0,z);blades.push(strip(plinth));
+  const glassM=new THREE.MeshStandardMaterial({color:0x2a3d6a,metalness:.75,roughness:.08,envMapIntensity:1.6,emissive:0x7fb8ff,emissiveIntensity:.03});
+  const bladeM=new THREE.MeshStandardMaterial({color:0xeef2f6,metalness:.55,roughness:.25,envMapIntensity:1.4});
+  const haloM=new THREE.MeshStandardMaterial({color:0xbff4ff,emissive:0x6fe8ff,emissiveIntensity:.35});
+  city.nightHooks.push(n=>{glassM.emissiveIntensity=.03+.5*n;haloM.emissiveIntensity=.35+2.6*n;});
+  for(const [arr,m] of [[blades,bladeM],[core,glassM],[halos,haloM]]){const mesh=new THREE.Mesh(mergeGeometries(arr),m);mesh.castShadow=mesh.receiveShadow=!!city.Q.shadows;district.group.add(mesh);}
+  city.reserve(x,z,50);city.buildings.push([x,z,44,base+H]);
+  city.labels.push({id:'hiraspire',name:'Hira Spire',or:'ହୀରା ସ୍ପାୟାର୍',p:[x,base+H+40,z],cam:[x+420,base+260,z-520],
+    text:'The tallest tower in the city, 470 m to the tip of its needle. Three white blades twist a quarter turn round a glass core, four lit halos ring it, and a sky deck sits at 330 m. The lakefront towers fan out behind it in three arcs.'});
+}
+
 function waterfront(city,district){
   const {ground:{h},mats:M}=city,r=rng(820),blocks=new Acc(),caps=new Acc(),prom=[];
   const stone=hex('#efe5d7');
@@ -1453,27 +1481,33 @@ function waterfront(city,district){
   }
   city.skyline=[];
   const sites=[];
-  for(let i=0;i<17;i++){
-    const w=1770+i*54,x=-w;
-    const z=safeBank(w,32)+100;
-    for(let j=0;j<3;j++){
-      const X=x-(j%2)*27,Z=Math.max(z+j*78,safeBank(-X,29)+87),y=h(X,Z);
-      if(Z>1895 || (j===0 && Math.abs(w-1985)<75))continue;
-      if(city.blocked(X,Z,18)||onRoad(X,Z,36))continue;
-      if(city.skyline.some(([a,b])=>Math.abs(X-a)<51 && Math.abs(Z-b)<57))continue;
+  // Three arcs fan out behind a centre spire, stepping down from the centre
+  // and outwards, so the district reads as a crown from across the lake and
+  // as a fan from the air. Each arc has its own glass tint and tower styles
+  // mirror about the axis.
+  const W0=2340,XC=-W0,ZC=Math.min(safeBank(W0,70)+125,1560);
+  city.spire=[XC,ZC];
+  const ARCS=[{r:150,n:5,base:250,tint:['#f1dfba','#f7ead2'],types:[4,2,1]},{r:235,n:7,base:205,tint:['#c9e4ea','#dff0f2'],types:[0,3,2,1]},{r:320,n:9,base:165,tint:['#ead0d4','#f4e2e2'],types:[3,0,4,2,1]}];
+  ARCS.forEach(({r:rr,n,base,tint,types},j)=>{
+    for(let k=0;k<n;k++){
+      const f=(k-(n-1)/2)/((n-1)/2),phi=f*70*D2R,X=XC+rr*Math.sin(phi),Z=ZC+rr*Math.cos(phi)-40;
+      const w=-X,y=h(X,Z),off=Math.abs(k-(n-1)/2);
+      if(Z>1895 || Math.abs(w-1985)<75 || Z<safeBank(w,29)+80)continue;
+      if(city.blocked(X,Z,18)||onRoad(X,Z,30))continue;
       city.skyline.push([X,Z]);
-      const H=[58,105,156][j]+r()*[58,84,118][j],type=(i+j*2)%5;
-      blocks.box(X,y-3,Z,51,55,20,0,hex('#a6bfcc'),{sx:3,sy:3.8,topAcc:caps,topCol:stone,tx:6});
-      sites.push({X,Z,y,R:20+4*r(),H,type,i,j});
-      city.reserve(X,Z,32);
+      const H=base*(1-.5*Math.pow(Math.abs(f),1.4))+20;
+      blocks.box(X,y-3,Z,44,46,20,0,hex(j===0?'#c9b48f':j===1?'#9ec0cb':'#c8a9ae'),{sx:3,sy:3.8,topAcc:caps,topCol:stone,tx:6});
+      sites.push({X,Z,y,R:[22,20,18][j],H,type:types[Math.min(types.length-1,Math.round(off))],i:k,j,axis:off===0,tint:tint[Math.round(off)%2]});
+      city.reserve(X,Z,30);
     }
-  }
-  const pick=sites.slice().sort((a,b)=>a.j-b.j||Math.abs(a.X+2310)-Math.abs(b.X+2310))[0];
+  });
+  const pick=sites.find(s=>s.j===2&&s.axis)||sites[0];
   for(const site of sites){
-    const {X,Z,y,R,H,type,i}=site;
+    const {X,Z,y,R,H,type,i,tint}=site;
     if(site===pick)buildCuboid(city,district,X,Z,y);
-    else district.tower(X,Z,y+16.8,R,H,type,.12*i);
+    else district.tower(X,Z,y+16.8,R,H,type,.12*i,tint);
   }
+  if(!city.blocked(XC,ZC,20))hiraSpire(city,district,XC,ZC,h(XC,ZC));
   if(blocks.count){
     addMesh(city,blocks.geometry(),M.officeFacade);
     addMesh(city,caps.geometry(),M.roof);
@@ -4301,10 +4335,19 @@ function buildLakeBridgeAndCableCar(city, Q) {
   const ends=[[-1870,bankAt(1870,0)-35],[-1030,bankAt(1030,1)+26]];
   if (ends) {
     const sts = [], twr = []; const yTop = 34;
-    ends.forEach(([x, z], k) => { const y = h(x, z), b = new THREE.BoxGeometry(18, 10, 14); b.rotateY(-LAKE.rot); b.translate(x, y + yTop - 6, z); sts.push(b); const leg = new THREE.BoxGeometry(6, yTop - 11, 6); leg.translate(x, y + (yTop - 11) / 2, z); sts.push(leg); city.reserve(x, z, 16); });
-    const [mx, mz] = L2W(0, 0), my = h(mx, mz) - WATER_DROP; beamGeo([mx, my, mz], [mx, my + yTop + 8, mz], 2.6, twr); const isl = new THREE.CylinderGeometry(9, 11, 2.4, 16); isl.translate(mx, my + 0.4, mz); twr.push(isl.toNonIndexed());
-    addMesh(city, mergeGeometries(sts.map((g) => g.index ? g.toNonIndexed() : g)), M.white); addMesh(city, mergeGeometries(twr), M.white);
-    const A = new THREE.Vector3(ends[0][0], h(...ends[0]) + yTop, ends[0][1]), B = new THREE.Vector3(ends[1][0], h(...ends[1]) + yTop, ends[1][1]), Mi = new THREE.Vector3(mx, my + yTop + 6, mz);
+    // control-tower style pylons: a fluted shaft, a balcony ring, a flared glass cab where the cable arrives, a roof disc and a lit mast
+    const cabG = [], glowG = [], atc = (x, y, z, H, r = 1) => { const n = (g) => g.index ? g.toNonIndexed() : g, at = (g, yy) => { g.translate(x, y + yy, z); return n(g); };
+      twr.push(at(new THREE.CylinderGeometry(2.4 * r, 3.8 * r, H, 8), H / 2)); for (let k = 0; k < 4; k++) { const f = new THREE.BoxGeometry(0.7, H * 0.92, 2.2 * r); f.translate(Math.cos(k * Math.PI / 2) * 3 * r, 0, Math.sin(k * Math.PI / 2) * 3 * r); f.rotateY(0); twr.push(at(f, H * 0.46)); }
+      twr.push(at(new THREE.CylinderGeometry(4.2 * r, 2.6 * r, 3, 16), H - 3)); twr.push(at(new THREE.CylinderGeometry(9 * r, 9 * r, 0.6, 24), H - 1.2));
+      cabG.push(at(new THREE.CylinderGeometry(10 * r, 7.2 * r, 5.4, 8, 1, true), H + 1.7)); for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * TAU, m = new THREE.BoxGeometry(0.35, 5.6, 0.35); m.rotateZ(0.48 * 0); const g = n(m); g.translate(Math.cos(a) * 8.6 * r, 0, Math.sin(a) * 8.6 * r); twr.push(at(g, H + 1.7)); }
+      twr.push(at(new THREE.CylinderGeometry(10.8 * r, 10.4 * r, 0.9, 24), H + 4.8)); twr.push(at(new THREE.CylinderGeometry(5 * r, 6.5 * r, 2.2, 16), H + 6.3)); twr.push(at(new THREE.CylinderGeometry(0.25, 0.35, 10, 6), H + 12.4));
+      glowG.push(at(new THREE.SphereGeometry(0.7, 10, 8), H + 17.6)); glowG.push(at(new THREE.TorusGeometry(10.6 * r, 0.22, 6, 40).rotateX(Math.PI / 2), H + 4.3)); };
+    ends.forEach(([x, z], k) => { const y = h(x, z); atc(x, y, z, yTop - 3); const b = new THREE.BoxGeometry(26, 6, 18); b.rotateY(-LAKE.rot); b.translate(x, y + 3, z); sts.push(b); city.reserve(x, z, 18); });
+    const [mx, mz] = L2W(0, 0), my = h(mx, mz) - WATER_DROP; atc(mx, my, mz, yTop + 3, 1.1); const isl = new THREE.CylinderGeometry(12, 14, 2.4, 16); isl.translate(mx, my + 0.4, mz); twr.push(isl.toNonIndexed());
+    addMesh(city, mergeGeometries(sts.map((g) => g.index ? g.toNonIndexed() : g)), M.white); addMesh(city, mergeGeometries(twr.map((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g; })), M.white);
+    { const cm = new THREE.MeshStandardMaterial({ color: 0x1d3c4a, metalness: 0.6, roughness: 0.08, emissive: 0x9fe8ff, emissiveIntensity: 0.05, side: THREE.DoubleSide }); addMesh(city, mergeGeometries(cabG.map((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g; })), cm, false); city.nightHooks.push((nn) => { cm.emissiveIntensity = 0.05 + 0.9 * nn; });
+      const gm = new THREE.MeshStandardMaterial({ color: 0xff5544, emissive: 0xff3322, emissiveIntensity: 0.6 }); addMesh(city, mergeGeometries(glowG.map((g) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g; })), gm, false); city.nightHooks.push((nn) => { gm.emissiveIntensity = 0.6 + 2.4 * nn; }); }
+    const A = new THREE.Vector3(ends[0][0], h(...ends[0]) + yTop, ends[0][1]), B = new THREE.Vector3(ends[1][0], h(...ends[1]) + yTop, ends[1][1]), Mi = new THREE.Vector3(mx, my + yTop + 4.5, mz);
     const lane = (sd) => { const dir = B.clone().sub(A).normalize(), nrm = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(3 * sd); return new THREE.CatmullRomCurve3([A.clone().add(nrm), Mi.clone().add(nrm), B.clone().add(nrm)], false, 'catmullrom', 0.1); };
     const curves = [lane(1), lane(-1)], cab = []; const lines = []; curves.forEach((cv) => { const ps = cv.getSpacedPoints(40); for (let i = 0; i < 40; i++) beamGeo([ps[i].x, ps[i].y, ps[i].z], [ps[i + 1].x, ps[i + 1].y, ps[i + 1].z], 0.12, lines); });
     addMesh(city, mergeGeometries(lines), M.metal, false, false);
