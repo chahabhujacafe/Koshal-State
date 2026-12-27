@@ -368,15 +368,65 @@ const CORRIDOR = (() => { let cache = null; return () => cache || (cache = (() =
   qbez(p(518, 574), p(689, 658), p(840, 529), 24, o);
   return resample(o, 10, false);
 })()); })();
-// A full eighth of the plan, with the Assembly podium retained at its tip.
-// Bearings run clockwise from north. Positive margins include the banks.
-const shore = 192, sweep = 360 / 8, axis = shore + sweep / 2;
-const LAKE = { c: polar(350, axis), rx: 170, ry: 350*Math.tan(sweep*D2R/2), rot: (axis-270)*D2R };
-function inLake(x,z,m=0) {
+// The first ring encloses the original civic gardens. Westward cross-sections
+// continue the river basin under the outer ring, skirting the botanical garden.
+const shore=192, sweep=45, axis=shore+sweep/2;
+const eastBank=-polar(R.outer,shore)[0], westBank=-polar(R.outer,shore+sweep)[0];
+const bayTip=2540, slices=384, dxBay=(bayTip-eastBank)/slices;
+const bay=(()=>{
+  const rows=[];
+  function ripple(w,phase){
+    let v=0;
+    for(let i=0;i<6;i++)v+=Math.sin(w*.017*2**i+phase*i+phase)*.49**i;
+    return v;
+  }
+  for(let i=0;i<=slices;i++){
+    const w=eastBank+i*dxBay, fade=smooth(eastBank,eastBank+170,w);
+    const end=smooth(2080,bayTip,w);
+    const north=w<=westBank?Math.sqrt(R.outer**2-w*w):
+      lerp(659,855,smooth(westBank,1610,w))+23*ripple(w,1.7)*smooth(westBank,1200,w);
+    const low=lerp(north,1160,end);
+    const high=lerp(lerp(low,1280+32*ripple(w,3),fade),1160,end);
+    rows.push([low,high,smooth(1210,1570,w)*(1-end)*(1+.12*ripple(w,5))]);
+  }
+  // Solve for the width of the western lobe using trapezoidal integration.
+  const integral=f=>rows.reduce((a,r,i)=>a+f(r)*dxBay*((i===0 || i===slices) ? 0.5 : 1),0);
+  const goal=Math.PI/8*(2*(R.outer**2-R.podium**2)-(R.outer**2-R.inner**2));
+  const scale=(goal-integral(r=>r[1]-r[0]))/integral(r=>r[2]);
+  return rows.map(([lo,hi,k])=>[lo,hi+scale*k]);
+})();
+function bankAt(w,side){
+  const u=clamp((w-eastBank)/dxBay,0,slices),i=Math.min(slices-1,Math.floor(u));
+  return lerp(bay[i][side],bay[i+1][side],u-i);
+}
+const LAKE={c:[-1380,(bankAt(1380,0)+bankAt(1380,1))/2],ry:(bankAt(1380,1)-bankAt(1380,0))/2,rot:0};
+function inLake(x,z,m=0){
+  const w=-x;
+  if(w>=eastBank-m && w<=bayTip+m && z>=bankAt(w,0)-m && z<=bankAt(w,1)+m)return true;
   const r=Math.hypot(x,z);
-  if (r<R.podium-m || r>R.outer+m) return false;
+  if(r<R.inner-m || r>R.outer+m)return false;
   const angle=Math.abs(angDiff(bearingOf(x,z),axis))-sweep/2;
   return angle<90 && r*Math.sin(angle*D2R)<=m;
+}
+function baySurface(h,side=null){
+  const rows=side===null?52:6;
+  const g=new THREE.PlaneGeometry(1,1,slices,rows).rotateX(-Math.PI/2);
+  const p=g.attributes.position,uv=g.attributes.uv;
+  for(let i=0;i<=slices;i++){
+    const w=eastBank+i*dxBay,[lo,hi]=bay[i];
+    for(let j=0;j<=rows;j++){
+      const t=j/rows,k=j*(slices+1)+slices-i;
+      let z=lerp(lo,hi,t),y=-1.5;
+      if(side!==null){
+        const width=(side?43:68)*smooth(side?eastBank:westBank,side?480:1300,w)*(1-smooth(2400,bayTip,w));
+        z=bay[i][side]+(side?1:-1)*(width*t-1);
+        y=lerp(-1.54,.44,smooth(0,.33,t));
+      }
+      p.setXYZ(k,-w,h(-w,z)+y,z);uv.setXY(k,w/12,z/12);
+    }
+  }
+  g.computeVertexNormals();
+  return g;
 }
 // RingGeometry's local angle runs counterclockwise from east after rotation.
 function sector(inner,outer,start,span,segments,rows,height) {
@@ -705,6 +755,12 @@ function buildStatic(city, Q) {
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
       const x = -half + c * step, z = -half + r * step;
       if (canalDist(x, z) < 40) { carved[r * n + c] -= 6; continue; }
+      // Recess the terrain under the sloping sand so coarse DEM triangles
+      // cannot break through between the water and the level promenade.
+      if(-x>1300 && -x<2400 && z>bankAt(-x,0)-43 && z<=bankAt(-x,0)+8){
+        carved[r*n+c]-=3;
+        continue;
+      }
       if (inLake(x,z,8)) { carved[r*n+c]-=7; continue; }
       if (z < 800 || z > 1600 || x < -2100 || x > 2600) continue;
       const d = distToPolyline(x, z, C);
@@ -771,6 +827,14 @@ function buildStatic(city, Q) {
     jAcc.push({ c: st, th: bearingOf(st[0], st[1]), along: HWY_W + 6, across: RINGS[4].w + 6 });
   });
   {
+    const beachRoad=resample([[-2020,-5],[-2020,616]],6,false);
+    roadStrip('hwy',beachRoad,false,HWY_W);
+    for(const p of beachRoad) city.reserve(...p,23);
+    for(const z of [240,440,616]){
+      const link=resample([[-2220,z],[-1780,z]],6,false);
+      roadStrip('local',link,false,specWidth(ROAD_SPECS.local));
+      for(const p of link)city.reserve(...p,12);
+    }
     city.access.forEach(points=>roadStrip('local',points,false,specWidth(ROAD_SPECS.local)));
     const pos = [], uv = [], idx = [];
     jAcc.forEach((j) => {
@@ -791,13 +855,13 @@ function buildStatic(city, Q) {
 
   /* ---- civic centre: podium, plaza, cross avenues, garden paths */
   {
-    const discGeo = (r0, r1, y, seg = 128, uvS = 8) => { const g = new THREE.RingGeometry(r0, r1, seg, 2, (90-shore)*D2R, (360-sweep)*D2R); g.rotateX(-Math.PI / 2); const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, h(x, z) + y); u.setXY(i, x / uvS, z / uvS); } g.computeVertexNormals(); return g; };
+    const discGeo = (r0, r1, y, seg = 128, uvS = 8) => { const g = new THREE.RingGeometry(r0, r1, seg, 2); g.rotateX(-Math.PI / 2); const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, h(x, z) + y); u.setXY(i, x / uvS, z / uvS); } g.computeVertexNormals(); return g; };
     const plaza = new THREE.Mesh(discGeo(R.podium - 2, R.plaza, 0.14, 160, 10), new THREE.MeshStandardMaterial({ map: T.paving, color: 0xf7e9d2, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); add(plaza, false, true);
     const ringPath = new THREE.Mesh(discGeo(450, 460, 0.13, 160, 8), walkMat); add(ringPath, false, true);
     // ceremonial cross avenues and the twelve garden promenades
     const gran = new THREE.MeshStandardMaterial({ map: T.granite, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const av = [];
-    for (let k = 0; k < 12; k++) { const th = k * 30; if(th>shore && th<shore+sweep) continue; const wide = k % 3 === 0; const pts = resample([polar(R.podium + 4, th), polar(R.inner - RINGS[0].w / 2, th)], 6, false); av.push(ribbon(pts, false, wide ? -21 : -5, wide ? 21 : 5, h, 0.17, 10, { across: 2 })); }
+    for (let k = 0; k < 12; k++) { const th = k * 30, wide = k % 3 === 0; const pts = resample([polar(R.podium + 4, th), polar(R.inner - RINGS[0].w / 2, th)], 6, false); av.push(ribbon(pts, false, wide ? -21 : -5, wide ? 21 : 5, h, 0.17, 10, { across: 2 })); }
     add(new THREE.Mesh(mergeGeometries(av), gran), false, true);
     // water channels down the four ceremonial avenues
     const ch = []; for (let k = 0; k < 4; k++) { const th = k * 90; ch.push(ribbon(resample([polar(R.plaza + 8, th), polar(R.garden - 12, th)], 6, false), false, -3, 3, h, 0.24, 6)); }
@@ -832,16 +896,16 @@ function buildStatic(city, Q) {
     labels.push({ id: 'assembly', name: 'Assembly', or: 'ବିଧାନସଭା', p: [0, base + 140, 0], cam: [330, 170, 360], text: 'The Assembly stands at the centre of the civic square, on a stepped laterite podium. Its spire takes the curved rekha form of the region\'s temples, with an amalaka and a gilded kalasha on top.' });
   }
 
-  /* ---- ten civic pavilions around the plaza (secretariat, library, public counters) */
+  /* ---- twelve civic pavilions around the plaza (secretariat, library, public counters) */
   {
     const acc = new Acc(), roofAcc = new Acc(), names = ['Secretariat', 'Public library', 'Civic counters', 'Treasury', 'Records office', 'Planning office', 'High court bench', 'Museum of Koshal', 'Secretariat', 'Archives', 'Public service hall', 'Languages institute'];
     const civTint = hex('#f3e3c6');
     for (let k = 0; k < 12; k++) {
-      const th = k * 30 + 15; if(th>shore-10 && th<shore+sweep+10) continue; const [x, z] = polar(282, th), ry = Math.PI - th * D2R;
+      const th = k * 30 + 15, [x, z] = polar(282, th), ry = Math.PI - th * D2R;
       acc.box(x, h(x, z), z, 64, 104, 15.6, ry, civTint, { sx: 4, sy: 3.9, topAcc: roofAcc, tx: 8, topCol: hex('#e4d9c6') });
       const pr = pidhaRoof(18, 18, 4, 2.0, mats); pr.position.set(x, h(x, z) + 15.6, z); pr.rotation.y = ry; scene.add(pr);
       pr.traverse((o) => { if (o.isMesh) o.castShadow = Q.shadows; });
-      if (k === 1 || k === 7) labels.push({ id: 'pav' + k, name: names[k], p: [x, h(x, z) + 40, z], cam: [x * 1.6, 90, z * 1.6], text: 'One of ten civic pavilions around the square, built in sandstone with arched, screened windows and a tiered pidha roof. Public counters face the square; deliveries come from a service street behind.', minor: true });
+      if (k === 1 || k === 7) labels.push({ id: 'pav' + k, name: names[k], p: [x, h(x, z) + 40, z], cam: [x * 1.6, 90, z * 1.6], text: 'One of twelve civic pavilions around the square, built in sandstone with arched, screened windows and a tiered pidha roof. Public counters face the square; deliveries come from a service street behind.', minor: true });
     }
     add(new THREE.Mesh(acc.geometry(), mats.civic)); add(new THREE.Mesh(roofAcc.geometry(), mats.roof));
   }
@@ -858,19 +922,19 @@ function buildStatic(city, Q) {
     yg.position.set(yx, y0, yz); yg.traverse((o) => { if (o.isMesh) { o.castShadow = Q.shadows; o.receiveShadow = Q.shadows; } }); scene.add(yg);
     labels.push({ id: 'yogini', name: 'Yogini gallery', p: [yx, y0 + 20, yz], cam: [yx + 70, 60, yz + 70], text: 'An open-air circular gallery in the public garden, after the roofless circle of the Chausathi Yogini temple at Ranipur-Jharial: sixty-four niches face an open court.', minor: true });
     // amphitheatre
-    const [ax, az] = polar(460, 255), amp = new THREE.Group();
+    const [ax, az] = polar(460, 225), amp = new THREE.Group();
     for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(20 + i * 3, 20 + i * 3, 0.6 * (i + 1), 48, 1, false, Math.PI * 0.15, Math.PI * 1.1), mats.sandstone); m.position.y = 0.3 * (i + 1); amp.add(m); }
     const stage = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 1, 32), mats.granite); stage.position.y = 0.5; amp.add(stage);
-    amp.position.set(ax, h(ax, az), az); amp.rotation.y = -255 * D2R + Math.PI; amp.traverse((o) => { if (o.isMesh) o.receiveShadow = Q.shadows; }); scene.add(amp);
+    amp.position.set(ax, h(ax, az), az); amp.rotation.y = -225 * D2R + Math.PI; amp.traverse((o) => { if (o.isMesh) o.receiveShadow = Q.shadows; }); scene.add(amp);
     // ponds
-    [[135, 470, 26], [315, 470, 26], [165, 445, 18]].forEach(([th, r, rad]) => { const [x, z] = polar(r, th); const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 48), mats.waterShallow); m.rotation.x = -Math.PI / 2; m.position.set(x, h(x, z) + 0.2, z); scene.add(m); const rim = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.9, 6, 48), mats.sandstone); rim.rotation.x = -Math.PI / 2; rim.position.set(x, h(x, z) + 0.3, z); scene.add(rim); });
+    [[135, 470, 26], [315, 470, 26], [195, 445, 18]].forEach(([th, r, rad]) => { const [x, z] = polar(r, th); const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 48), mats.waterShallow); m.rotation.x = -Math.PI / 2; m.position.set(x, h(x, z) + 0.2, z); scene.add(m); const rim = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.9, 6, 48), mats.sandstone); rim.rotation.x = -Math.PI / 2; rim.position.set(x, h(x, z) + 0.3, z); scene.add(rim); });
   }
 
   /* ---- the blue-green corridor: channel, ghats, promenade, lake */
   {
     const C = CORRIDOR(), wl = (x, z) => h(x, z) - WATER_DROP;
     const water = []; water.push(ribbon(C, false, -RIVER_HALF - 4, RIVER_HALF + 4, wl, 0, 30, { across: 2 }));
-    water.push(sector(R.podium-2,R.outer+2,shore,sweep,96,96,wl));
+    water.push(sector(R.inner,R.outer,shore,sweep,96,64,wl),baySurface(h));
     const wgeo = mergeGeometries(water.map((g) => g.index ? g.toNonIndexed() : g)); { const p = wgeo.attributes.position, u = wgeo.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / 45, p.getZ(i) / 45); }
     const wm = new THREE.Mesh(wgeo, mats.water); wm.receiveShadow = false; scene.add(wm); city.water = wm;
     // ghats: six steps from the promenade down to the water on both banks
@@ -889,7 +953,7 @@ function buildStatic(city, Q) {
     const rim=new Acc(), paths=[];
     for(const a of [shore,shore+sweep]){
       const side=a===shore?1:-1;
-      const bank=resample([polar(R.podium,a),polar(R.outer,a)],5,false);
+      const bank=resample([polar(R.inner,a),polar(R.outer,a)],5,false);
       let run=[];
       function flush(){
         if(run.length>1){
@@ -1220,6 +1284,87 @@ function buildNeighbourhoods(city, Q) {
 }
 
 // Terrain-following fields in the gaps between project sites and transport corridors.
+function buildBeach(city){
+  const {ground:{h},mats:M}=city,rand=rng(601);
+  const sand=canvasTex(256,256,g=>{
+    g.fillStyle='#fff9e8';g.fillRect(0,0,256,256);
+    speckle(g,256,256,9500,['#ddbf8c55','#ffffff','#c3af8833'],1.7,rand);
+  });
+  const beachMat=new THREE.MeshStandardMaterial({map:sand,roughness:1,side:THREE.DoubleSide});
+  for(const bank of [0,1])addMesh(city,baySurface(h,bank),beachMat,false);
+  const blocks=new Map(), homes=new Acc(), shops=new Acc(), roofs=new Acc();
+  const teal=new THREE.MeshStandardMaterial({color:0x087572});
+  const orange=new THREE.MeshStandardMaterial({color:0xe57432});
+  function box(mat,x,y,z,w,H,d){
+    if(!blocks.has(mat))blocks.set(mat,[]);
+    blocks.get(mat).push(new THREE.BoxGeometry(w,H,d).translate(x,y,z));
+  }
+  function building(acc,x,z,w,d,H,tint){
+    const y=h(x,z);
+    acc.box(x,y-2,z,w,d,H+2,0,hex(tint),{sx:4,sy:3.6,topAcc:roofs,topCol:hex('#eadbc3'),tx:6});
+    city.reserve(x,z,Math.hypot(w,d)/2+6);
+  }
+  for(const side of [-1,1])for(let i=0;i<3;i++){
+    const x=-2020+side*(67+65*i);
+    for(const z of [108,181,304,380]){
+      const H=18+4*((i+z)%6);
+      building(homes,x,z,46,34,H,i===1?'#e3b080':'#fff1d7');
+      box(teal,x,h(x,z)+H+1,z,21,2,15);
+    }
+  }
+  for(const side of [-1,1])for(let i=0;i<5;i++){
+    const x=-2020+side*(48+i*37);
+    for(const z of [481,573]){
+      building(shops,x,z,33,31,9,'#f4d1ac');
+      box(i%2?orange:teal,x,h(x,z)+5,z+(z===481?-17:17),34,.7,6);
+    }
+  }
+  addMesh(city,homes.geometry(),M.resFacade);
+  addMesh(city,shops.geometry(),M.officeFacade);
+  addMesh(city,roofs.geometry(),M.roof);
+  for(const z of [458,596]) for(const sign of [-1,1]){
+    const path=resample([[-2020+sign*16,z],[-2020+sign*202,z]],5,false);
+    addMesh(city,ribbon(path,false,-3,3,h,.27,7),M.granite,false);
+  }
+  // Public sports hall with a clerestory, shaded glass frontage and two courts.
+  const x=-1918,z=683,y=h(x,z);
+  city.reserve(x,z,93);
+  box(M.sandstone,x,y+2,z,144,9,82);
+  box(M.towerGlass,x,y+12,z,141,12,80);
+  box(teal,x,y+19,z,152,3,90);
+  box(M.glassHall,x,y+22,z,110,5,47);
+  box(M.white,x,y+25,z,115,1,52);
+  for(let j=-7;j<=7;j++) box(M.white,x+10*j,y+9,z+41,1.4,19,3);
+  box(orange,x,y+6,z+45,74,1,11);
+  const sign=canvasTex(1024,128,g=>{
+    g.fillStyle='#063c43';g.fillRect(0,0,1024,128);g.fillStyle='#fff';
+    g.font='bold 88px sans-serif';g.textAlign='center';g.fillText('PUBLIC GYM',512,96);
+  });
+  const panel=addMesh(city,new THREE.PlaneGeometry(61,7.6),new THREE.MeshBasicMaterial({map:sign}),false);
+  panel.position.set(x,y+13,z+43);
+  const court=canvasTex(512,256,g=>{
+    g.fillStyle='#158178';g.fillRect(0,0,512,256);
+    g.strokeStyle='white';g.lineWidth=3;g.strokeRect(12,12,488,232);
+    g.beginPath();g.arc(256,128,37,0,TAU);g.stroke();g.fillStyle='#fff';g.fillRect(255,12,3,232);
+    for(const a of [12,410]){g.fillStyle='#de763b';g.fillRect(a,83,90,90);g.strokeRect(a,83,90,90);}
+  });
+  for(const a of [-2080,-2150]){
+    city.reserve(a,688,40);
+    const m=addMesh(city,new THREE.PlaneGeometry(60,30).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({map:court}),false);
+    m.position.set(a,h(a,688)+1,688);
+    for(const d of [-29,29])box(M.white,a+d,h(a,688)+3,688,.45,5,.45);
+  }
+  for(const [mat,list] of blocks)addMesh(city,mergeGeometries(list),mat);
+  const walk=(points,width)=>addMesh(city,ribbon(resample(points,4,false),false,-width,width,h,.59,6),M.granite,false);
+  walk([[-2020,616],[-2020,751],[-2020,bankAt(2020,0)-18]],7);
+  walk([[-2180,743],[-1918,743],[-1918,730]],5);
+  const promenade=[];
+  for(let w=1350;w<=2400;w+=8)promenade.push([-w,bankAt(w,0)-33]);
+  walk(promenade,3);
+  city.labels.push({id:'beach',name:'Beach public gym',p:[x,y+37,z],cam:[-1970,y+85,905],
+    text:'The beach highway links the western expressway to apartments, shops and a public sports hall. Walk past the outdoor courts to the white sand.'});
+}
+
 function buildFields(city) {
   const h=city.ground.h, random=rng(927), plots=[], houses=[], trees=[];
   const palette=['#98b643','#668b39','#b6bd49','#d2aa4d','#508353'].map(hex);
@@ -1402,7 +1547,7 @@ function buildVegetation(city, Q) {
     if (r > R.inner - 20 && r < R.outer + 20 && Math.abs(angDiff(th, Math.round(th / 30) * 30)) * D2R * r < BLVD_W / 2 + m) return false;
     if (r < R.garden + 40) return false; // the civic centre keeps its own planting
     if (Math.abs(r - R.inner) < 45) return false; // keep the tram's view along the inner ring clear
-    if (inLake(x, z, 8)) return false;
+    if (inLake(x, z, 74)) return false;
     { const dx = x - AIRPORT.c[0], dz = z - AIRPORT.c[1], a = dx * AIRPORT.u[0] + dz * AIRPORT.u[1], b = dx * AIRPORT.v[0] + dz * AIRPORT.v[1]; if (Math.abs(a) < 930 && Math.abs(b) < 1730) return false; }
     if (Math.hypot((x - STADIUM.c[0]) / (STADIUM.rx + 30), (z - STADIUM.c[1]) / (STADIUM.rz + 30)) < 1) return false;
     if (stationInfo().inFoot(x, z, 8)) return false;
@@ -1417,6 +1562,7 @@ function buildVegetation(city, Q) {
   /* --- placements: [x, z, scale, colourIndex] per species */
   const P = { dome: [], oval: [], palm: [], bamboo: [], shrub: [], tuft: [], flower: [] };
   const add = (sp, x, z, s, c) => P[sp].push([x, z, s, c]);
+  for(let w=1430;w<2350;w+=17)add("palm",-w,bankAt(w,0)-20,1.25,0);
   const tree = (x, z, s) => { const q = rnd(); if (q < 0.42) add('dome', x, z, s * (1 + rnd() * 0.5), 0); else if (q < 0.8) add('oval', x, z, s * (1.05 + rnd() * 0.4), 0); else if (q < 0.94) add('palm', x, z, 0.8 + rnd() * 0.5, 0); else if (q < 0.975) add('dome', x, z, s * 1.2, 0); else add('dome', x, z, s * 1.1, 1 + (rnd() * 3 | 0)); };
   const scatter = (n, gen, test) => { let made = 0; for (let i = 0; i < n * 3 && made < n; i++) { const p = gen(); if (!p || !free(p[0], p[1], p[2] || 3) || (test && !test(p[0], p[1]))) continue; made++; p[3](p[0], p[1]); } return made; };
   const box = () => [(rnd() - 0.5) * 2 * (EXT - 150), (rnd() - 0.5) * 2 * (EXT - 150)];
@@ -1670,6 +1816,7 @@ function createCity(canvas, opts = {}) {
   buildInfra(city, Q);
   opts.projects?.place(city);
   buildNeighbourhoods(city, Q);
+  buildBeach(city);
   buildFields(city);
   buildVillages(city, Q);
   buildTrees(city, Q);
@@ -2304,7 +2451,7 @@ function buildLakeBridgeAndCableCar(city, Q) {
   addMesh(city, mergeGeometries(solid), M.white); addMesh(city, mergeGeometries(cables), M.cable, false, false);
   city.reserve(px, pz, 12);
   // cable car along the lake's long axis, with a tower on an island in the middle
-  let ends = null; for (const [a, b] of [[-100,210],[-120,-210],[-140,200]]) { const e = [L2W(-(LAKE.rx + a), b), L2W(LAKE.rx + a, -b)]; if (e.every(([x, z]) => !onRoad(x, z, 14) && city.nearTrack(x, z) > 30 && !inLake(x, z, 4))) { ends = e; break; } }
+  const ends=[[-1870,bankAt(1870,0)-35],[-1030,bankAt(1030,1)+26]];
   if (ends) {
     const sts = [], twr = []; const yTop = 34;
     ends.forEach(([x, z], k) => { const y = h(x, z), b = new THREE.BoxGeometry(18, 10, 14); b.rotateY(-LAKE.rot); b.translate(x, y + yTop - 6, z); sts.push(b); const leg = new THREE.BoxGeometry(6, yTop - 11, 6); leg.translate(x, y + (yTop - 11) / 2, z); sts.push(leg); city.reserve(x, z, 16); });
@@ -2320,7 +2467,7 @@ function buildLakeBridgeAndCableCar(city, Q) {
     city.movers.push(() => { for (let i = 0; i < n; i++) { const sd = i % 2, u0 = ((city.time * 0.012 + i / n) % 1), u = sd ? 1 - u0 : u0; curves[sd].getPointAt(u, tmpP); setYaw(im.instanceMatrix.array, i, tmpP.x, tmpP.y, tmpP.z, -LAKE.rot + Math.PI / 2); } im.instanceMatrix.needsUpdate = true; });
     city.cableCar = Mi;
   }
-  city.labels.push({ id: 'lake', name: 'Hirakhand Lake', p: [LAKE.c[0], h(...LAKE.c) + 50, LAKE.c[1]], cam: [LAKE.c[0] - 300, 80, LAKE.c[1] - 200], text: 'The river opens into a 45-degree lake between the Assembly and the outer ring. A curved footbridge hangs from one leaning pylon across the lake, and a cable car glides along it to an island tower, so the parks on both banks are a short walk apart.', minor: true });
+  city.labels.push({ id: 'lake', name: 'Hirakhand Lake', p: [LAKE.c[0], h(...LAKE.c) + 50, LAKE.c[1]], cam: [LAKE.c[0] - 300, 80, LAKE.c[1] - 200], text: 'From the garden ring the lake reaches past the outer bridges to a white-sand beach. A footbridge and cable car connect the two banks.', minor: true });
 }
 
 /* ---------------------------------------------------------------- observation wheel on the riverfront */
@@ -2537,11 +2684,12 @@ function tourShots(city,L) {
         l:V(cx,y+lerp(3,ty,f)*k,cz)};
     }};
   });
-  const lake={key:'lake',name:'Hirakhand Lake',sub:'A river-fed eighth of the city, from the Assembly to the outer ring',dur:12,
-    fn:orbit(polar(655,axis),810,580,1380,840,208,235,0)};
+  const lake={key:'lake',name:'Hirakhand Lake',sub:'Beyond the garden ring, the river opens into a white-sand bay',dur:12,
+    fn:orbit([-1130,980],950,850,2350,1500,205,240,0)};
   const fields={key:'farms',name:'University farms',sub:'Irrigated fields and nursery houses east of campus',dur:10,
     fn:orbit([2140,220],500,350,410,230,115,152,5)};
-  return [overview,lake,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
+  const beach={key:'beach',name:'Beachfront district',sub:'Public gym, market and homes linked by the beach highway',dur:12,fn:orbit([-1980,680],540,235,365,106,168,134,7)};
+  return [overview,lake,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
 function mountCity(root, opts = {}) {
