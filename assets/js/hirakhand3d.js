@@ -1839,6 +1839,26 @@ function buildVegetation(city, Q) {
   // 7. shrubs at forest edges and across open ground; grass tufts and wild flowers near the city
   scatter(30000 * k, () => { const a = rnd() * 360, r = R.garden + 60 + Math.pow(rnd(), 0.8) * 4200, [x, z] = polar(r, a); return [x, z, 2, (x2, z2) => add('shrub', x2, z2, 1.2 + rnd() * 2.2, rnd() < 0.15 ? 4 : 0)]; }, (x, z) => forest(x, z) > 0.42 || rnd() < 0.25);
   if (kg > 0) scatter(70000 * kg, () => { const a = rnd() * 360, r = R.garden + 50 + Math.pow(rnd(), 1.3) * 2600, [x, z] = polar(r, a); return [x, z, 2, (x2, z2) => { if (rnd() < 0.12) add('flower', x2, z2, 0.6 + rnd() * 0.5, 5 + (rnd() * 4 | 0)); else add('tuft', x2, z2, 0.7 + rnd() * 0.9, 0); }]; });
+  // North shore, opposite the glass towers. Independent random stream and
+  // batches preserve the colour and placement of the rest of the city.
+  const woods=rng(73246), spacing=Q.low||race?16:12;
+  const canopy=[],sal=[],brush=[];
+  for(let u=1220;u<bayTip;u+=spacing){
+    const depth=260+90*Math.sin(u*.013)+65*Math.cos(u*.023);
+    for(let v=0;v<depth;v+=spacing){
+      const w=u+spacing*(woods()-.5), setback=79+v+spacing*woods();
+      const x=-w,z=bankAt(w,0)-setback;
+      // Keep the public gym, courts, streets and beach entrance unobstructed.
+      if(w>1760&&w<2240&&z<772)continue;
+      if(Math.abs(w-2020)<24||!free(x,z,10)||city.onAccess(x,z,18))continue;
+      const edge=smooth(78,127,setback)*(1-smooth(depth+12,depth+78,setback));
+      const size=(Q.low?17:14)*(0.85+.48*woods())*(.66+.42*edge);
+      (woods()<.7?canopy:sal).push([x,z,size,0]);
+      if(!Q.low&&woods()<.65)brush.push([x+3,z+2,2+woods()*3,0]);
+    }
+  }
+  city.shoreTrees=canopy.length+sal.length;
+  Object.assign(P,{shoreCanopy:canopy,shoreSal:sal,shoreBrush:brush});
   /* --- instancing, in chunks so far chunks are culled */
   const geo = vegGeometries(), palmG = palmGeometry();
   const mats = { tree: vegMaterial(city, 0.05), low: vegMaterial(city, 0.18, THREE.DoubleSide), bamboo: vegMaterial(city, 0.09, THREE.DoubleSide) };
@@ -1848,6 +1868,10 @@ function buildVegetation(city, Q) {
   const CH = 900, nearOnly = { shrub: 2600, tuft: 1100, flower: 1100 }, chunks = [];
   const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
   const spec = { dome: [geo.dome, mats.tree], oval: [geo.oval, mats.tree], palm: [palmG, mats.bamboo], bamboo: [geo.bamboo, mats.bamboo], shrub: [geo.shrub, mats.low], tuft: [geo.tuft, mats.low], flower: [geo.tuft, mats.low] };
+  spec.shoreCanopy=spec.dome;
+  spec.shoreSal=spec.oval;
+  spec.shoreBrush=spec.shrub;
+  nearOnly.shoreBrush=nearOnly.shrub;
   let trees = 0, plants = 0;
   Object.entries(P).forEach(([sp, list]) => {
     if (!list.length) return; const groups = new Map();
@@ -1869,7 +1893,7 @@ function buildVegetation(city, Q) {
       });
       im.castShadow = false; im.receiveShadow = false; im.computeBoundingSphere(); scene.add(im);
       if (nearOnly[sp]) chunks.push({ im, x: cx / L.length, z: cz / L.length, d: nearOnly[sp] + CH * 0.7 });
-      if (sp === 'shrub' || sp === 'tuft' || sp === 'flower') plants += L.length; else trees += L.length;
+      if (sp === 'shoreBrush' || sp === 'shrub' || sp === 'tuft' || sp === 'flower') plants += L.length; else trees += L.length;
     });
   });
   // wind and distance culling for the small plants
@@ -3571,7 +3595,10 @@ function tourShots(city,L) {
   if(city.circuitShot)visits.unshift(city.circuitShot(L));
   const front={key:'waterfront',name:'Lakefront skyline',sub:'The observation wheel and glass towers on the far shore',dur:14,
     fn:t=>({p:V(lerp(-2350,-1960,t),lerp(32,14,t),1010),l:V(-2120,92,1600)})};
-  return [overview,front,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
+  const woods={key:'woodland',name:L?'ହ୍ରଦ କୂଲ୍ ଜଙ୍ଗଲ୍':'Lakeside woodland',
+    sub:L?'ବାଲି କୂଲ୍ ପଛେ ଶାଲ୍ ଆର୍ ଘନା ଗଛ':'Sal and broadleaf groves behind the white-sand shore',dur:12,
+    fn:t=>({p:V(lerp(-2620,-2170,t),lerp(165,35,t),1270),l:V(-2350,18,800)})};
+  return [overview,front,woods,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
 function mountCity(root, opts = {}) {

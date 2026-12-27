@@ -774,7 +774,7 @@ function tourDock({stage,shots,L,jump,playback,open}){
   // One Overview tile; every other stop that isn't a featured project is listed by name under the 3D view.
   const extra=[];
   for(const [i,s] of shots.entries()){
-    if(!s.id&&s.key!=="waterfront")continue;
+    if(!s.id&&s.key!=="waterfront"&&s.key!=="woodland")continue;
     const project=all.find(p=>p.id===s.id);
     if(!project&&i!==0){extra.push([i,s]);continue;}
     const label=project?project.short[L]:t('Overview','ସହର୍');
