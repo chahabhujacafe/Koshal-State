@@ -517,11 +517,15 @@ function links(ring,highway){
     return [[x-sign*150*k,z],[sign*target,z]];
   });
 }
+// The models' faces are not all wound the same way, so their normals point in and out at random. In the city the
+// sun's shadow box follows the camera and its texel size changes as the tour moves, so with normals like these the
+// buildings fell in and out of their own shadow and flashed dark and light. They still cast shadows on the ground.
+function calm(group){group.traverse(o=>{if(o.isMesh&&o.material?.vertexColors)o.receiveShadow=false;});}
 function place(city){
   city.approach=[];
   for(const project of projects){
     const [x,z,k]=project.site,y=city.ground.h(x,z),site=model(project,false);
-    site.scale.setScalar(k);site.position.set(x,y+.34,z);
+    site.scale.setScalar(k);site.position.set(x,y+.34,z);calm(site);
     city.scene.add(site);city.reserve(x,z,k*181);
     // Load fine geometry on approach, keeping the rest of the city lightweight.
     let close;
@@ -530,7 +534,7 @@ function place(city){
       if(near&&!close){
         close=model(project,true,true);
         close.scale.copy(site.scale);close.position.copy(site.position);
-        city.scene.add(close);
+        city.scene.add(close);calm(close);
         light(close,city.night||0);
       }
       site.visible=!near;
