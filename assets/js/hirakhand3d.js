@@ -496,6 +496,188 @@ function rekhaTemple(a, H, mats, flag = true) {
 }
 
 /* ================================================================ static city */
+// Four water courts on the Assembly's upper terrace. Local seed keeps the city layout stable.
+function assemblyGardens(city, hall, base) {
+  const { Q, camera, renderer, scene } = city, random = rng(818);
+  const bronze = new THREE.MeshStandardMaterial({ color: 0x966242, metalness: .72, roughness: .38 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xffbc53, metalness: .65, roughness: .28 });
+  const lamps = new THREE.MeshStandardMaterial({ color: 0xffdc95, emissive: 0xff962f });
+  const stone = canvasTex(256, 128, g => {
+    g.fillStyle = '#653631'; g.fillRect(0, 0, 256, 128);
+    for (let j = 0; j < 8; j++) for (let i = -1; i < 4; i++) {
+      g.fillStyle = 'hsl(18,44%,' + (42 + random()*15) + '%)';
+      g.fillRect(i*64 + (j%2)*32, j*16, 63, 15);
+    }
+    speckle(g, 256, 128, 4800, ['#33190933','#ffebca44'], 1.3, random);
+  });
+  stone.repeat.set(28, 1);
+  const masonry = new THREE.MeshStandardMaterial({map:stone, bumpMap:stone, bumpScale:.08});
+  const podium = hall.children.slice(0, 3);
+  // Cylinders use separate material groups for the wall and both caps.
+  podium.forEach(m => m.material = [masonry, city.mats.laterite, city.mats.laterite]);
+  const garden = new THREE.Group();
+  garden.position.y = base;
+  hall.add(garden);
+  function batch(geo, mat, poses) {
+    const mesh = new THREE.InstancedMesh(geo, mat, poses.length);
+    poses.forEach(([x,y,z,a=0], i) => mesh.setMatrixAt(i,
+      new THREE.Matrix4().makeRotationY(a).setPosition(x,y,z)));
+    garden.add(mesh);
+    return mesh;
+  }
+
+  // Model one elephant facing +Z. Merge by metal before instancing pairs.
+  const body = [], trim = [];
+  function oval(x,y,z,w,h,d,tilt=0,parts=body) {
+    parts.push(new THREE.SphereGeometry(1,18,12).scale(w,h,d).rotateX(tilt).translate(x,y,z));
+  }
+  oval(0,6,0,3,3.4,4.7);
+  oval(0,7.3,3.6,2.55,2.7,2.5);
+  for (const s of [-1,1]) {
+    oval(s*2.25,7,3.3,1.45,2.25,.62,.25);
+    oval(s*1.46,7.7,5.53,.22,.22,.18,0,trim);
+    for (const z of [-2.55,2.45]) {
+      body.push(new THREE.CylinderGeometry(1.22,.95,5,14).translate(s*1.57,2.5,z));
+      trim.push(new THREE.CylinderGeometry(1.05,1.05,.38,16).translate(s*1.57,.67,z));
+    }
+    trim.push(new THREE.ConeGeometry(.36,3.4,16).rotateX(1.37).translate(s*1.18,6,6.9));
+  }
+  const curve = new THREE.CatmullRomCurve3([[0,7,5],[0,5,6.25],[0,3,7],[0,3,8],[0,4,8.3]].map(p=>new THREE.Vector3(...p)));
+  for(let i=0;i<=28;i++){
+    const p=curve.getPoint(i/28), r=1.04-.65*i/28;
+    oval(p.x,p.y,p.z,r,r,r);
+  }
+  oval(0,8.9,4.96,.61,.85,.22,.58,trim);
+  const guards=[], basins=[], plants=[], trunks=[], lights=[];
+  for(let k=0;k<4;k++){
+    const a=(45+k*90)*D2R;
+    const pose=(r,y,t)=>[r*Math.sin(t),y,r*Math.cos(t),t];
+    basins.push(pose(101,0,a));
+    for(const side of [-1,1]){
+      guards.push(pose(101,2,a+side*.218));
+      for(let j=0;j<4;j++){
+        const t=a+side*(.33+j*.074);
+        trunks.push(pose(108,2.5,t));
+        for(let n=0;n<3;n++) plants.push(pose(108,7.4,t).map((v,i)=>i===3?v+n*Math.PI/3:v));
+      }
+    }
+    for(let j=0;j<32;j++){
+      const [x,,z]=basins[k], t=j*TAU/32;
+      lights.push([x+14.6*Math.sin(t),.76,z+14.6*Math.cos(t)]);
+    }
+  }
+  batch(mergeGeometries(body), bronze, guards);
+  batch(mergeGeometries(trim), gold, guards);
+  batch(new THREE.CylinderGeometry(6,6.7,2,32).translate(0,-1,0),city.mats.laterite,guards);
+  const rims=batch(new THREE.CylinderGeometry(15.2,15.5,.7,80).translate(0,.35,0),city.mats.marble,basins);
+  batch(new THREE.SphereGeometry(.31,8,6),lamps,lights);
+  batch(new THREE.TorusGeometry(85.9,.24,6,128).rotateX(Math.PI/2),lamps,[[0,25.22,0]]);
+  const crown=canvasTex(256,256,g=>{
+    for(let i=0;i<1250;i++){
+      const a=random()*TAU,r=Math.sqrt(random())*110;
+      g.fillStyle=['#194931','#337240','#689642','#a2b650'][i%4];
+      g.beginPath(); g.ellipse(128+r*Math.cos(a),128+r*Math.sin(a),11,4,a,0,TAU); g.fill();
+    }
+  },{clamp:true});
+  batch(new THREE.CylinderGeometry(.24,.48,5,8),bronze,trunks);
+  batch(new THREE.PlaneGeometry(8,8),new THREE.MeshStandardMaterial({
+    map:crown,side:THREE.DoubleSide,alphaTest:.48,roughness:1
+  }),plants);
+  garden.traverse(m=>{if(m.isMesh) m.castShadow=m.receiveShadow=Q.shadows;});
+  const level=base+.73;
+  const water=new THREE.MeshStandardMaterial({color:0x167a80,roughness:.18,metalness:.34});
+  const surface=batch(new THREE.CircleGeometry(14,80).rotateX(-Math.PI/2).translate(0,.73,0),water,basins);
+  (city.nightHooks ||= []).push(n=>lamps.emissiveIntensity=.08+5*n);
+  if(Q.low || city.raceTrack) return;
+
+  // Render only the architecture above the waterline from a reflected viewpoint.
+  const reflection=new THREE.Scene(), eye=new THREE.PerspectiveCamera();
+  const clipPlane = new THREE.Plane(new THREE.Vector3(0,1,0), -level);
+  const proxy=hall.clone();
+  proxy.children.slice(0,3).forEach(m=>m.visible=false);
+  const reflectedGarden=proxy.children.at(-1);
+  for (const mesh of [surface,rims]) {
+    reflectedGarden.children[garden.children.indexOf(mesh)].visible=false;
+  }
+  const sun=new THREE.DirectionalLight(), hemi=new THREE.HemisphereLight();
+  reflection.add(proxy,sun,hemi);
+  const rt=new THREE.WebGLRenderTarget(512,512,{type:THREE.HalfFloatType});
+  const clock={value:0}, tint={value:scene.fog.color};
+  const mirror=new THREE.ShaderMaterial({
+    uniforms:{image:{value:rt.texture},clock},
+    vertexShader:`varying vec4 clip; varying vec3 world;
+      void main(){
+        vec4 p=modelMatrix*instanceMatrix*vec4(position,1.);
+        world=p.xyz; gl_Position=clip=projectionMatrix*viewMatrix*p;
+      }`,
+    fragmentShader:`uniform sampler2D image; uniform float clock;
+      varying vec4 clip; varying vec3 world;
+      void main(){
+        vec2 uv=clip.xy/clip.w*vec2(-.5,.5)+.5;
+        uv.y+=.002*sin(world.x*3.+clock)*sin(world.z*4.-clock);
+        vec3 c=texture2D(image,uv).rgb;
+        float f=abs(normalize(cameraPosition-world).y);
+        gl_FragColor=vec4(mix(c,vec3(.012,.125,.14),.19+.58*f),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  // Integrate density from each pool up the view ray through a shallow mist volume.
+  const mist=new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms:{clock,tint},
+    vertexShader:`varying vec3 world; varying vec3 localPos;
+      void main(){
+        vec4 p=modelMatrix*instanceMatrix*vec4(position,1.);
+        world=p.xyz;localPos=position;gl_Position=projectionMatrix*viewMatrix*p;
+      }`,
+    fragmentShader:`uniform float clock; uniform vec3 tint; varying vec3 world; varying vec3 localPos;
+      void main(){
+        vec3 ray=normalize(cameraPosition-world);
+        float sum=0.;
+        for(int i=0;i<10;i++){
+          vec3 d=ray*(float(i)+.5)*.7;
+          vec2 p=world.xz+d.xz;
+          float noise=.65+.35*sin(p.x*.8+clock)*cos(p.y*.6-clock*.4);
+          sum+=noise*exp(-d.y*.95)*(1.-smoothstep(6.,14.,length(localPos.xz+d.xz)));
+        }
+        gl_FragColor=vec4(tint,1.-exp(-sum*.055));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const veil=batch(surface.geometry,mist,basins);
+  veil.position.y=.02;
+  const direction=new THREE.Vector3();
+  city.reflectCourts=()=>{
+    const near=camera.position.length()<560 && camera.position.y>level;
+    veil.visible=near;
+    surface.material=near?mirror:water;
+    if(!near)return;
+    clock.value=city.time;
+    eye.copy(camera,false);
+    eye.position.y=2*level-camera.position.y;
+    camera.getWorldDirection(direction);direction.y*=-1;
+    eye.up.set(0,1,0).applyQuaternion(camera.quaternion);eye.up.y*=-1;
+    eye.lookAt(direction.add(eye.position));
+    reflection.environment=scene.environment;
+    reflection.background=scene.fog.color;
+    sun.position.copy(city.lightDir);sun.color.copy(city.sun.color);sun.intensity=city.sun.intensity;
+    hemi.color.copy(city.hemi.color);hemi.groundColor.copy(city.hemi.groundColor);hemi.intensity=city.hemi.intensity;
+    const previous=renderer.getRenderTarget();
+    const planes=renderer.clippingPlanes;
+    renderer.clippingPlanes=[clipPlane];
+    renderer.setRenderTarget(rt);
+    try { renderer.render(reflection,eye); } finally {
+      renderer.clippingPlanes=planes;
+      renderer.setRenderTarget(previous);
+    }
+  };
+  city.disposeCourts=()=>{
+    rt.dispose();mirror.dispose();mist.dispose();water.dispose();
+    proxy.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
+  };
+}
+
 function buildStatic(city, Q) {
   const { scene, ground, mats, T, rnd } = city;
   const h = ground.h, add = (m, cast = true, recv = true) => { m.castShadow = cast && Q.shadows; m.receiveShadow = recv && Q.shadows; scene.add(m); return m; };
@@ -628,6 +810,7 @@ function buildStatic(city, Q) {
       const steps = new THREE.Mesh(new THREE.BoxGeometry(30, 6.6, 30), mats.laterite); steps.position.set(...polar(148, a).flatMap((v, i) => i ? [y0 + 3.3, v] : [v])); steps.rotation.y = -a * D2R; grp.add(steps);
     }
     grp.traverse((o) => { if (o.isMesh) { o.castShadow = Q.shadows; o.receiveShadow = Q.shadows; } });
+    assemblyGardens(city, grp, base);
     scene.add(grp); city.assembly = grp;
     labels.push({ id: 'assembly', name: 'Assembly', or: 'ବିଧାନସଭା', p: [0, base + 140, 0], cam: [330, 170, 360], text: 'The Assembly stands at the centre of the civic square, on a stepped laterite podium. Its spire takes the curved rekha form of the region\'s temples, with an amalaka and a gilded kalasha on top.' });
   }
@@ -1277,9 +1460,9 @@ function createCity(canvas, opts = {}) {
   // optional bloom
   let composer = null, bloom = null;
   if (Q.bloom) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.5, 0.88); composer.addPass(bloom); composer.addPass(new OutputPass()); }
-  city.render = () => { if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
+  city.render = () => { city.reflectCourts?.(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
   city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
-  city.destroy = () => { renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
+  city.destroy = () => { city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
   return city;
 }
@@ -2010,6 +2193,7 @@ function tourShots(city) {
   const shots = [
     { name: 'Hirakhand City', sub: 'The proposed capital of Koshal, where Bargarh, Balangir and Subarnapur meet', dur: 13, fn: orbit([0, 0], 2500, 2300, 950, 820, 200, 236, 0) },
     { name: 'The Assembly', sub: 'A rekha spire over a colonnaded hall, on a stepped laterite podium', dur: 12, fn: orbit([0, 0], 360, 290, 130, 70, 25, 85, 55) },
+    { name: 'Elephant Court', sub: 'Bronze guardians flank a reflecting pool on the Assembly terrace', dur: 9, fn: orbit([0,0], 155, 132, 21, 13, 130, 140, 15) },
     { name: 'The civic square', sub: 'Twelve pavilions with pidha roofs and a shaded ceremonial axis', dur: 11, fn: (t) => { const r = lerp(560, 230, ease(t)); return { p: V(0, h(0, r) + lerp(22, 30, t), r), l: V(0, h(0, 0) + 50, 0) }; } },
     { name: 'The city tram', sub: 'Trams run on the inner ring, with stops at every boulevard', dur: 11, fn: (t) => { const p = city.trackers.tram ? city.trackers.tram() : V(0, 0, -R.inner), yaw = p.userData ? p.userData.yaw : 0, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 34 + fz * 22, p.y + 13, p.z - fz * 34 - fx * 22), l: V(p.x + fx * 30, p.y + 2, p.z + fz * 30) }; } },
     { name: 'Hira Tower', sub: 'A diamond crown beside Central station', dur: 12, fn: (t) => { const c = HIRA_TOWER, a = lerp(120, 200, t) * D2R, gy = h(c[0], c[1]); return { p: V(c[0] + Math.sin(a) * 210, gy + lerp(40, 330, ease(t)), c[1] - Math.cos(a) * 210), l: V(c[0], gy + lerp(120, 250, t), c[1]) }; } },

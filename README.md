@@ -6,6 +6,8 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Elephant Court** (`#/hirakhand?shot=2`) visits four Assembly terrace pools with original bronze elephant models, gold detailing and instanced, cutout foliage. The laterite texture and leaves are generated locally. High quality adds nearby planar reflections of the Assembly and shallow volumetric mist over the water. The pool lights use the existing night bloom. Low quality and racing skip the extra reflection and mist passes.
+
 - **Hirakhand City projects** (`#/hirakhand`) adds five proposed sites to the city tour and a close-up of the international airport. Open `#/hirakhand?project=airport` for the Saptapari terminals in daylight or at night. The other project keys are `university`, `sports`, `research`, `garden` and `malls`. Each has an interactive model and an AI aerial illustration. The airport aerial is rendered from the model. Locations and architecture are illustrative.
 
 - **Koshal universities** (`#/campuses`) presents the twelve proposed campuses and three research centres. Each site has an original AI aerial illustration and a schematic three.js model with five selectable landmarks. The layouts illustrate ideas for the proposed institutions. The regional markers locate towns, not surveyed building plots.
