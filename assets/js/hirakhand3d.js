@@ -1816,29 +1816,378 @@ function buildFields(city) {
     cam:[2490,280,510],text:'Crop trials, irrigation channels and nursery tunnels on the eastern edge of campus.',minor:true});
 }
 
-function buildVillages(city, Q) {
-  const { scene, ground, rnd } = city, h = ground.h, walls = new Acc(), roofs = new Acc();
-  const wallCols = ['#f2ede2', '#efe0c4', '#e8d3a8', '#d9e2e6', '#cfe0e8', '#eadbc8', '#f3e6d0'].map(hex), tileCols = ['#a4533a', '#b2603f', '#9a4a34', '#8f8f8a'].map(hex);
-  city.villages = [];
-  let tries = 0;
-  while (city.villages.length < (Q.low ? 14 : 26) && tries++ < 600) {
-    const a = rnd() * 360, r = 1700 + rnd() * 4300, [vx, vz] = polar(r, a);
-    if (Math.abs(vx) > 6000 || Math.abs(vz) > 6000 || city.blocked(vx, vz, 160, { country: true })) continue;
-    if (city.villages.some((v) => Math.hypot(v[0] - vx, v[1] - vz) < 700)) continue;
-    city.villages.push([vx, vz]);
-    const n = 14 + (rnd() * 24 | 0), ry0 = rnd() * TAU;
-    for (let i = 0; i < n; i++) {
-      const rr = Math.sqrt(rnd()) * (60 + n * 2.5), aa = rnd() * TAU, x = vx + Math.cos(aa) * rr, z = vz + Math.sin(aa) * rr;
-      if (city.blocked(x, z, 10, { country: true })) continue;
-      const w = 6 + rnd() * 5, d = 8 + rnd() * 6, fl = rnd() < 0.25 ? 2 : 1, H = fl * 3.1, ry = ry0 + ((rnd() * 4) | 0) * Math.PI / 2 + (rnd() - 0.5) * 0.3, y = h(x, z) - 0.2;
-      const flat = rnd() < 0.3;
-      walls.box(x, y, z, w, d, H, ry, wallCols[(rnd() * wallCols.length) | 0], { top: flat, topCol: [0.75, 0.74, 0.7] });
-      if (!flat) pitched(roofs, x, y + H, z, w + 0.8, d + 0.8, 1.9, ry, tileCols[(rnd() * tileCols.length) | 0]);
+// CC0 Mint GLBs. Keep the same lots at every distance. Load the detailed
+// facades as the camera approaches, once per model rather than once per house.
+function neighbourhoodModels(city) {
+  const h=city.ground.h, loader=new GLTFLoader(), cache=new Map(), districts=[];
+  const bases=new Acc(), resources=new Set();
+  let disposed=false;
+  function own(item) {
+    if(disposed)item.dispose();
+    else resources.add(item);
+  }
+  function load(key,folder='neighbourhoods') {
+    if(cache.has(key))return cache.get(key);
+    const src=window.KoshalModels?.[key]||new URL('../models/'+folder+'/'+key+'.glb',import.meta.url).href;
+    const job=loader.loadAsync(src).then(({scene})=>{
+      scene.updateMatrixWorld(true);
+      const bounds=new THREE.Box3().setFromObject(scene),size=bounds.getSize(new THREE.Vector3());
+      const origin=bounds.getCenter(new THREE.Vector3());origin.y=bounds.min.y;
+      const parts=[];
+      scene.traverse(part=>{
+        if(!part.isMesh)return;
+        const {geometry,material}=part;
+        own(geometry);own(material);
+        if(material.map){own(material.map);material.map.anisotropy=Math.min(4,MAX_ANISO)}
+        if(disposed)return;
+        material.emissive.setHex(0xffdaa4);material.emissiveMap=material.map;
+        const lighting=n=>{material.emissiveIntensity=.04+n*.22};
+        lighting(city.night||0);city.nightHooks.push(lighting);
+        const matrix=new THREE.Matrix4().makeTranslation(-origin.x,-origin.y,-origin.z).multiply(part.matrixWorld);
+        parts.push({geometry,material,matrix,size});
+      });
+      return parts;
+    }).catch(err=>{console.warn('Using local building shapes for '+key,err);return []});
+    cache.set(key,job);
+    return job;
+  }
+  function district(x,z,rural=false) {
+    const shapes=new Acc(), lots=new Map(),detail=new THREE.Group(),coarse=new THREE.Group();
+    const entry={x,z,lots,shapes,detail,coarse,rural,near:false};
+    districts.push(entry);
+    return (key,x,z,w,d,height,yaw,tint=0xffffff)=>{
+      const c=Math.cos(yaw),s=Math.sin(yaw),elev=[];
+      for(const u of [-w/2,w/2])for(const v of [-d/2,d/2])elev.push(h(x+u*c+v*s,z-u*s+v*c));
+      const y=Math.max(h(x,z),...elev)+.22,base=Math.min(...elev)-.45;
+      bases.box(x,base,z,w+.42,d+.42,y-base,yaw,hex(rural?'#ad8963':'#c5b9a4'));
+      if(!lots.has(key))lots.set(key,[]);
+      lots.get(key).push({x,y:y-.08,z,w,d,height,yaw,tint});
+      const home=key.endsWith('village-house')||key==='village-school-building';
+      const eaves=home?height*.68:height;
+      shapes.box(x,y,z,w,d,eaves,yaw,hex('#eee1c6'),{sx:4,sy:3.4,top:!home,topCol:hex('#a2a49b')});
+      if(home)pitched(shapes,x,y+eaves,z,w+.4,d+.4,height-eaves,yaw,hex(key==='village-house'?'#76432c':'#c75b32'));
+      city.buildings.push([x,z,Math.max(w,d)/2,y+height]);
+    };
+  }
+  async function refine(site) {
+    const groups=await Promise.all([...site.lots].map(async([key,spots])=>({key,spots,parts:await load(key)})));
+    if(disposed||groups.some(g=>!g.parts.length))return;
+    for(const {key,spots,parts} of groups)for(const {geometry,material,matrix,size} of parts){
+      const batch=new THREE.InstancedMesh(geometry,material,spots.length);
+      batch.name=key;batch.castShadow=!!city.Q.shadows;batch.receiveShadow=true;
+      spots.forEach(({x,y,z,w,d,height,yaw,tint},i)=>{
+        const transform=new THREE.Matrix4().makeRotationY(yaw).setPosition(x,y,z);
+        transform.scale(new THREE.Vector3(w/size.x,height/size.y,d/size.z));
+        batch.setMatrixAt(i,transform.multiply(matrix));
+        batch.setColorAt(i,new THREE.Color(tint));
+      });
+      site.detail.add(batch);own(batch);
+    }
+    site.ready=true;
+    city.neighbourhoodVersion++;
+  }
+  // Spatially limit the high-detail foliage. The original canopy layer stays
+  // visible at all distances, even while a GLB is downloading.
+  const plantings=new Map(), prng=rng(20271);
+  const exclusions=[[135,470,26],[315,470,26],[195,445,18],[45,455,30],[225,460,45]]
+    .map(([a,r,rad])=>[...polar(r,a),rad+4]);
+  city.plant=(key,x,z,height,base=h(x,z))=>{
+    if(exclusions.some(([cx,cz,r])=>Math.hypot(cx-x,cz-z)<r))return;
+    if(!plantings.has(key))plantings.set(key,{key,sites:[],limit:height>4?50:24});
+    plantings.get(key).sites.push({x,y:base-.06,z,height,yaw:prng()*TAU});
+  };
+  function gardens(){
+    const palm='coconut-palm-with-coconuts',flower='magnolia-tree-in-bloom';
+    for(const site of city.townships){
+      for(let i=0;i<36;i++){
+        const a=i*TAU/36;
+        for(const da of [-.035,.035])
+          city.plant(i%2?'pink-azalea-bush':'flowering-rose-bush',site.x+166*Math.cos(a+da),site.z+166*Math.sin(a+da),2.3);
+        city.plant(i%3?palm:flower,site.x+165*Math.cos(a),site.z+165*Math.sin(a),8+prng()*4);
+      }
+    }
+    for(const r of [R.plaza+47,R.garden-17,R.inner+38,R.outer+42]){
+      for(let i=0;i<180;i++){
+        const [x,z]=polar(r,2*i+1);
+        if(onRoad(x,z,5)||inWater(x,z,-8)||city.blocked(x,z,4,{trees:true}))continue;
+        city.plant(i%3===0?flower:palm,x,z,7+prng()*6);
+        for(const side of [-1,1])city.plant(side<0?'pink-azalea-bush':'flowering-rose-bush',...polar(r,2*i+1+side*130/r),1.6);
+      }
+    }
+    for(let w=1170;w<2730;w+=24){
+      for(const side of [0,1]){
+        const x=-w,z=bankAt(w,side)+(side?21:-28);
+        if(!onRoad(x,z,3)&&!inWater(x,z,-3))city.plant(palm,x,z,10+prng()*4);
+      }
+    }
+    for(const label of city.labels.filter(l=>l.project)){
+      const [x,,z]=label.p;
+      for(let i=0;i<14;i++){
+        const [u,v]=polar(132,360*i/14);
+        if(!onRoad(x+u,z+v,9)&&!inWater(x+u,z+v,-5)&&!city.blocked(x+u,z+v,3,{trees:true}))
+          city.plant(i%3?flower:'green-bamboo-stalks',x+u,z+v,7.5);
+      }
+    }
+    // Keep the 10-metre civic walk open. Alternate beds on both sides.
+    for(let section=0;section<12;section++){
+      for(let i=0;i<40;i++){
+        const a=section*30+6+i*.46;
+        for(const r of [448,462]){
+          city.plant((i<20)===(r===448)?'pink-azalea-bush':'flowering-rose-bush',...polar(r,a),1.8);
+          if(i%6===0)city.plant(i%12?palm:flower,...polar(r===448?444:466,a),10);
+        }
+      }
+    }
+    city.plantedCount=[...plantings.values()].reduce((sum,g)=>sum+g.sites.length,0);
+  }
+  const growth=new THREE.Matrix4(),scale=new THREE.Vector3();
+  function closePlants(p){
+    for(const g of plantings.values()){
+      const moved=!g.last||g.last.distanceToSquared(p)>144;
+      if(!moved)continue;
+      g.last=p.clone();
+      const limit=g.limit===50?520:200;
+      const points=[];
+      for(const s of g.sites){
+        s.range=(s.x-p.x)**2+(s.z-p.z)**2+(s.y-p.y)**2;
+        if(s.range<limit*limit)points.push(s);
+      }
+      if(!points.length){if(g.batch)g.batch.count=0;continue}
+      if(!g.job){
+        g.job=load(g.key,'plants').then(([part])=>{
+          if(!part||disposed)return;
+          const batch=new THREE.InstancedMesh(part.geometry,part.material,g.limit);
+          batch.name=g.key;batch.count=0;batch.receiveShadow=true;
+          batch.castShadow=city.Q.shadows&&g.limit===50;
+          g.batch=batch;g.part=part;g.last=null;
+          own(batch);city.scene.add(batch);city.neighbourhoodVersion++;
+        });
+      }
+      if(!g.batch)continue;
+      points.sort((a,b)=>a.range-b.range);
+      g.batch.count=Math.min(points.length,city.Q.low?Math.ceil(g.limit*.55):g.limit);
+      for(let i=0;i<g.batch.count;i++){
+        const s=points[i];
+        growth.makeRotationY(s.yaw).setPosition(s.x,s.y,s.z);
+        growth.scale(scale.setScalar(s.height/g.part.size.y));
+        g.batch.setMatrixAt(i,growth.multiply(g.part.matrix));
+      }
+      g.batch.instanceMatrix.needsUpdate=true;g.batch.computeBoundingSphere();
     }
   }
-  const m1 = new THREE.Mesh(walls.geometry(), city.mats.house), m2 = new THREE.Mesh(roofs.geometry(), city.mats.tile);
-  [m1, m2].forEach((m) => { m.castShadow = Q.shadows; m.receiveShadow = Q.shadows; scene.add(m); });
+  // The moving herds and the safari cameras share positions. Meshes keep
+  // their natural proportions and use the same terrain contact as the herd.
+  function wildlife(herds) {
+    const types={
+      elephant:['asian-elephant','Asian elephant',3.6],tiger:['bengal-tiger','Bengal tiger',1.35],
+      lion:['asiatic-lion','Asiatic lion',1.55],leopard:['leopard','Leopard',1.12],
+      panther:['black-leopard','Black leopard',1.08],deer:['axis-deer','Axis deer',1.6],
+      blackbuck:['blackbuck','Blackbuck',1.3],giraffe:['giraffe','Giraffe',5.5],
+      gaur:['gaur','Gaur',2.3],rhino:['rhinoceros','Rhinoceros',2.2],
+      croc:['crocodile','Crocodile',1.15],zebra:['plains-zebra','Plains zebra',1.75]
+    };
+    city.safari=herds.filter(g=>types[g.kind]);
+    for(const herd of city.safari){
+      [herd.key,herd.title,herd.height]=types[herd.kind];
+      herd.avg=herd.list.reduce((v,a)=>v+a.s,0)/herd.list.length;
+    }
+    const matrix=new THREE.Matrix4();
+    const shadow=canvasTex(64,64,g=>{
+      const fade=g.createRadialGradient(32,32,2,32,32,32);
+      fade.addColorStop(0,'#1d160ebe');fade.addColorStop(1,'#1d160e00');
+      g.fillStyle=fade;g.fillRect(0,0,64,64);
+    });
+    const patch=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
+    const shade=new THREE.MeshBasicMaterial({transparent:true,map:shadow,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-2});
+    own(shadow);own(shade);own(patch);
+    city.closeAnimals=p=>{
+      for(const herd of city.safari){
+        const {im,zn,list,key}=herd;
+        const d=Math.hypot(zn.x-p.x,zn.z-p.z,p.y)-Math.max(zn.rx,zn.rz);
+        if(!herd.job&&d<540){
+          herd.job=load(key,'wildlife').then(([part])=>{
+            if(!part||disposed)return;
+            const batch=new THREE.InstancedMesh(part.geometry,part.material,list.length);
+            batch.castShadow=city.Q.shadows;batch.receiveShadow=true;batch.name=key;
+            batch.frustumCulled=false;batch.visible=false;
+            const foot=new THREE.InstancedMesh(patch,shade,list.length);
+            foot.frustumCulled=false;foot.visible=false;
+            herd.batch=batch;herd.part=part;herd.foot=foot;
+            city.scene.add(foot);own(foot);
+            city.scene.add(batch);own(batch);city.neighbourhoodVersion++;
+          });
+        }
+        if(!herd.batch)continue;
+        const {batch,part}=herd;
+        herd.foot.visible=batch.visible=d<340;im.visible=!batch.visible;
+        if(!batch.visible)continue;
+        for(let i=0;i<list.length;i++){
+          const a=list[i];
+          const y=herd.kind==='croc'?Math.max(h(a.x,a.z),city.wildlife.lake[1]-.2):h(a.x,a.z);
+          const level=y+.245;
+          matrix.makeRotationY(a.yaw).setPosition(a.x,level+.045,a.z);
+          matrix.scale(scale.set(herd.height*1.35,1,herd.height*2.65));
+          herd.foot.setMatrixAt(i,matrix);
+          matrix.makeRotationY(a.yaw).setPosition(a.x,level,a.z);
+          matrix.scale(scale.setScalar(herd.height*a.s/herd.avg/part.size.y));
+          batch.setMatrixAt(i,matrix.multiply(part.matrix));
+        }
+        batch.instanceMatrix.needsUpdate=herd.foot.instanceMatrix.needsUpdate=true;
+      }
+    };
+  }
+  function finishNeighbourhoods(){
+    gardens();
+    city.neighbourhoodVersion=0;
+    if(bases.count)city.scene.add(new THREE.Mesh(bases.geometry(),city.mats.stoneV));
+    for(const site of districts){
+      const block=new THREE.Mesh(site.shapes.geometry(),site.rural?city.mats.house:city.mats.resFacade);
+      site.shapes=null;
+      block.receiveShadow=block.castShadow=!!city.Q.shadows;
+      site.coarse.add(block);site.detail.visible=false;
+      city.scene.add(site.coarse,site.detail);
+    }
+    city.updateNeighbourhoods=()=>{
+      const p=city.camera.position;
+      if(!city.raceTrack){closePlants(p);city.closeAnimals?.(p)}
+      for(const site of districts){
+        const limit=(site.rural?440:720)*(city.Q.low?1:1.2)+(site.near?80:0);
+        const distance=Math.hypot(site.x-p.x,p.y,site.z-p.z);
+        site.near=distance<limit;
+        if(!city.raceTrack&&!site.job&&distance<limit+180)site.job=refine(site);
+        site.detail.visible=!!(site.ready&&site.near);
+        site.coarse.visible=!site.detail.visible;
+      }
+    };
+    city.disposeNeighbourhoods=()=>{disposed=true;resources.forEach(item=>item.dispose());resources.clear()};
+  }
+  return {district,finish:finishNeighbourhoods,wildlife};
 }
+
+function buildVillages(city, Q) {
+  const rnd=rng(8721),h=city.ground.h, runs=[], lanes=new Acc(),fields=new Acc(), yards=new Acc();
+  city.villages=[];city.farmTrees=[];
+  const palm='coconut-palm-with-coconuts',bamboo='green-bamboo-stalks';
+  const palette=['#86ad45','#a9be4b','#dfb94e','#96a73e','#7c9c36','#9bb746','#709338'].map(hex);
+  const crop=canvasTex(256,256,g=>{
+    g.fillStyle='#cfdcaa';g.fillRect(0,0,256,256);
+    for(let row=0;row<256;row+=6){
+      g.fillStyle=row%12?'#ecf6d4':'#f8fce3';g.fillRect(0,row,256,4);
+      g.fillStyle='#93ad73';g.fillRect(0,row+4,256,1);
+    }
+    speckle(g,256,256,9500,['#ffffff3a','#4d702833'],2,rnd);
+    g.fillStyle='#947335';g.fillRect(0,0,256,4);g.fillRect(0,0,4,256);
+    g.fillStyle='#97cbcc';g.fillRect(0,4,256,6);
+  });
+  // Grow strings of hamlets outwards from the four trunk roads. Keep the
+  // farm belt, the access lanes and the existing protected sites separate.
+  for(const hw of HIGHWAYS.slice(0,4)){
+    const [endX,endZ]=hw.pts.at(-1), [startX,startZ]=hw.pts.at(-2);
+    const northSouth=hw.id==='n'||hw.id==='s';
+    for(const sign of [-1,1])for(let j=0;j<5;j++){
+      const m=3000+j*692+rnd()*145;
+      const x=northSouth?0:Math.sign(endX)*m;
+      const z=northSouth?Math.sign(endZ)*m:startZ+(endZ-startZ)*(x-startX)/(endX-startX);
+      const yaw=northSouth?sign*Math.PI/2:sign>0?0:Math.PI;
+      const dx=Math.sin(yaw),dz=Math.cos(yaw);
+      runs.push({x,z,yaw,dx,dz,last:HWY_W/2-1,done:false});
+    }
+  }
+  const swatches=['#b28a57','#d5b27c','#bc905d'].map(hex);
+  for(let row=0;row<7&&city.villages.length<48;row++)for(const run of runs){
+    if(run.done||city.villages.length===48)continue;
+    const {x,z,yaw,dx,dz}=run,offset=425+row*722+80*rnd();
+    const vx=x+offset*dx,vz=z+offset*dz;
+    const at=(u,v)=>[vx+u*dz+v*dx,vz-u*dx+v*dz];
+    if(city.blocked(vx,vz,252,{country:true})||onRoad(vx,vz,250)||inWater(vx,vz,-250)
+       ||city.villages.some(([a,b])=>Math.hypot(vx-a,vz-b)<640))continue;
+    let roadOK=true;
+    for(let d=Math.max(85,run.last+96);d<offset-180;d+=25){
+      const a=x+d*dx,b=z+d*dz;
+      if(city.blocked(a,b,9,{country:true})||inWater(a,b,-12)){roadOK=false;break}
+    }
+    if(!roadOK){run.done=true;continue}
+    const heights=[];
+    for(let a=-155;a<=155;a+=31)for(let b=-155;b<=155;b+=31)heights.push(h(...at(a,b)));
+    if(Math.max(...heights)-Math.min(...heights)>14)continue;
+    const vi=city.villages.length,shape=vi%3;
+    city.villages.push([vx,vz,yaw,shape]);
+    const put=city.neighbourhoods.district(vx,vz,true);
+    const area=(acc,u,v,w,d,col,rise,step=18)=>{
+      const n=Math.ceil(w/step),m=Math.ceil(d/step);
+      function vertex(a,b){
+        const [px,pz]=at(u+w*(a/n-.5),v+d*(b/m-.5));
+        return [px,h(px,pz)+rise,pz];
+      }
+      for(let a=0;a<n;a++)for(let b=0;b<m;b++)
+        acc.quad(vertex(a,b+1),vertex(a+1,b+1),vertex(a+1,b),vertex(a,b),
+          [[a/n,(b+1)/m],[(a+1)/n,(b+1)/m],[(a+1)/n,b/m],[a/n,b/m]],col,[0,1,0]);
+    };
+    const from=run.last-offset;
+    area(lanes,0,(from+164)/2,7.8,164-from,hex('#b5946e'),.34,10);
+    for(let v=from+10;v<-168;v+=24){
+      const [tx,tz]=at(0,v);city.reserve(tx,tz,14);
+      if(rnd()<.65)city.farmTrees.push(['tall',...at(rnd()<.5?-7:7,v),2.5+rnd()*1.8]);
+    }
+    run.last=offset+163;
+    area(lanes,0,0,329,5.4,hex('#d9b884'),.35,10);
+    area(yards,0,0,126,117,swatches[shape],.21);
+    // Irrigated strips frame the housing cluster. Bunds run along
+    // each plot and connect the two village lanes to the water channels.
+    for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++){
+      if(!a||!b||Math.abs(a)===1&&Math.abs(b)===1)continue;
+      const u=Math.sign(a)*(Math.abs(a)*54-22),v=Math.sign(b)*(Math.abs(b)*52-20);
+      const hue=(rnd()*palette.length)|0;
+      if(a===-1&&b===2){
+        area(yards,u,v,52,50,hex('#76954b'),.24);
+      }else if(shape===1&&Math.abs(a)===3){
+        for(const off of [-13,13])area(fields,u+off,v,25,50,palette[(hue+(off>0?2:0))%7],.29);
+      }else area(fields,u,v,52,50,palette[shape===2&&rnd()<.44?2:hue],.29);
+    }
+    for(const side of [-1,1]){
+      area(lanes,side*58,0,2.1,310,hex('#598c93'),.36,10);
+      for(const k of [-1,1])area(lanes,side*58,k*12,3.2,4,hex('#c9aa87'),.4);
+      for(const v of [-34,34]){
+        area(lanes,0,v,111,3.6,hex('#e3c799'),.37);
+        for(const u of [13,30,47]){
+          if(v>0&&u===47||shape===1&&u===30&&v<0)continue;
+          const dv=10+rnd()*1.3;
+          for(const flank of [-1,1]){
+            const key=rnd()<.69?'indian-village-house':'village-house';
+            put(key,...at(u*side,v+dv*flank),10+rnd()*2,10+rnd()*3,5.9+rnd()*1.6,yaw+(flank>0?Math.PI:0),
+                [0xffffff,0xffecd6,0xe0ecff][Math.floor(rnd()*3)]);
+          }
+        }
+      }
+      for(let j=0;j<9;j++)city.farmTrees.push(['round',...at(side*(6+j*6),-54+rnd()*2),1.8+rnd()*2]);
+      for(const v of [-14,14,54,106,-121])city.plant(palm,...at(side*55,v),9+rnd()*4);
+      city.plant(bamboo,...at(side*43,51),7);
+    }
+    put('village-school-building',...at(-29,11),26,11,7,yaw+Math.PI);
+    put('indian-market-shop-row',...at(18,-10),15,10,8,yaw);
+    put('poultry-farm-shed',...at(37,10),24,10,5.8,yaw+Math.PI);
+    for(let u=35;u<=46;u+=11)put('grain-silo',...at(u,-10),7,7,11+2*rnd(),yaw);
+    // A working edge: planted rows, an orchard and shade at the school.
+    for(let i=0;i<5;i++)for(let j=0;j<4;j++)
+      city.farmTrees.push(['round',...at(-50+i*9,71+j*10),2.5+rnd()]);
+    for(let j=0;j<10;j++){
+      city.plant('rice-plant',...at(11+j*1.6,61),1.15);
+      city.plant('corn-stalk-plant',...at(35+j*1.6,61),2.2);
+    }
+    for(const u of [-50,-12,7])city.farmTrees.push(['wide',...at(u,9),3.5]);
+    city.reserve(vx,vz,236);
+  }
+  for(const [layer,map] of [[fields,crop],[lanes,null],[yards,null]]){
+    if(!layer.count)continue;
+    const mesh=new THREE.Mesh(layer.geometry(),new THREE.MeshLambertMaterial({vertexColors:true,map}));
+    mesh.receiveShadow=Q.shadows;city.scene.add(mesh);
+  }
+  if(!city.villages.length)return;
+  const [x,z]=city.villages[0],y=h(x,z);
+  city.labels.push({id:'villages',name:'Farming villages',or:'ଚାଷୀ ଗାଁ',p:[x,y+20,z],
+    cam:[x+125,y+88,z+116],text:city.villages.length+' proposed villages sit along the four approach roads. Irrigated plots surround tiled houses, a school, a market and grain stores.'});
+}
+
 function pitched(acc, x, y, z, w, d, hh, ry, col) {
   const c = Math.cos(ry), s = Math.sin(ry), P = (lx, ly, lz) => [x + lx * c + lz * s, y + ly, z - lx * s + lz * c], hw = w / 2, hd = d / 2;
   const uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -2225,7 +2574,7 @@ function buildCivicMonuments(city, Q) {
    the lake, the airport, highways and rail lines. */
 function buildTownships(city, Q) {
   const { scene, ground, mats } = city, h = ground.h, rnd = rng(5150);
-  const ZZ = 0, NAMES = [['Sal Vihar', 'ଶାଳ ବିହାର୍'], ['Ikat Nagar', 'ଇକତ୍ ନଗର୍'], ['Tel Gardens', 'ତେଲ୍ ବଗିଚା'], ['Hirakud Heights', 'ହୀରାକୁଦ୍ ହାଇଟ୍ସ'], ['Mahanadi Residency', 'ମହାନଦୀ ରେସିଡେନ୍ସି'], ['Kosala Park', 'କୋଶଲ ପାର୍କ']];
+  const NAMES = [['Sal Vihar', 'ଶାଳ ବିହାର୍'], ['Ikat Nagar', 'ଇକତ୍ ନଗର୍'], ['Tel Gardens', 'ତେଲ୍ ବଗିଚା'], ['Hirakud Heights', 'ହୀରାକୁଦ୍ ହାଇଟ୍ସ'], ['Mahanadi Residency', 'ମହାନଦୀ ରେସିଡେନ୍ସି'], ['Kosala Park', 'କୋଶଲ ପାର୍କ']];
   const PAL = [['#f1e4cb', '#e9c7a8', '#d9b58e'], ['#e7eef2', '#d2dfe6', '#c3d3dc'], ['#efe2d2', '#e4cfb9', '#f4ebdf'], ['#f2efe6', '#e5ddd0', '#d8cdbd'], ['#efdcd2', '#e7cabc', '#f3e6dc'], ['#e6efe3', '#d6e4d2', '#eef3ea']].map((p) => p.map(hex));
   const FLOORS = [[9, 14], [12, 20], [8, 12], [16, 26], [10, 16], [7, 11]];
   const R0 = 175, RAD = 245, sites = [];
@@ -2237,7 +2586,7 @@ function buildTownships(city, Q) {
     if (city.blocked(x, z, RAD, { country: true }) || !hwyClear(x, z) || inLake(x, z, RAD + 40)) continue;
     sites.push({ x, z, a: bearingOf(x, z), r });
   }
-  const res = new Acc(), roof = new Acc(), low = new Acc(), parks = [], roads = [], links = [], trees = [], paved = [];
+  const res = new Acc(), roof = new Acc(), parks = [], roads = [], links = [], trees = [], paved = [];
   const { tex: rTex, LEN } = roadTexture(ROAD_SPECS.local, 77);
   sites.forEach((s, ti) => {
     const pal = PAL[ti % PAL.length], c = [s.x, s.z]; let [f0, f1] = FLOORS[ti % FLOORS.length];
@@ -2249,13 +2598,28 @@ function buildTownships(city, Q) {
     // each township has its own plan: a plus, a ring, an H, three rows, a spiral and chevron terraces
     const nrm = [-inward[1], inward[0]], P2 = (lu, lv) => [c[0] + nrm[0] * lu + inward[0] * lv, c[1] + nrm[1] * lu + inward[1] * lv], ry0 = Math.atan2(-nrm[1], nrm[0]);
     let nT = 0; const fl = (t) => Math.round(f0 + (f1 - f0) * clamp(t, 0, 1) + (rnd() - 0.5) * 2);
-    const top = () => (rnd() < 0.3 ? [0.36, 0.55, 0.26] : [0.78, 0.77, 0.74]);
-    const slab = (lu, lv, w, d, floors, rot = 0, col) => { const [x, z] = P2(lu, lv), H = floors * 3.2 + 0.6, y = h(x, z) - 0.2, ry = ry0 + rot;
-      res.box(x, y, z, w, d, H, ry, col || pal[(rnd() * pal.length) | 0], { sx: 4, sy: 3.2, u0: (rnd() * 16) | 0, v0: (rnd() * 16) | 0, topAcc: roof, topCol: top(), tx: 8 });
-      if (floors > 6) roof.box(x, y + H, z, Math.min(6, w * 0.4), Math.min(7, d * 0.4), 3.2, ry, [0.72, 0.71, 0.68], { sx: 4, sy: 4 });
-      city.buildings.push([x, z, Math.max(w, d) / 2, H + y]); nT++; };
-    const stepped = (lu, lv, w, d, floors, rot = 0) => { const a = Math.max(3, Math.round(floors * 0.6)); slab(lu, lv, w, d, a, rot); const [x, z] = P2(lu, lv), y = h(x, z) - 0.2 + a * 3.2 + 0.6, H2 = (floors - a) * 3.2;
-      res.box(x, y, z, w * 0.65, d * 0.7, H2, ry0 + rot, pal[(rnd() * pal.length) | 0], { sx: 4, sy: 3.2, u0: (rnd() * 16) | 0, topAcc: roof, topCol: [0.36, 0.55, 0.26], tx: 8 }); nT--; };
+    const put=city.neighbourhoods.district(...c);
+    s.names=NAMES[ti];
+    const flats=(lu,lv,w,d,floors,rot=0)=>{
+      const [x,z]=P2(lu,lv),yaw=ry0+rot;
+      const tall=floors>=13;
+      const style=tall?'apartment-tower-block':((nT+ti)%3===0?'indian-apartment-building':'modern-apartment-building');
+      const tint=[0xffffff,0xfff6e5,0xe4f1ff,0xffead9][(nT+ti)%4];
+      put(style,x,z,w,d,Math.min(floors*3.05,w*(tall?2.75:1.84)),yaw,tint);
+      nT++;
+    };
+    const slab=(lu,lv,w,d,floors,rot=0)=>{
+      // Leave light wells between the buildings and face homes towards their lane.
+      const facing=(rot===0?lv<0:lu>0)?Math.PI:0;
+      flats(lu,lv,Math.min(w*.86,21),d*.92,floors,rot+facing);
+    };
+    const stepped=(lu,lv,w,d,floors,rot)=>{
+      if(nT%3!==2){slab(lu,lv,w,d,floors,rot);return}
+      const [x,z]=P2(lu,lv),y=h(x,z)-.2,a=Math.round(floors*.6),height=a*3.2;
+      res.box(x,y,z,w*.82,d,height,ry0+rot,pal[0],{sx:4,sy:3.2,topAcc:roof,topCol:hex('#93a66a')});
+      res.box(x,y+height,z,w*.55,d*.7,(floors-a)*3.2,ry0+rot,pal[1],{sx:4,sy:3.2,topAcc:roof,topCol:hex('#a8b985')});
+      city.buildings.push([x,z,w/2,y+floors*3.2]);nT++;
+    };
     const round = (lu, lv, r, floors, sides = 14) => { const [x, z] = P2(lu, lv), H = floors * 3.2 + 0.6, y = h(x, z) - 0.2, col = pal[(rnd() * pal.length) | 0], u0 = (rnd() * 16) | 0, seg = TAU * r / sides;
       for (let i = 0; i < sides; i++) { const a0 = i / sides * TAU, a1 = (i + 1) / sides * TAU, p0 = [x + Math.cos(a0) * r, z + Math.sin(a0) * r], p1 = [x + Math.cos(a1) * r, z + Math.sin(a1) * r];
         res.quad([p1[0], y, p1[1]], [p0[0], y, p0[1]], [p0[0], y + H, p0[1]], [p1[0], y + H, p1[1]], [[u0 + i * seg / 4, 0], [u0 + (i + 1) * seg / 4, 0], [u0 + (i + 1) * seg / 4, H / 3.2], [u0 + i * seg / 4, H / 3.2]], col);
@@ -2280,11 +2644,34 @@ function buildTownships(city, Q) {
       for (const lu of [-96, 0, 96]) { const L = Math.sqrt(160 * 160 - lu * lu) - 16; for (let lv = -L + 12; lv <= L - 12; lv += 27) slab(lu, lv, 24, 18, fl(lu === 0 ? 1 : 0.55), Math.PI / 2); round(lu, -L - 2, 8, f1 + 5); round(lu, L + 2, 8, f1 + 5); }
       for (const lu of [-48, 48]) for (const lv of [-70, 0, 70]) park(lu, lv, 24, 7); }
     else if (PLAN === 'spiral') { // slender round towers set out like the seeds of a sunflower, tallest at the centre
-      const N = 64; for (let i = 5; i < N; i++) { const rr = Math.sqrt(i / N) * 152, a = i * 2.39996; round(Math.cos(a) * rr, Math.sin(a) * rr, 6.5, Math.round(f1 + 10 - (f1 + 10 - f0) * rr / 152)); }
+      const N = 64; for (let i = 5; i < N; i++) { const rr = Math.sqrt(i / N) * 152, a = i * 2.39996; const H=Math.round(f1+10-(f1+10-f0)*rr/152);
+        if(i%3===0)round(Math.cos(a)*rr,Math.sin(a)*rr,6.5,H);
+        else flats(Math.cos(a)*rr,Math.sin(a)*rr,16,14,H,Math.PI/2-a); }
       park(0, 0, 28, 10); }
     else { // chevron terraces: V-shaped rows that open towards the city and step up towards the back
       for (let k = 0; k < 4; k++) { const base = -110 + k * 62; for (let lu = -150; lu <= 150; lu += 25) { const lv = base + Math.abs(lu) * 0.55; if (Math.hypot(lu, lv) > 156) continue; stepped(lu, lv, 24, 16, fl(0.25 + k * 0.25), -Math.sign(lu || 1) * Math.atan(0.55)); } }
       park(0, -140, 22, 8); park(-110, -40, 26, 8); park(110, -40, 26, 8); }
+    // Access paths, shade trees and pocket gardens between apartment rows.
+    const avenue=(u,v,a,b)=>{
+      const pts=resample([P2(u,v),P2(a,b)],5,false);
+      roads.push(ribbon(pts,false,-3.6,3.6,h,.32,LEN,{across:2}));
+      for(let i=2;i<pts.length-2;i+=3){
+        const [x,z]=pts[i],len=Math.hypot(a-u,b-v);
+        const [tx,tz]=P2((b-v)*5/len,(u-a)*5/len);
+        for(const sign of [-1,1])trees.push([x+(tx-c[0])*sign,z+(tz-c[1])*sign,1.8+rnd()*1.1]);
+      }
+    };
+    if(PLAN==='plus'){
+      avenue(0,-171,0,-30);avenue(0,30,0,171);avenue(-171,0,-30,0);avenue(30,0,171,0);
+    }else if(PLAN==='rows'){
+      for(const u of [-76,76])avenue(u,-151,u,151);
+    }else if(PLAN==='H'){
+      for(const v of [-26,26])avenue(-62,v,62,v);
+    }else if(PLAN==='ring'){
+      const arc=Array.from({length:72},(_,i)=>P2(128*Math.cos(i*TAU/72),128*Math.sin(i*TAU/72)));
+      roads.push(ribbon(arc,true,-3.6,3.6,h,.3,LEN,{across:2}));
+      for(let i=0;i<54;i++)trees.push([...P2(120*Math.cos(i*TAU/54),120*Math.sin(i*TAU/54)),2.5]);
+    }
     // paving under the blocks, inside the loop road
     { const g = new THREE.CircleGeometry(R0 - 6, 64); g.rotateX(-Math.PI / 2); const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i) + c[0], z = p.getZ(i) + c[1]; p.setXYZ(i, x, h(x, z) + 0.1, z); u.setXY(i, x / 10, z / 10); } paved.push(g.toNonIndexed()); }
     s.plan = PLAN; s.towers = nT;
@@ -2292,15 +2679,17 @@ function buildTownships(city, Q) {
     // outside the loop: school with a playing field, and a shopping arcade, both towards the city
     const side = (lat, along) => { const n = [-inward[1], inward[0]]; return [c[0] + inward[0] * along + n[0] * lat, c[1] + inward[1] * along + n[1] * lat]; };
     const ryIn = Math.atan2(inward[0], inward[1]);
-    { const [x, z] = side(-70, R0 + 40); low.box(x, h(x, z) - 0.2, z, 46, 18, 10, ryIn, hex('#e9d2a6'), { sx: 4, sy: 3.4, topAcc: roof, topCol: [0.62, 0.3, 0.22], tx: 8 });
-      const [fx, fz] = side(-70, R0 + 78); const fg = new THREE.PlaneGeometry(52, 34); fg.rotateX(-Math.PI / 2); fg.rotateY(ryIn); fg.translate(fx, h(fx, fz) + 0.2, fz); parks.push(fg.toNonIndexed()); }
-    { const [x, z] = side(72, R0 + 40); low.box(x, h(x, z) - 0.2, z, 60, 16, 7, ryIn, hex('#f2ead8'), { sx: 4, sy: 3.4, topAcc: roof, topCol: [0.85, 0.48, 0.2], tx: 8 }); }
+    put('modern-school-building',...side(-70,R0+39),37,30,14,ryIn);
+    const [fx,fz]=side(-70,R0+78);
+    const fg=new THREE.PlaneGeometry(52,34).rotateX(-Math.PI/2).rotateY(ryIn);
+    fg.translate(fx,h(fx,fz)+.2,fz);parks.push(fg.toNonIndexed());
+    for(const dx of [50,72,94])put('indian-market-shop-row',...side(dx,R0+40),20,16,10,ryIn+Math.PI);
     city.reserve(c[0], c[1], RAD + 10);
     city.labels.push({ id: 'township' + ti, name: NAMES[ti % NAMES.length][0] + ' township', or: NAMES[ti % NAMES.length][1], p: [c[0], h(...c) + 90, c[1]], cam: [c[0] + inward[0] * 420 + inward[1] * 160, h(...c) + 190, c[1] + inward[1] * 420 - inward[0] * 160], minor: ti > 0,
-      text: `A residential township just outside the outer ring, laid out ${({ plus: 'as a plus, two crossing arms of apartment blocks with round towers at the crossing and parks in the corners', ring: 'as a ring, one continuous circular block with a wave in its roofline round a central park, ringed by point towers', H: 'as an H, two long bars joined by a taller bridge block, with a courtyard park on each side', rows: 'as three long parallel rows with point towers at their ends and green strips between', spiral: 'as a spiral of slender round towers set out like the seeds of a sunflower, tallest at the centre', chevron: 'as chevron terraces, V-shaped rows that open towards the city and step up towards the back' })[s.plan]}: about ${s.towers} buildings, with a school and playing field, a shopping arcade and a link road to the ring.` });
+      text: `A residential township just outside the outer ring, laid out ${({ plus: 'as a plus, two crossing arms of apartment blocks with round towers at the crossing and parks in the corners', ring: 'as a ring of apartment buildings around a central park, with a circular avenue and outer towers', H: 'as an H, two long bars joined by a taller bridge block, with a courtyard park on each side', rows: 'as three long parallel rows with point towers at their ends and green strips between', spiral: 'as a spiral of balcony blocks and round towers arranged like sunflower seeds, tallest at the centre', chevron: 'as chevron terraces, V-shaped rows that open towards the city and step up towards the back' })[s.plan]}: about ${s.towers} buildings, with a school and playing field, a shopping arcade and a link road to the ring.` });
   });
   const add = (geo, m, shadow = true) => { const mesh = new THREE.Mesh(geo, m); mesh.castShadow = shadow && Q.shadows; mesh.receiveShadow = Q.shadows; scene.add(mesh); return mesh; };
-  if (res.count) add(res.geometry(), mats.resFacade); if (low.count) add(low.geometry(), mats.civic || mats.resFacade); if (roof.count) add(roof.geometry(), mats.roof);
+  if (res.count) add(res.geometry(), mats.resFacade); if (roof.count) add(roof.geometry(), mats.roof);
   const roadMat = new THREE.MeshStandardMaterial({ map: rTex, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   if (roads.length) add(mergeGeometries(roads.concat(links).map((g) => g.index ? g.toNonIndexed() : g)), roadMat, false);
   if (paved.length) add(mergeGeometries(paved), new THREE.MeshStandardMaterial({ map: city.T.paving, color: 0xeee4d2, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), false);
@@ -2503,23 +2892,70 @@ function buildWildlifeHaven(city, Q) {
   /* --- animals that roam their habitats */
   const herds = [], zones = [];
   const zone = (u, v, rx, rz, test) => { const [x, z] = at(u, v); return { x, z, rx, rz, test }; };
-  const addHerd = (kind, n, zn, scale, speed) => { n = Math.max(2, Math.round(n * (lvl === 'low' ? 0.5 : 1))); const g = animalGeometry(kind), im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true }), n); im.castShadow = Q.shadows; im.frustumCulled = false; scene.add(im);
+  const addHerd = (kind, n, zn, scale, speed) => { n = Math.max(2, Math.round(n * (lvl === 'low' ? 0.5 : 1))); const g = animalGeometry(kind==='panther'?'leopard':kind==='zebra'?'deer':kind), im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true }), n); im.castShadow = Q.shadows; im.frustumCulled = false; scene.add(im);
     const list = []; for (let i = 0; i < n; i++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * 0.8; list.push({ x: zn.x + Math.cos(a) * zn.rx * d, z: zn.z + Math.sin(a) * zn.rz * d, tx: 0, tz: 0, yaw: rnd() * TAU, wait: rnd() * 6, s: scale * (0.85 + rnd() * 0.3), v: speed * (0.7 + rnd() * 0.6) }); }
     herds.push({ im, list, zn, kind }); };
-  const pick = (zn) => { for (let t = 0; t < 12; t++) { const a = rnd() * TAU, d = Math.sqrt(rnd()) * 0.9, x = zn.x + Math.cos(a) * zn.rx * d, z = zn.z + Math.sin(a) * zn.rz * d; if (!zn.test || zn.test(x, z)) return [x, z]; } return [zn.x, zn.z]; };
+  const pick = (zn) => { for (let t = 0; t < 12; t++) { const a = rnd() * TAU, d = zn.test ? .78+rnd()*.44 : Math.sqrt(rnd())*.9, x = zn.x + Math.cos(a) * zn.rx * d, z = zn.z + Math.sin(a) * zn.rz * d; if (!zn.test || zn.test(x, z)) return [x, z]; } return zn.test ? null : [zn.x, zn.z]; };
   addHerd('elephant', 10, zone(1080, 200, 150, 100), 2.2, 1.2);
   addHerd('tiger', 3, zone(L.cats[0][0], L.cats[0][1], 55, 55), 1.7, 1.8); addHerd('lion', 4, zone(L.cats[1][0], L.cats[1][1], 55, 55), 1.7, 1.6);
-  addHerd('leopard', 3, zone(L.cats[2][0], L.cats[2][1], 55, 55), 1.5, 2); addHerd('tiger', 2, zone(L.cats[3][0], L.cats[3][1], 55, 55), 1.7, 1.8);
+  addHerd('leopard', 3, zone(L.cats[2][0], L.cats[2][1], 55, 55), 1.5, 2); addHerd('panther', 2, zone(L.cats[3][0], L.cats[3][1], 55, 55), 1.7, 1.8);
   const sav = zone(L.savanna[0], L.savanna[1], L.savanna[2], L.savanna[3]);
   addHerd('deer', 34, sav, 1.6, 1.5); addHerd('blackbuck', 26, sav, 1.5, 2.2); addHerd('giraffe', 8, sav, 1.5, 1); addHerd('gaur', 10, sav, 1.8, 1); addHerd('rhino', 6, zone(1000, 760, 110, 70), 1.8, 0.8);
+  addHerd('zebra', 8, zone(1100,648,105,135),1.6,1);
   addHerd('flamingo', 60, { x: lx, z: lz, rx: lrx * 1.02, rz: lrz * 1.02, test: (x, z) => inPond(x, z, 0) && !inPond(x, z, -22) }, 1, 0.4);
   addHerd('croc', 8, { x: lx, z: lz, rx: lrx * 1.12, rz: lrz * 1.12, test: (x, z) => !inPond(x, z, 2) && inPond(x, z, 16) }, 1.3, 0.2);
   const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), vv = new THREE.Vector3(), ss = new THREE.Vector3(), upv = new THREE.Vector3(0, 1, 0); let lastT = 0;
   city.movers.push(() => { const dt = Math.min(0.2, Math.max(0, city.time - lastT)); lastT = city.time; const cam = city.camera.position; if (Math.hypot(cam.x - C[0], cam.z - C[1]) > 4200) return;
     herds.forEach(({ im, list, zn, kind }) => { list.forEach((a, i) => {
-      if (a.wait > 0) a.wait -= dt; else { if (!a.tx) [a.tx, a.tz] = pick(zn); const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz); if (d < 1.5) { a.tx = 0; a.wait = 2 + rnd() * 9; } else { const ty = Math.atan2(dx, dz); let dy = ty - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * Math.min(1, dt * 2.5); a.x += Math.sin(a.yaw) * a.v * dt; a.z += Math.cos(a.yaw) * a.v * dt; } }
+      if (a.wait > 0) a.wait -= dt; else { if (!a.tx) [a.tx, a.tz] = pick(zn)||[a.x,a.z]; const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz); if (d < 1.5) { a.tx = 0; a.wait = 2 + rnd() * 9; } else { const ty = Math.atan2(dx, dz); let dy = ty - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * Math.min(1, dt * 2.5); const nx=a.x+Math.sin(a.yaw)*a.v*dt,nz=a.z+Math.cos(a.yaw)*a.v*dt;
+        if(!zn.test||zn.test(nx,nz)){a.x=nx;a.z=nz}else{a.tx=0;a.wait=1} } }
       const y = kind === 'flamingo' ? wl - 0.4 : kind === 'croc' ? Math.max(h(a.x, a.z), wl - 0.2) : h(a.x, a.z), bob = a.wait > 0 ? 0 : Math.abs(Math.sin(city.time * a.v * 3 + i)) * 0.05 * a.s;
       m4.compose(vv.set(a.x, y + bob, a.z), qq.setFromAxisAngle(upv, a.yaw), ss.setScalar(a.s)); im.setMatrixAt(i, m4); }); im.instanceMatrix.needsUpdate = true; }); });
+  // Keep the close-up animal in a clear patch of its enclosure.
+  for(const herd of herds){
+    const {zn,list,kind}=herd;
+    if(zn.test){
+      for(const a of list)for(let j=0;j<96;j++){
+        const t=rnd()*TAU,r=1+(rnd()-.5)*.4;
+        const x=lx+Math.sin(t)*lrx*r,z=lz+Math.cos(t)*lrz*r;
+        if(zn.test(x,z)){a.x=x;a.z=z;break}
+      }
+    }else{
+      const a=list[0],i=herds.indexOf(herd);
+      a.x=zn.x+Math.cos(i*2.4)*zn.rx*.31;a.z=zn.z+Math.sin(i*2.4)*zn.rz*.27;
+      a.yaw=.4;
+    }
+  }
+  city.neighbourhoods.wildlife(herds);
+  // Native grass tufts break up the bare ground between the safari hides.
+  const stems=new Acc(),leaves=rng(2281);
+  for(const herd of city.safari){
+    const a=herd.list[0];
+    for(let j=0;j<190;j++){
+      const angle=TAU*leaves(),r=3+leaves()*30,x=a.x+r*Math.cos(angle),z=a.z+r*Math.sin(angle);
+      if(inPond(x,z,1))continue;
+      const y=h(x,z)+.21,col=hex(leaves()<.5?'#849645':'#a7ab57');
+      for(let i=0;i<6;i++){
+        const t=i*2.4,dx=Math.cos(t),dz=Math.sin(t),k=.13+leaves()*.52;
+        const tip=[x+dx*.48,y+k,z+dz*.48];
+        stems.quad([x+dx*.17-dz*.065,y,z+dz*.17+dx*.065],[x+dx*.17+dz*.065,y,z+dz*.17-dx*.065],tip,tip,
+          [[0,0],[1,0],[1,1],[0,1]],col,[0,1,0]);
+      }
+    }
+  }
+  if(stems.count)scene.add(new THREE.Mesh(stems.geometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})));
+  for(let i=0;i<72;i++){
+    const a=TAU*i/72,r=1+.12*Math.sin(3*a)+.06*Math.sin(7*a);
+    city.plant('cattail-reeds-clump',lx+lrx*r*.98*Math.cos(a),lz+lrz*r*.98*Math.sin(a),2.4,wl-.12);
+  }
+  for(const [u,v] of L.cats)for(let j=0;j<14;j++){
+    const a=TAU*j/14;
+    city.plant('green-bamboo-stalks',...at(u+56*Math.cos(a),v+56*Math.sin(a)),10);
+  }
+  for(let i=0;i<48;i++){
+    const [x,z]=at(610+(i%2)*80,8+3.6*(i>>1));
+    city.plant(i%3?'flowering-rose-bush':'pink-azalea-bush',x,z,1.8);
+  }
   // birds circling over the wetland and inside the aviaries
   { const nb = lvl === 'low' ? 30 : 90, im = new THREE.InstancedMesh(animalGeometry('bird'), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide }), nb), c = new THREE.Color(); im.frustumCulled = false; scene.add(im);
     const B = []; for (let i = 0; i < nb; i++) { const av = i < nb * 0.4 ? L.aviaries[i % 3] : null; const [cx, cz] = av ? at(...av) : [lx, lz]; B.push({ cx, cz, r: av ? 8 + rnd() * 16 : 60 + rnd() * 140, y: av ? 6 + rnd() * 14 : 25 + rnd() * 45, w: (rnd() < 0.5 ? -1 : 1) * (0.25 + rnd() * 0.3), p: rnd() * TAU }); im.setColorAt(i, c.setHSL(av ? rnd() : 0.08, av ? 0.8 : 0.1, av ? 0.55 : 0.92)); }
@@ -2584,6 +3020,7 @@ function buildTrees(city, Q) {
   // neighbourhood pocket trees between buildings
   for (let i = 0; i < (Q.low ? 1200 : 2600); i++) { const r = R.inner + 30 + rnd() * (R.outer - R.inner - 50), a = rnd() * 360, [x, z] = polar(r, a); if (!free(x, z, 4)) continue; if (city.buildings.some((b) => Math.abs(b[0] - x) < b[2] + 3 && Math.abs(b[1] - z) < b[2] + 3)) continue; put('round', x, z, 3 + rnd() * 2); }
   // countryside: groves around villages, field trees and palmyra palms along the bunds
+  for(const [type,x,z,size] of city.farmTrees)put(type,x,z,size);
   city.villages.forEach(([vx, vz]) => { for (let i = 0; i < (Q.low ? 60 : 130); i++) { const a = rnd() * TAU, rr = 90 + rnd() * 260, x = vx + Math.cos(a) * rr, z = vz + Math.sin(a) * rr; if (free(x, z, 3)) put(rnd() < 0.25 ? 'palm' : rnd() < 0.3 ? 'wide' : 'round', x, z, 4 + rnd() * 3.5); } });
   for (let i = 0; i < (Q.low ? 1800 : 4200); i++) { const x = (rnd() - 0.5) * 12400, z = (rnd() - 0.5) * 12400, r = Math.hypot(x, z); if (r < R.outer + 140) continue; if (!free(x, z, 4)) continue; const k = rnd(); put(k < 0.35 ? 'palm' : k < 0.55 ? 'wide' : 'round', x, z, 3.5 + rnd() * 3.5); }
   // instanced meshes
@@ -2742,6 +3179,7 @@ function createCity(canvas, opts = {}) {
   buildInfra(city, Q);
   buildCivicMonuments(city, Q);
   opts.projects?.place(city);
+  city.neighbourhoods=neighbourhoodModels(city);
   buildWildlifeHaven(city, Q);
   buildNeighbourhoods(city, Q);
   buildTownships(city, Q);
@@ -2750,6 +3188,7 @@ function createCity(canvas, opts = {}) {
   buildSkyline(city);
   buildFields(city);
   buildVillages(city, Q);
+  city.neighbourhoods.finish();
   buildTrees(city, Q);
   buildVegetation(city, Q);
   buildLamps(city, Q);
@@ -2806,9 +3245,10 @@ function createCity(canvas, opts = {}) {
     // Preserve ground-level visibility while increasing depth precision aloft.
     const near=clamp((camera.position.y-320)*.06,2.2,180);
     if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix();}
+    city.updateNeighbourhoods();
     city.reflectBay?.(); city.reflectCourts?.(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
   city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
-  city.destroy = () => { city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
+  city.destroy = () => { city.disposeNeighbourhoods?.(); city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
   return city;
 }
@@ -3732,7 +4172,61 @@ function tourShots(city,L) {
     fn:t=>({p:V(lerp(-2620,-2170,t),lerp(165,35,t),1270),l:V(-2350,18,800)})};
   const marina={key:'marina',name:'Skyline marina',sub:'Sixteen berths on the promenade opposite the stilt houses',dur:14,
     fn:orbit([-2290,1430],180,94,105,32,-36,29,5)};
-  return [overview,front,marina,woods,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
+  // A repeatable stop keeps the main tour short while allowing a direct link
+  // to each layout, village and animal encounter.
+  function series(id,name,next,sites,describe,shoot,dur=16){
+    const params=new URLSearchParams(location.hash.split('?')[1]);
+    const initial=params.get('stop')===id?Number(params.get('site'))-1:0;
+    const shot={id,name,next,dur,keys:sites.map(s=>s.key),count:sites.length,
+      setSite(i){
+        this.site=Number.isInteger(i)&&i>=0&&i<sites.length?i:0;
+        const no=this.site+1;
+        this.sub=no+' / '+this.count+'  ·  '+describe(sites[this.site],this.site);
+      },
+      fn(t){return shoot(sites[this.site],t)}
+    };
+    shot.setSite(initial);
+    return shot;
+  }
+  const neighbours=[];
+  if(city.townships.length)neighbours.push(series('townships',L?'ଆପାର୍ଟମେଣ୍ଟ୍ ପଡ଼ା':'Apartment townships',L?'ଆଗର୍ ପଡ଼ା':'Next township',city.townships,
+    (s,i)=>s.names[L]+'  ·  '+(L?'ଘର୍, ଇସ୍କୁଲ୍ ଆର୍ ବଗିଚା':[
+      'Four leafy courtyards meet at the central towers.','A circular avenue wraps around a shared park.',
+      'Two rows of homes frame a pair of gardens.','Three parallel streets lead to the school.',
+      'Towers spiral out from the central green.','The terraces step down towards the city.'
+    ][i]),
+    (s,t)=>{
+      const k=Math.sqrt(framing()),a=(s.a+157+61*t)*D2R,f=ease(t),r=lerp(335,201,f)*k;
+      const y=h(s.x,s.z);
+      return {p:V(s.x+Math.sin(a)*r,y+lerp(222,75,f)*k,s.z-Math.cos(a)*r),l:V(s.x,y+24,s.z)};
+    }));
+  if(city.villages.length)neighbours.push(series('villages',L?'ଚାଷୀ ଗାଁ':'Farming villages',L?'ଆଗର୍ ଗାଁ':'Next village',city.villages,
+    ([x,z,angle,shape])=>L?'ଧାନ୍ ଖେତ୍, ବଗିଚା ଆର୍ ଗାଁ ହାଟ୍':[
+      'Irrigation channels run between rice fields and the village school.',
+      'Orchards shade the lane from the market to the farm sheds.',
+      'Grain silos overlook the harvest fields.'
+    ][shape],
+    ([x,z,a],t)=>{
+      const f=ease(t),k=Math.sqrt(framing()),yaw=a+lerp(.6,-.38,t),r=lerp(187,78,f)*k;
+      const px=x+Math.sin(yaw)*r,pz=z+Math.cos(yaw)*r;
+      return {p:V(px,h(px,pz)+lerp(136,25,f)*k,pz),l:V(x,h(x,z)+2,z)};
+    }));
+  if(city.safari?.length)neighbours.push(series('safari',L?'ବନ୍ୟପ୍ରାଣୀ ସଫାରି':'Wildlife safari',L?'ଆଗର୍ ଜୀବ':'Next animal',city.safari,
+    s=>s.title+'  ·  '+(L?'କୋଶଲ ବନ୍ୟପ୍ରାଣୀ ଆଶ୍ରୟ':'Koshal Wildlife Haven'),
+    (s,t)=>{
+      const a=s.list[0],v=Math.max(s.height,1.65),y=s.kind==='croc'?Math.max(h(a.x,a.z),city.wildlife.lake[1]-.2):h(a.x,a.z);
+      const angle=lerp(1.82,.96,t),r=Math.max(5.1,v*lerp(3.6,2.4,ease(t)))*Math.sqrt(framing());
+      const x=a.x+Math.sin(angle)*r,z=a.z+Math.cos(angle)*r;
+      return {p:V(x,Math.max(y+v*lerp(1.65,.94,t),h(x,z)+1.4),z),l:V(a.x,y+s.height*.51,a.z)};
+    },18));
+  const gardens={id:'gardens',name:L?'ସହରର୍ ବଗିଚା':'City gardens',
+    sub:L?'ବିଧାନସଭା ପାଖର୍ ଫୁଲ ବଗିଚା':'Magnolias and palms frame the rose and azalea beds along the Assembly garden walk.',dur:15,
+    fn:t=>{
+      const a=69+10*t,[x,z]=polar(455,a),[tx,tz]=polar(453,a+2.45);
+      return {p:V(x,h(x,z)+lerp(8,2.9,ease(t)),z),l:V(tx,h(tx,tz)+1.65,tz)};
+    }};
+  return [overview,front,marina,woods,lake,eye,beach,terminal,...visits,fields,...neighbours,gardens,...shots.filter(s=>s!==overview&&s!==terminal&&s.id!=='townships')];
+
 }
 
 function mountCity(root, opts = {}) {
@@ -3773,6 +4267,7 @@ function mountCity(root, opts = {}) {
   }
   function showShot(){
     const shot=shots[shotI];
+    still="";
     caption.replaceChildren(el('strong',null,shot.name),el('span',null,shot.sub));
     caption.classList.add('hkShow');
     if(cycling){
@@ -3812,7 +4307,7 @@ function mountCity(root, opts = {}) {
   qBtn.title = L ? 'ଗ୍ରାଫିକ୍ସ ବଦଲାଉନ୍' : 'Low, Medium, High or Ultra: lower levels run better on phones';
   qBtn.onclick = () => { const i = QUALITY_LEVELS.indexOf(Q.level || 'high'); try { localStorage.setItem('koshal-hk-quality', QUALITY_LEVELS[(i + 1) % QUALITY_LEVELS.length]); } catch (e) {} rebuild(); };
   function rebuild() {
-    const saved={shotI,shotT,cycling,paused,showLabels,hour:city?.hour};
+    const saved={shotI,shotT,site:shots[shotI].site,cycling,paused,showLabels,hour:city?.hour};
     api.destroy();
     const n=mountCity(root,{...opts,saved});
     Object.assign(api,n);
@@ -3839,6 +4334,7 @@ function mountCity(root, opts = {}) {
       : shots.findIndex(s=>s.legacy===Number(params.get('shot')));
     shotI=opts.saved?.shotI??Math.max(0,startIndex);
     if(opts.saved){
+      shots[shotI].setSite?.(opts.saved.site);
       ({shotT,cycling,showLabels,paused}=opts.saved);
       cycleBtn.setAttribute('aria-pressed',String(cycling));
       labelBtn.setAttribute('aria-pressed',String(showLabels));labelsBox.hidden=!showLabels;
@@ -3884,7 +4380,7 @@ function mountCity(root, opts = {}) {
     const now=performance.now(), elapsed=Math.min(.75,(now-last)/1000);last=now;
     if(!visible||document.hidden||root.hidden||dock?.covered)return;
     // Hold a paused frame until the time, size or stop changes.
-    const key=paused?[shotI,shotT,city.hour,canvas.width,canvas.height].join('/'):'';
+    const key=paused?[shotI,shotT,city.hour,city.neighbourhoodVersion,canvas.width,canvas.height].join('/'):'';
     if(paused&&key===still)return;
     still=key;
     const dt=paused?0:Math.min(.05,elapsed);
@@ -3912,7 +4408,7 @@ function mountCity(root, opts = {}) {
   }
   setTimeout(() => { if (!alive) return; if (!window.KoshalHirakhandDEM) { boot.textContent = tr('noGL', L); return; } start(); }, 60);
   const api = {
-    destroy() { alive = false; cancelAnimationFrame(raf); io && io.disconnect(); if (city) { city._ro && city._ro.disconnect(); controls && controls.dispose(); city.destroy(); } root.innerHTML = ''; },
+    destroy() { dock?.dispose(); alive = false; cancelAnimationFrame(raf); io && io.disconnect(); if (city) { city._ro && city._ro.disconnect(); controls && controls.dispose(); city.destroy(); } root.innerHTML = ''; },
     get city() { return city; }, setMode, flyTo: (id) => { const l = city && city.labels.find((x) => x.id === id); if (l) flyTo(l); }
   };
   return api;

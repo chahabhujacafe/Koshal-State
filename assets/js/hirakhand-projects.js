@@ -2,6 +2,7 @@
    same plans and geometry. Only the level of architectural detail changes.
    Local plan coordinates are east, south; +Y is height in the 3D scene. */
 import * as T from 'three';
+import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 const park=await import(window.KoshalCircuitURL || new URL('./hirakhand-circuit.js',import.meta.url).href);
 const circuit=park.circuit;
@@ -722,6 +723,121 @@ function showDetail(panel,p,mod,L,goCity){
   };
 }
 
+// One interactive specimen at a time. Models used in the city are packaged
+// with it. The remainder of Mint's CC0 collection is requested on demand.
+function openNature(stage,t,jumpTo,initial) {
+  const dialog=node('dialog','hkNature'),close=btn('hnClose',t('Back to tour','ସହର୍ ବୁଲାକେ ଫିରୁନ୍'),'prev',()=>dialog.close());
+  const head=node('div','hnHead',node('strong','',t('Hirakhand nature guide','ହୀରାଖଣ୍ଡର୍ ପଶୁ ଆର୍ ଗଛ')),close);
+  dialog.setAttribute('aria-label',head.firstChild.textContent);
+  const list=node('div','hnList'),search=node('input','hnSearch'),tabs=node('div','hnTabs');
+  search.type='search';search.placeholder=t('Search by name','ନାଁ ଖୁଜୁନ୍');search.setAttribute('aria-label',search.placeholder);
+  const status=node('span','hnStatus'),area=node('div','hnCanvas',status);
+  status.setAttribute('role','status');
+  const name=node('h3','hnName'),note=node('span','hnNote');
+  const visit=btn('hnGo',t('See in sanctuary','ଆଶ୍ରୟନେ ଦେଖୁନ୍'),'next',()=>{dialog.close();jumpTo(active[0])});
+  const specimen=node('section','hnSpecimen',area,node('div','hnCaption',node('div','',name,note),visit));
+  const drawer=node('div','hnDrawer',tabs,search,list);
+  dialog.append(head,node('div','hnBody',drawer,specimen));
+  stage.append(dialog);dialog.showModal();
+  let renderer,controls,watch,group,latest=0,active,category=initial,options,data;
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(38,1,.02,70);
+  const loader=new GLTFLoader(),sun=new T.DirectionalLight(0xfff7e5,2.2);
+  sun.position.set(3,5,4);
+  scene.add(sun,new T.HemisphereLight(0xffffff,0xd7c7a5,2.35));
+  const draw=()=>{if(renderer&&dialog.open)renderer.render(scene,cam)};
+  function dispose(model){
+    if(!model)return;
+    scene.remove(model);
+    model.traverse(n=>{
+      n.geometry?.dispose();
+      if(n.material)for(const m of [].concat(n.material)){
+        for(const tex of Object.values(m))if(tex?.isTexture)tex.dispose();
+        m.dispose();
+      }
+    });
+  }
+  dialog.onclose=()=>{
+    ++latest;watch?.disconnect();controls?.dispose();dispose(group);renderer?.dispose();renderer?.forceContextLoss();
+    dialog.remove();
+  };
+  function reset(){
+    if(!group)return;
+    const distance=3.65/Math.min(1,cam.aspect);
+    cam.position.set(.71*distance,.22*distance,.69*distance);
+    controls.target.set(0,0,0);controls.update();draw();
+  }
+  function prepare(){
+    if(renderer)return;
+    renderer=new T.WebGLRenderer({antialias:true,alpha:true});
+    renderer.setPixelRatio(Math.min(1.65,devicePixelRatio));
+    area.prepend(renderer.domElement);
+    controls=new OrbitControls(cam,renderer.domElement);
+    controls.enablePan=false;controls.minDistance=1;controls.maxDistance=12;
+    controls.addEventListener('change',draw);
+    const resize=()=>{
+      const w=area.clientWidth,h=area.clientHeight;if(!w||!h)return;
+      renderer.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();reset();
+    };
+    watch=new ResizeObserver(resize);watch.observe(area);resize();
+  }
+  async function show(item){
+    const request=++latest;active=item;
+    const [slug,label,hash]=item;
+    for(const b of list.children)if(b.tagName==='BUTTON')pressed(b,b.dataset.key===slug);
+    const folder=category==='animals'?'wildlife':'plants';
+    visit.hidden=!!hash||folder!=='wildlife';
+    name.textContent=label;
+    note.textContent=t('Drag to rotate · Pinch or scroll to zoom','ଘୁମାବାର୍ ଲାଗି ଟାନୁନ୍');
+    status.textContent=t('Loading 3D model…','୩ଡି ମଡେଲ୍ ଆସୁଛେ…');status.hidden=false;
+    dispose(group);group=null;draw();
+    const src=hash?'https://cdn.mint.gg/owned-artifacts/'+hash:
+      window.KoshalModels?.[slug]||new URL('../models/'+folder+'/'+slug+'.glb',import.meta.url).href;
+    try{
+      prepare();
+      const {scene:model}=await loader.loadAsync(src);
+      if(request!==latest||!dialog.open){dispose(model);return}
+      const box=new T.Box3().setFromObject(model),size=box.getSize(new T.Vector3());
+      model.position.sub(box.getCenter(new T.Vector3()));
+      group=new T.Group();group.add(model);group.scale.setScalar(2/Math.max(size.x,size.y,size.z));
+      scene.add(group);status.hidden=true;reset();
+    }catch(e){
+      if(request!==latest)return;
+      const link=node('a','',t('View on Mint','Mint ନେ ଦେଖୁନ୍'));
+      link.href='https://mint.gg/free-3d-models/'+slug;link.target='_blank';link.rel='noopener';
+      status.replaceChildren(t('Model unavailable. ','ମଡେଲ୍ ନାଇଁ ମିଲି। '),link);
+    }
+  }
+  function filter(){
+    const value=search.value.toLowerCase().trim();
+    list.replaceChildren();
+    for(const item of data[category]){
+      const [key,label,hash]=item;
+      if(!label.toLowerCase().includes(value))continue;
+      const b=btn('hnItem',label,null,()=>show(item));
+      b.dataset.key=key;
+      if(!hash)b.append(node('small','',t('In city','ସହର୍‌ନେ')));
+      pressed(b,item===active);list.append(b);
+    }
+    if(!list.firstChild)list.append(node('p','',t('No matching models','କିଛି ନାଇଁ ମିଲିଲା')));
+    list.scrollTop=0;
+  }
+  function choose(key){
+    category=key;search.value='';
+    for(const [k,b] of Object.entries(options))pressed(b,k===key);
+    filter();show(data[key][0]);
+  }
+  search.oninput=filter;
+  search.onkeydown=e=>{if(e.key==='Enter')list.querySelector('button')?.click()};
+  (async()=>{
+    data=window.KoshalNature||await (await fetch(new URL('../data/hirakhand-nature.json',import.meta.url))).json();
+    if(!dialog.open)return;
+    options={animals:btn('hnTab',t('Animals','ପଶୁ')+' · '+data.animals.length,null,()=>choose('animals')),
+      plants:btn('hnTab',t('Plants','ଗଛ')+' · '+data.plants.length,null,()=>choose('plants'))};
+    tabs.append(...Object.values(options));choose(category);
+  })().catch(()=>{status.textContent=t('The nature guide is unavailable.','ଗାଇଡ୍ ନାଇଁ ମିଲି।')});
+  return dialog;
+}
+
 // The filmstrip, aerial pane and camera all live inside the same full-screen stage.
 function tourDock({stage,shots,L,jump,playback,open}){
   const t=(en,spv)=>L?spv:en;
@@ -745,10 +861,36 @@ function tourDock({stage,shots,L,jump,playback,open}){
   const more=icon('tune',t('Scene settings','ସେଟିଂ'),()=>settingsOpen(settings.hidden));
   const photo=btn('htPill htPhoto',t('Aerial view','ଉପରୁ ଦୃଶ୍ୟ'),'image',()=>picture(true));
   const visit=btn('htPill htVisit',t('Open circuit','ରେସ୍ ଦେଖୁନ୍'),null,async()=>{
+    const s=shots[index];
+    if(s.setSite){s.setSite((s.site+1)%s.count);visitSite(index);return}
     if(document.fullscreenElement===stage)await document.exitFullscreen();
     open('circuit');
   });
-  const actions=node('div','htActions',photo,night,more,fullscreen);
+  let guide=null;
+  const openGuide=()=>{
+    const plants=['villages','townships','garden','gardens','farms','woodland'].includes(shots[index].id||shots[index].key);
+    guide=openNature(stage,t,key=>{
+      const i=shots.findIndex(s=>s.id==='safari');
+      if(i<0)return;
+      const s=shots[i];s.setSite(s.keys.indexOf(key));visitSite(i);
+    },plants?'plants':'animals');
+  };
+  const nature=btn('htPill htNature',t('Nature','ପ୍ରକୃତି'),null,openGuide);
+  const actions=node('div','htActions',nature,photo,night,more,fullscreen);
+  function visitSite(i){
+    const s=shots[i];
+    jump(i);
+    history.replaceState(history.state,'','#/hirakhand?stop='+s.id+'&site='+(s.site+1));
+    stage.scrollIntoView({block:'center',behavior:'instant'});
+  }
+  function updateTools(i){
+    const s=shots[i];
+    photo.hidden=free||!all.some(p=>p.id===s.id);
+    nature.hidden=free||!photo.hidden;
+    visit.hidden=free||(!s.setSite&&s.id!=='circuit');
+    const text=s.next||t('Open circuit','ରେସ୍ ଦେଖୁନ୍');
+    visit.title=visit.textContent=text;visit.setAttribute('aria-label',text);
+  }
   const row=node('div','htRow',transport,visit,explore);
   const rail=node('div','htRail'),dock=node('div','htDock',row,rail);
   const tag=node('small','htTag',t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା'));
@@ -787,8 +929,9 @@ function tourDock({stage,shots,L,jump,playback,open}){
   const moreStops=[];
   if(extra.length){
     const list=node('div','htMoreList');
-    for(const [i,s] of extra){
-      const b=btn('htMoreStop',s.name,'pin',()=>{jump(i);stage.scrollIntoView({behavior:'smooth',block:'nearest'});});
+    for(const [i,s] of extra.sort((a,b)=>Number(!!b[1].setSite)-Number(!!a[1].setSite))){
+      const b=btn('htMoreStop',s.name,'pin',()=>{if(s.setSite)visitSite(i);else{jump(i);stage.scrollIntoView({behavior:'smooth',block:'nearest'});}});
+      b.dataset.stop=s.id||s.key;
       list.append(b);moreStops.push({i,tile:b});
     }
     const section=node('section','htMore',node('h2','',t('More stops on the tour','ଆହୁରି ଜାଗା')),list);
@@ -828,15 +971,13 @@ function tourDock({stage,shots,L,jump,playback,open}){
     explore.lastChild.textContent=label;
     tag.textContent=free?t('Hirakhand  /  Free exploration','ହୀରାଖଣ୍ଡ  /  ନିଜେ ବୁଲୁନ୍'):
       t('Hirakhand  /  City tour','ହୀରାଖଣ୍ଡ  /  ସହର୍ ବୁଲା');
-    visit.hidden=free||shots[index].id!=='circuit';
-    photo.hidden=free||!shots[index].id||index===0;
+    updateTools(index);
     for(const {i,tile} of stops.concat(moreStops))pressed(tile,!free&&i===index);
   }
   function shot(i){
     index=i;
     counter.textContent=String(i+1).padStart(2,'0')+' / '+shots.length;
-    visit.hidden=free||shots[i].id!=='circuit';
-    photo.hidden=!shots[i].id||i===0;
+    updateTools(i);
     for(const item of moreStops)pressed(item.tile,item.i===i);
     for(const item of stops){
       const on=item.i===i;
@@ -862,7 +1003,7 @@ function tourDock({stage,shots,L,jump,playback,open}){
       e.preventDefault();jump(index+(e.key==='ArrowLeft'?-1:1));
     }
   });
-  return {mode,shot,get covered(){return !overlay.hidden},
+  return {mode,shot,dispose(){guide?.close()},get covered(){return !overlay.hidden||!!guide?.open},
     frame(fraction,evening){
       fill.style.transform='scaleX('+fraction+')';
       if(dark!==evening){

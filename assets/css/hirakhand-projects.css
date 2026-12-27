@@ -186,3 +186,45 @@ body:has(.hpLarge){overflow:hidden}
  .hpRacing .hpName small{display:none}
  .hpCircuit{height:clamp(415px,71svh,700px)}
 }
+
+/* Hirakhand nature guide */
+.hkNature{position:fixed;inset:0;margin:auto;padding:0;border:0;width:min(94vw,990px);height:min(85svh,655px);max-width:96vw;max-height:94svh;border-radius:21px;background:#faf9f4;color:#173f36;box-shadow:0 24px 100px #001b2088;overflow:hidden}
+.hkNature[open]{display:flex;flex-direction:column}
+.hkNature::backdrop{background:#001c20ba;backdrop-filter:blur(6px)}
+.hkNature .hnHead,.hkNature .hnCaption{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:14px 20px}
+.hkNature .hnHead{background:#0a3731;color:#fff}
+.hkNature .hnHead strong{font-family:Georgia,serif;font-size:1.28rem;line-height:1.2}
+.hkNature button{display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;background:none;font:600 .86rem/1.25 DM,sans-serif;color:inherit;border:0;border-radius:10px;padding:10px 12px}
+.hkNature button:focus-visible{outline:2px solid #b27426;outline-offset:-2px}
+.hkNature .hnClose{background:#ffffff1f;white-space:nowrap}
+.hkNature .hnBody{display:grid;grid-template-columns:min(34%,305px) 1fr;min-height:0;flex:1}
+.hnDrawer,.hnSpecimen{display:flex;flex-direction:column;min-height:0;min-width:0}
+.hkNature .hnDrawer{padding:14px;gap:12px;border-right:1px solid #123c3622}
+.hkNature .hnTabs{display:flex;border-radius:11px;background:#e7eeea;padding:3px}
+.hkNature .hnTab{flex:1;padding:9px 3px;font-size:.81rem;white-space:nowrap}
+.hkNature .hnSearch{width:100%;background:white;color:#173f36;border:1px solid #153c3536;border-radius:10px;font:inherit;font-size:16px;padding:9px 12px}
+.hkNature .hnList{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.hkNature .hnItem{width:100%;text-align:left;justify-content:space-between;min-height:40px}
+.hkNature .hnItem small{white-space:nowrap;opacity:.75}
+.hkNature .hnItem:hover{background:#d9e6db}
+.hkNature button[aria-pressed=true],.hkNature .hnGo{background:#0f5041;color:white}
+.hkNature .hnCanvas{flex:1;min-height:0;position:relative;background:radial-gradient(ellipse at center,#fffdf4,#e2eae0)}
+.hkNature .hnCanvas canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.hkNature .hnStatus{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center}
+.hkNature .hnName{margin:0;font:600 clamp(1.05rem,2vw,1.6rem)/1.2 Georgia,serif}
+.hkNature .hnNote{font-size:.79rem;color:#536c62}
+.hkNature [hidden]{display:none!important}
+@media(max-width:735px) and (orientation:portrait){
+ .hkNature{height:91svh}
+ .hkNature .hnHead,.hkNature .hnCaption{padding:10px 12px;gap:6px}
+ .hkNature .hnHead strong{font-size:1.08rem}
+ .hkNature .hnBody{grid-template-columns:1fr;grid-template-rows:54% 46%}
+ .hkNature .hnSpecimen{grid-row:1}
+ .hkNature .hnDrawer{border-top:1px solid #153c3525;padding:8px 12px;gap:7px}
+ .hkNature .hnNote{font-size:.7rem;line-height:1.25;display:block}
+ .hkNature .hnGo,.hkNature .hnClose{font-size:.78rem;padding:9px}
+}
+@media(max-width:760px) and (orientation:landscape){
+ .hkNature .hnHead,.hkNature .hnCaption,.hkNature .hnDrawer{padding:6px;gap:5px}
+ .hkNature .hnTab{font-size:.72rem}
+}

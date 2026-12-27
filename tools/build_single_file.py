@@ -1,7 +1,7 @@
 """Build dist/Koshal.html: the whole site in one file, for sharing offline or by message.
 
 Usage: python3 tools/build_single_file.py
-The 3D page still needs a browser with WebGL. Everything else works with no connection.
+The 3D page still needs a browser with WebGL. City models work offline. Additional nature guide models load from Mint on demand.
 """
 import base64, json, mimetypes, os, re
 
@@ -31,6 +31,10 @@ hk = data_uri('assets/js/hirakhand3d.js', 'text/javascript')
 hkdem = data_uri('assets/data/hirakhand-dem.js', 'text/javascript')
 marina = {name[:-4]: data_uri('assets/models/marina/' + name, 'model/gltf-binary')
           for name in sorted(os.listdir(os.path.join(ROOT, 'assets/models/marina'))) if name.endswith('.glb')}
+models = {name[:-4]: data_uri('assets/models/' + kind + '/' + name, 'model/gltf-binary')
+          for kind in ('neighbourhoods', 'wildlife', 'plants')
+          for name in sorted(os.listdir(os.path.join(ROOT, 'assets/models', kind))) if name.endswith('.glb')}
+nature = json.loads(rd('assets/data/hirakhand-nature.json'))
 loader = data_uri('assets/vendor/three/addons/GLTFLoader.js', 'text/javascript')
 importmap = json.dumps({'imports': {'three': three, 'three/addons/GLTFLoader.js': loader, 'three/addons/OrbitControls.js': orbit, 'three/addons/BufferGeometryUtils.js': bgu, 'three/addons/postfx.js': postfx}})
 
@@ -39,6 +43,7 @@ head = rd('index.html').split('<link rel="preload"')[0].replace('href="assets/im
 out = (head + '<style>' + css + '</style>\n<script type="importmap">' + importmap + '</script>\n</head>\n<body>\n<div id="root"></div>\n'
        '<noscript>Open Koshal in your browser with JavaScript enabled.</noscript>\n'
        '<script>window.KoshalFiles=' + json.dumps(files) + ';window.KoshalOriginal=' + js_string(rd('story-original.html')) +
+       ';window.KoshalModels=' + json.dumps(models) + ';window.KoshalNature=' + json.dumps(nature) +
        ';window.KoshalMarina=' + json.dumps(marina) + ';window.KoshalCircuitURL=' + json.dumps(data_uri('assets/js/hirakhand-circuit.js', 'text/javascript')) + ';window.KoshalProjectsURL=' + json.dumps(data_uri('assets/js/hirakhand-projects.js', 'text/javascript')) + ';window.KoshalCampusURL=' + json.dumps(data_uri('assets/js/campus3d.js', 'text/javascript')) + ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';window.KoshalHirakhandURL=' + json.dumps(hk) + ';window.KoshalHirakhandDEMURL=' + json.dumps(hkdem) + ';</script>\n'
        '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/js/network-data.js') + '</script>\n<script>' + rd('assets/js/network.js') + '</script>\n<script>' + rd('assets/data/terrain-etopo.js') + '</script>\n<script>' + rd('assets/js/campuses.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
        '<script>' + app + '</script>\n</body>\n</html>\n')
