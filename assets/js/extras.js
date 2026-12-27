@@ -44,7 +44,7 @@
     geoDesc: ['A 3D terrain map of the eleven districts, from the Ib valley to the Eastern Ghats, with the rivers, towns and the proposed expressways and bullet train laid over the land.',
       'ଏଗାର୍ ଜିଲ୍ଲାର୍ 3D ନକ୍ସା: ଡଙ୍ଗର୍, ନଏଦ୍, ସହର୍ ଆର୍ ପ୍ରସ୍ତାବିତ ରାସ୍ତା।'],
     cityTitle: ['Hirakhand City in 3D', '3D ନେ ହୀରାଖଣ୍ଡ ସହର୍'],
-    cityDesc: ['Tour the proposed capital or explore the airport, university, sports complex, research centre, garden and zoo, and twin malls in 3D.',
+    cityDesc: ['Tour the proposed capital in 3D. Explore the airport, motor racing circuit, university, sports complex, research centre, garden and zoo, and twin malls.',
       'ପ୍ରସ୍ତାବିତ ରାଜଧାନୀର୍ ଚଲନ୍ତି 3D ଛବି: ବିଧାନସଭା, ରିଙ୍ଗ୍ ରୋଡ୍, ଷ୍ଟେସନ୍, ନଏଦ୍ କୂଲ୍ ଆର୍ ବିମାନବନ୍ଦର୍, ଦିନ୍‌ନୁ ରାତି ତକ୍।'],
     raceTitle: ['Hira Rush', 'ହୀରା ରଶ୍'],
     raceDesc: ['An arcade street race through Hirakhand City. Pick a circuit and a car, drift through the corners to fill your boost and beat five rivals to the line.',

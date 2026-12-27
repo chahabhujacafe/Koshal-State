@@ -1570,6 +1570,7 @@ function buildVegetation(city, Q) {
     for (let rr = Math.max(0, r0); rr <= Math.min(NM - 1, r1); rr++) for (let cc = Math.max(0, c0); cc <= Math.min(NM - 1, c1); cc++) { const cx = cc * CELL - EXT + CELL / 2, cz = rr * CELL - EXT + CELL / 2; if ((cx - x) ** 2 + (cz - z) ** 2 <= r * r) mask[rr * NM + cc] = 1; } };
   const stampLine = (pts, r, closed) => { const n = pts.length; for (let i = 0; i < n - (closed ? 0 : 1); i++) { const a = pts[i], b = pts[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]), steps = Math.max(1, Math.ceil(L / (r * 0.6 + 2))); for (let s = 0; s <= steps; s++) stampDisk(a[0] + (b[0] - a[0]) * s / steps, a[1] + (b[1] - a[1]) * s / steps, r); } };
   HIGHWAYS.forEach((hw) => stampLine(hw.pts, HWY_W / 2 + 7));
+  city.access.forEach(points=>stampLine(points,17));
   stampLine(BULLET(), 13); stampLine(AIRRAIL(), 9);
   stampLine(CORRIDOR(), RIVER_HALF + 7); stampLine(CANAL(), 36);
   if (city.raceTrack) stampLine(city.raceTrack.pts.filter((p, i) => i % 3 === 0), 17, true);
@@ -1578,7 +1579,7 @@ function buildVegetation(city, Q) {
   city.reserved.forEach(([x, z, r]) => stampDisk(x, z, r + 4));
   const masked = (x, z) => { const c = Math.floor((x + EXT) / CELL), r = Math.floor((z + EXT) / CELL); return c < 0 || r < 0 || c >= NM || r >= NM || mask[r * NM + c] === 1; };
   const free = (x, z, m = 3) => {
-    if (masked(x, z)) return false;
+    if (masked(x, z)||city.inCircuit?.(x,z,m)) return false;
     const r = Math.hypot(x, z), th = bearingOf(x, z);
     for (const g of RINGS) if (Math.abs(r - g.r) < g.w / 2 + m) return false;
     if (r > R.inner - 20 && r < R.outer + 20 && Math.abs(angDiff(th, Math.round(th / 30) * 30)) * D2R * r < BLVD_W / 2 + m) return false;
@@ -2330,7 +2331,7 @@ function createCity(canvas, opts = {}) {
   city.reserve = (x, z, r) => city.reserved.push([x, z, r]);
   city.blocked = (x, z, rad, o = {}) => {
     const r = Math.hypot(x, z);
-    if (city.onAccess(x,z,14+rad)) return true;
+    if (city.onAccess(x,z,14+rad)||city.inCircuit?.(x,z,rad)) return true;
     if (RT && distToPolyline(x, z, RT) < 15 + rad) return true;
     if (!o.trees && !o.noRoad && onRoad(x, z, Math.max(3, rad * 0.75))) return true;
     if (o.trees && onRoad(x, z, 1.5)) return true;
@@ -3348,6 +3349,7 @@ function tourShots(city,L) {
   const eye={key:'boats',name:'Lake sailing and West Canal',sub:'Five ring roads curve around the sailing basin. Water taxis serve the western quays.',dur:15,
     fn:orbit(polar(855,214),510,215,745,120,202,237,3)};
   const beach={key:'beach',name:'Beachfront district',sub:'Public gym, market and homes linked by the beach highway',dur:12,fn:orbit([-1980,680],540,235,365,106,168,134,7)};
+  if(city.circuitShot)visits.unshift(city.circuitShot(L));
   return [overview,lake,eye,beach,terminal,...visits,fields,...shots.filter(s=>s!==overview&&s!==terminal)];
 }
 
@@ -3474,14 +3476,19 @@ function mountCity(root, opts = {}) {
     city.labels.filter((l) => !l.id.startsWith('pav') || l.id === 'pav1').forEach((lab) => grid.appendChild(el('article', { class: 'hkCard', 'data-id': lab.id }, el('h3', null, lab.name, lab.or ? el('small', { lang: 'spv' }, lab.or) : null), el('p', null, lab.text), el('button', { type: 'button', class: 'hkBtn hkSmall', onclick: () => flyTo(lab) }, tr('fly', L)))));
     info.appendChild(grid);
     info.appendChild(el('p', { class: 'hkNote' }, 'An interpretive 3D concept built from the master plan on the ', el('a', { href: '#/capital' }, 'Capital page'), ': a civic centre around a public garden, an inner and an outer ring road, twelve boulevards, Central station, the northeast airport, the university and health quarter and the blue-green corridor. Added to it, borrowing the best of cities around the world: a Saptapari-shaped airport with terminals around a loop road, a station with a folded diamond roof, a driverless metro, cable-stayed bridges, a lake cable car, an observation wheel, a ferry ghat for Sambalpur and Sonepur by a proposed canal to the Mahanadi, a smart expressway and solar and wind farms. The ground is the real terrain of the site at 21.055° N, 83.459° E (SRTM elevation from Terrain Tiles on AWS, about 160 m above sea level). Buildings, landmarks and traffic are illustrations, not designs.'));
-    for (const id of [...city.labels.filter(l=>l.project).map(l=>l.id),'airport']){
+    for (const id of [...city.labels.filter(l=>l.project).map(l=>l.id),'airport','circuit']){
       const tile=grid.querySelector('[data-id="'+id+'"]');
       if(tile&&opts.projects)tile.append(el('button',{type:'button',class:'hkBtn hkSmall hpInspect',onclick:()=>opts.projects.open(id)},L?'୩ଡି ମଡେଲ୍':'View 3D model'));
     }
     boot.remove(); stage.classList.add('hkReady');
     dock=opts.projects?.tourDock({stage,shots,L,jump,playback,open:opts.projects.open});
     showShot();dock?.mode(true,paused);
-    opts.projects?.ready(flyTo,city);
+    opts.projects?.ready(flyTo,city,id=>{
+      const idx=shots.findIndex(s=>s.id===id);
+      if(idx<0)return;
+      paused=false;jump(idx);
+      stage.scrollIntoView({block:'center',behavior:'instant'});
+    });
     if(!opts.saved&&params.has('stop')&&startIndex>=0&&!root.hidden){
       stage.scrollIntoView({behavior:'instant',block:'center'});
     }
