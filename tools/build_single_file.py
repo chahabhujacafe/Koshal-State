@@ -14,7 +14,7 @@ def data_uri(path, mime=None):
     return 'data:%s;base64,%s' % (mime, base64.b64encode(rd(path, 'rb')).decode())
 def js_string(s): return json.dumps(s).replace('</', '<\\/')
 
-css = rd('assets/css/site.css') + '\n' + rd('assets/css/extras.css') + '\n' + rd('assets/css/campuses.css')
+css = rd('assets/css/site.css') + '\n' + rd('assets/css/extras.css') + '\n' + rd('assets/css/campuses.css') + '\n' + rd('assets/css/hirakhand-projects.css')
 css = re.sub(r'url\(\.\./(fonts|img)/([^)]+)\)', lambda m: 'url(%s)' % data_uri('assets/%s/%s' % (m.group(1), m.group(2))), css)
 
 files = {}
@@ -36,7 +36,7 @@ head = rd('index.html').split('<link rel="preload"')[0].replace('href="assets/im
 out = (head + '<style>' + css + '</style>\n<script type="importmap">' + importmap + '</script>\n</head>\n<body>\n<div id="root"></div>\n'
        '<noscript>Open Koshal in your browser with JavaScript enabled.</noscript>\n'
        '<script>window.KoshalFiles=' + json.dumps(files) + ';window.KoshalOriginal=' + js_string(rd('story-original.html')) +
-       ';window.KoshalCampusURL=' + json.dumps(data_uri('assets/js/campus3d.js', 'text/javascript')) + ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';window.KoshalHirakhandURL=' + json.dumps(hk) + ';window.KoshalHirakhandDEMURL=' + json.dumps(hkdem) + ';</script>\n'
+       ';window.KoshalProjectsURL=' + json.dumps(data_uri('assets/js/hirakhand-projects.js', 'text/javascript')) + ';window.KoshalCampusURL=' + json.dumps(data_uri('assets/js/campus3d.js', 'text/javascript')) + ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';window.KoshalHirakhandURL=' + json.dumps(hk) + ';window.KoshalHirakhandDEMURL=' + json.dumps(hkdem) + ';</script>\n'
        '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/js/network-data.js') + '</script>\n<script>' + rd('assets/js/network.js') + '</script>\n<script>' + rd('assets/data/terrain-etopo.js') + '</script>\n<script>' + rd('assets/js/campuses.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
        '<script>' + app + '</script>\n</body>\n</html>\n')
 os.makedirs(os.path.join(ROOT, 'dist'), exist_ok=True)

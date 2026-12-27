@@ -1,0 +1,79 @@
+/* Hirakhand City and its architectural studies */
+.hpStrip,.hpDetail,.hpCity{font-family:DM,Kosli,sans-serif;--hp-ink:#093f38}
+.hpCity[hidden],.hpDetail[hidden],.hpDetail [hidden]{display:none!important}
+.hpStrip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin:0 0 22px;scroll-margin-top:16px}
+.hpTile{position:relative;isolation:isolate;background:var(--hp-ink);display:flex;align-items:flex-end;overflow:hidden;text-align:left;min-width:0;border-radius:15px;padding:0;min-height:clamp(96px,8.4vw,132px)}
+.hpTile img,.hpTile:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2;transition:transform .38s ease}
+.hpTile:before{content:"";background:linear-gradient(to top,#031c1bf7 0,#021a18ac 27%,#0624200d 81%);z-index:-1}
+.hpTile span{display:block;color:white;font-weight:650;font-size:clamp(.84rem,1.05vw,1rem);padding:12px;line-height:1.18;letter-spacing:-.01em}
+.hpTile[aria-pressed=true]{outline:3px solid #07635a;outline-offset:2px}
+.hpTile[aria-pressed=true]:after{content:"✓";position:absolute;right:9px;top:9px;border-radius:50%;background:#ffedbb;color:#07382e;display:grid;place-items:center;width:23px;height:23px;font-size:14px;font-weight:900}
+.hpTile:hover img{transform:scale(1.06)}
+.hpStrip button:focus-visible,.hpDetail button:focus-visible{outline:3px solid #dd921c;outline-offset:3px}
+.hpDetail{border-radius:var(--radius);border:1px solid #d9e2d9;background:#fff;overflow:hidden;box-shadow:0 12px 30px #002f270b}
+.hpHead,.hpFoot,.hpSummary,.hpModes,.hpDetail button,.hpTools,.hpPoints,.hpKeys{display:flex;align-items:center}
+.hpHead,.hpFoot,.hpSummary{gap:14px;justify-content:space-between;padding:20px 26px;flex-wrap:wrap}
+.hpName{display:grid;gap:5px}
+.hpName h2{font:500 clamp(1.72rem,2.5vw,2.6rem)/1.13 var(--font);letter-spacing:-.04em}
+.hpModes{padding:4px;gap:2px;border-radius:28px;background:#e9efeb}
+.hpDetail button{gap:7px;justify-content:center;border-radius:24px;font-size:.91rem;font-weight:650;line-height:1.2;color:var(--hp-ink);padding:10px 16px;min-height:39px}
+.hpDetail button:disabled{opacity:.46;cursor:default}
+.hpDetail button:hover{background:#dbeae3}
+.hpDetail button[aria-pressed=true]{color:white;background:var(--hp-ink)}
+.hpBlock{position:relative;background:#e8eee9;isolation:isolate;height:clamp(410px,55vh,720px)}
+.hpView,.hpView canvas,.hpAerial{position:absolute;display:block;inset:0;width:100%;height:100%;touch-action:none}
+.hpView{background:radial-gradient(ellipse at 50% 40%,#f9fbf8 10%,#e0eae3 80%,#d2dfdc)}
+.hpView.hpDark{background:radial-gradient(ellipse at center,#254954,#091a29)}
+.hpView canvas{cursor:grab}
+.hpView canvas:active{cursor:grabbing}
+.hpAerial{object-fit:contain;background:#0a2724;touch-action:pinch-zoom}
+.hpTools{position:absolute;right:14px;bottom:14px;gap:8px;z-index:1}
+.hpKeys,.hpFull{background:#fffffff5;box-shadow:0 3px 14px #052d2826;padding:3px;border-radius:16px}
+.hpDetail .hpTools button{padding:9px;min-width:40px;border-radius:13px}
+.hpDetail .hpFull{height:45px;width:45px}
+.hpPoints{gap:9px;flex-wrap:wrap}
+.hpDetail .hpSpot{border:1px solid #d6e3dd}
+.hpDetail .hpLocate{background:#e5f1e9;font-weight:700}
+.hpSummary{padding-top:0;align-items:flex-start;gap:12px}
+.hpSummary p{font-size:1rem;line-height:1.6;max-width:68ch;color:var(--muted);margin:0;flex:1 1 380px}
+.hpInstruction{font-size:.86rem;color:var(--muted);padding-top:4px}
+.hpDetail:fullscreen,.hpDetail.hpLarge{position:fixed;inset:0;background:#fff;display:flex;flex-direction:column;width:100%;height:100dvh;z-index:5000;border-radius:0;overflow:auto}
+.hpDetail:is(:fullscreen,.hpLarge) .hpBlock{flex:1;min-height:260px}
+.hpDetail:is(:fullscreen,.hpLarge) .hpSummary{display:none}
+body:has(.hpLarge){overflow:hidden}
+.hpCity .hkCard .hpInspect{margin-left:6px;background:#e9f2ed;color:#074436}
+@media(max-width:1000px){
+ .hpStrip{grid-template-columns:repeat(4,1fr);gap:9px 10px}
+ .hpStrip .hpTile:first-child{grid-row:span 2}
+ .hpTile{min-height:80px}
+ .hpTile span{font-size:.91rem}
+}
+@media(max-width:720px){
+ .hpStrip{gap:9px 7px;margin:0 0 17px}
+ .hpTile{min-height:78px;border-radius:11px}
+ .hpTile span{font-size:clamp(.72rem,2.9vw,.88rem);padding:9px 6px}
+ .hpTile[aria-pressed=true]:after{width:18px;height:18px;top:6px;right:6px;font-size:12px}
+ .hpTile[aria-pressed=true]{outline-width:2px}
+ .hpHead,.hpFoot{padding:15px;gap:12px}
+ .hpSummary{padding:0 15px 16px;gap:4px}
+ .hpDetail button{font-size:.81rem;padding:7px 11px;min-height:36px}
+ .hpDetail .hpTools button{min-height:36px;min-width:35px;padding:8px}
+ .hpDetail .hpTools .hpFull{height:42px;width:42px}
+ .hpBlock{height:clamp(254px,69vw,415px)}
+ .hpDetail .hpBlock:has(.hpAerial[hidden]){height:clamp(272px,79vw,420px)}
+ .hpView{bottom:49px;height:auto}
+ .hpView:after{content:"";display:block;position:absolute;bottom:-49px;height:49px;background:#deebe3;width:100%}
+ .hpTools{bottom:4px;right:6px;left:6px;justify-content:flex-end;gap:6px}
+ .hpTools .hpKeys{margin-right:auto}
+ .hpPoints{gap:5px}
+ .hpFoot .hpSpot{font-size:.8rem;min-height:34px;padding:7px 9px}
+ .hpName h2{font-size:1.6rem}
+ .hpSummary p{font-size:.92rem}
+ .hpInstruction{font-size:.79rem}
+}
+@media(max-width:380px){
+ .hpDetail .hpTools button{padding:5px;min-width:29px;gap:4px}
+ .hpDetail .hpTools .hpFull{width:34px}
+ .hpTile span{overflow-wrap:anywhere;padding-inline:4px}
+}
+@media(prefers-reduced-motion:reduce){.hpTile img{transition:none}}

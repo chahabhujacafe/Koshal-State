@@ -43,7 +43,7 @@
     geoDesc: ['A 3D terrain map of the eleven districts, from the Ib valley to the Eastern Ghats, with the rivers, towns and the proposed expressways and bullet train laid over the land.',
       'ଏଗାର୍ ଜିଲ୍ଲାର୍ 3D ନକ୍ସା: ଡଙ୍ଗର୍, ନଏଦ୍, ସହର୍ ଆର୍ ପ୍ରସ୍ତାବିତ ରାସ୍ତା।'],
     cityTitle: ['Hirakhand City in 3D', '3D ନେ ହୀରାଖଣ୍ଡ ସହର୍'],
-    cityDesc: ['A moving 3D concept of the proposed capital on the real terrain of its site: the Assembly, the civic square, the ring roads and boulevards, Central station, the metro, the ferry ghat and the Saptapari airport, from day to night.',
+    cityDesc: ['Tour the proposed capital or explore the airport, university, sports complex, research centre, garden and zoo, and twin malls in 3D.',
       'ପ୍ରସ୍ତାବିତ ରାଜଧାନୀର୍ ଚଲନ୍ତି 3D ଛବି: ବିଧାନସଭା, ରିଙ୍ଗ୍ ରୋଡ୍, ଷ୍ଟେସନ୍, ନଏଦ୍ କୂଲ୍ ଆର୍ ବିମାନବନ୍ଦର୍, ଦିନ୍‌ନୁ ରାତି ତକ୍।'],
     raceTitle: ['Hira Rush', 'ହୀରା ରଶ୍'],
     raceDesc: ['An arcade street race through Hirakhand City. Pick a circuit and a car, drift through the corners to fill your boost and beat five rivals to the line.',
@@ -380,9 +380,16 @@
     var L = getLang(), api = null, alive = true;
     root.innerHTML = ''; root.classList.add('kxGeo');
     var wait = h('div', { class: 'gmBoot' }, t('loading', L)); root.appendChild(wait);
-    Promise.all([loadDEM(), import(window.KoshalHirakhandURL || BASE + 'hirakhand3d.js')]).then(function (r) {
+    if (kind !== 'race' && !window.KoshalProjectsURL && !document.getElementById('hirakhand-styles')) {
+      var link = document.createElement('link');
+      link.id = 'hirakhand-styles'; link.rel = 'stylesheet';
+      link.href = BASE + '../css/hirakhand-projects.css';
+      document.head.appendChild(link);
+    }
+    Promise.all([loadDEM(), import(window.KoshalHirakhandURL || BASE + 'hirakhand3d.js'),
+      kind === 'race' ? null : import(window.KoshalProjectsURL || BASE + 'hirakhand-projects.js').catch(function(e){console.error(e);return null;})]).then(function (r) {
       if (!alive) return; var mod = r[1];
-      try { api = kind === 'race' ? mod.mountRace(root, { lang: L }) : mod.mountCity(root, { lang: L }); }
+      try { api = kind === 'race' ? mod.mountRace(root, { lang: L }) : r[2] ? r[2].mount(root, mod, L) : mod.mountCity(root, { lang: L }); }
       catch (e) { console.error(e); root.innerHTML = ''; root.appendChild(h('p', { class: 'nothing' }, t('noGL', L))); }
     }).catch(function (e) { console.error(e); wait.textContent = t('noGL', L); });
     return function () { alive = false; if (api) api.destroy(); root.innerHTML = ''; };

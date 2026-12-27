@@ -1178,6 +1178,7 @@ function createCity(canvas, opts = {}) {
   MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(55, 1, 2.2, 16000);
   const ground = makeGround(), rnd = rng(opts.seed || 2027);
+  opts.projects?.grade(ground);
   const T = stdTex(), gt = groundTextures(ground, 5); T.groundDetail = gt.detail;
   const mats = makeMaterials(T, Q); mats.terrain.map = gt.land; mats.terrain.needsUpdate = true;
   const city = { renderer, scene, camera, ground, T, mats, rnd, Q, reserved: [], hour: opts.hour == null ? 16.5 : opts.hour, time: 0, movers: [], labels: [], raceTrack: opts.raceTrack || null };
@@ -1222,6 +1223,7 @@ function createCity(canvas, opts = {}) {
   city.trackers = {};
   buildStatic(city, Q);
   buildInfra(city, Q);
+  opts.projects?.place(city);
   buildNeighbourhoods(city, Q);
   buildVillages(city, Q);
   buildTrees(city, Q);
@@ -1431,7 +1433,7 @@ function flatStrip(w, l, uvL) { const g = new THREE.PlaneGeometry(w, l); g.rotat
 function addMesh(city, geo, mat, cast = true, recv = true) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast && city.Q.shadows; m.receiveShadow = recv && city.Q.shadows; city.scene.add(m); return m; }
 const freeSpot = (city, x, z, r) => !onRoad(x, z, r) && city.nearTrack(x, z) > r + 15 && !inWater(x, z, -r * 0.3) && !stationInfo().inFoot(x, z, 10);
 
-function buildInfra(city, Q) {
+function prepareInfraMaterials(city) {
   city.nightHooks = city.nightHooks || [];
   const T = city.T;
   T.sapta = saptaTexture(512); T.saptaPave = saptaTexture(512, { bg: '#cdbfa6' });
@@ -1445,6 +1447,9 @@ function buildInfra(city, Q) {
   M.redRoof = new THREE.MeshStandardMaterial({ color: 0xa52c2a, roughness: 0.55 }); M.greenRoof = new THREE.MeshStandardMaterial({ color: 0x1a3a36, roughness: 0.55 });
   M.cream = new THREE.MeshStandardMaterial({ color: 0xfff1d0, roughness: 0.4, emissive: 0xffe0a0, emissiveIntensity: 0 }); M.cream.userData.nightE = 0.8; M.nightMats.push(M.cream);
   M.goldMatte = new THREE.MeshStandardMaterial({ color: 0xb58027, roughness: 0.45, metalness: 0.6 });
+}
+function buildInfra(city, Q) {
+  prepareInfraMaterials(city);
   buildAirport(city, Q); buildStation(city, Q); buildMetro(city, Q); buildCableStays(city, Q); buildLakeBridgeAndCableCar(city, Q);
   buildWheel(city, Q); buildFerry(city, Q); buildSmartHighway(city, Q); buildRenewables(city, Q);
 }
@@ -1457,7 +1462,6 @@ function buildAirport(city, Q) {
   const P = (p, q) => [p, -q];
   const put = (geo, mat, x, y, z, ry = 0, cast = false) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = cast && Q.shadows; m.receiveShadow = Q.shadows; grp.add(m); return m; };
   // apron with the emblem's gold and cream frame
-  M.apron.map.repeat.set(9, 9); M.apron.map.wrapS = M.apron.map.wrapT = THREE.RepeatWrapping;
   const apronMat = M.apron.clone(); apronMat.polygonOffset = true; apronMat.polygonOffsetFactor = -1; apronMat.polygonOffsetUnits = -1; put(flatStrip(1080, 1080), apronMat, 0, 0.2, 0);
   const frameMat = (c, f) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f });
   const gold = frameMat(0xb58027, -3), creamF = frameMat(0xfff3d6, -4);
@@ -1504,10 +1508,188 @@ function buildAirport(city, Q) {
   const geo = planeGeometry(), im = new THREE.InstancedMesh(geo, M.plane, gates.length), jb = [];
   gates.forEach(([x, z, yaw], i) => { setYaw(im.instanceMatrix.array, i, x, 3.4, z, yaw); const fx = Math.sin(yaw), fz = Math.cos(yaw); beamGeo([x + fx * 18 + fz * 3, 4.6, z + fz * 18 - fx * 3], [x + fx * 28 + fz * 3, 4.6, z + fz * 28 - fx * 3], 3.2, jb); });
   im.castShadow = Q.shadows; grp.add(im); if (jb.length) { const j = new THREE.Mesh(mergeGeometries(jb), M.concrete); grp.add(j); }
+  // Painted stand boundaries follow the gate locations and aircraft headings.
+  apronMat.map=canvasTex(2048,2048,g=>{
+    g.scale(2048/1080,2048/1080);
+    g.fillStyle='#797f85';g.fillRect(0,0,1080,1080);
+    g.strokeStyle='#666b72';g.lineWidth=.36;
+    for(let i=0;i<1080;i+=18){g.beginPath();g.moveTo(i,0);g.lineTo(i,1080);g.moveTo(0,i);g.lineTo(1080,i);g.stroke()}
+    g.translate(540,540);
+    g.strokeStyle='#f6c257';g.lineWidth=1.55;
+    for(const r of [452,460]){
+      g.beginPath();g.roundRect(-r,-r,2*r,2*r,61);g.stroke();
+    }
+    g.fillStyle='#d2c7af';g.beginPath();g.roundRect(-181,-181,362,362,50);g.fill();
+    for(const [x,z,yaw] of gates){
+      g.save();g.translate(x,z);g.rotate(-yaw);g.lineWidth=1.15;
+      g.fillStyle='#878b8e';g.fillRect(-21,-28,42,54);
+      g.strokeStyle='#f7f1dc';g.beginPath();g.moveTo(-21,-28);g.lineTo(-21,26);g.lineTo(21,26);g.lineTo(21,-28);g.stroke();
+      g.strokeStyle='#ffc043';g.beginPath();g.moveTo(0,-38);g.lineTo(0,18);g.stroke();
+      g.restore();
+    }
+    // Gardens between the public access road and the terminal halls.
+    for(const s of [-1,1]){
+      g.save();g.scale(s,1);
+      g.fillStyle='#719259';g.strokeStyle='#f9e8c6';g.lineWidth=3;
+      for(const [x,z,w,h] of [[26,193,74,235],[199,-88,161,176]]){
+        g.beginPath();g.roundRect(x,z,w,h,23);g.fill();g.stroke();
+      }
+      for(const d of [-1,1]){
+        g.fillStyle='#3b989c';g.beginPath();g.roundRect(224,d*43-21,109,42,20);g.fill();g.stroke();
+      }
+      g.fillStyle='#fce5bd';g.beginPath();g.roundRect(65,219,10,190,5);g.fill();
+      g.restore();
+    }
+  });
+  finishAirport(city,grp,put);
   city.airportLvl = lvl;
   const lp = A.at(0, 0);
-  city.labels.push({ id: 'airport', name: 'International airport', or: 'ବିମାନବନ୍ଦର୍', p: [lp[0], lvl + 120, lp[1]], cam: [A.at(-950, -350)[0], lvl + 620, A.at(-950, -350)[1]], text: 'Seen from the air, the terminal area is the Saptapari motif of the Koshal emblem: a gold-framed diamond with four stepped-cross terminals in red and green and a gold hub at the centre. As at the largest airports, the terminals ring a central loop road with the train station, parking and control tower in the middle. Two parallel runways lie beyond, away from the city.' });
+  city.labels.push({ id: 'airport', name: 'International airport', or: 'ବିମାନବନ୍ଦର୍', p: [lp[0], lvl + 120, lp[1]], cam: [A.at(-950, -350)[0], lvl + 620, A.at(-950, -350)[1]], text: 'Four stepped terminals trace a Saptapari pattern around the airport train station. Bronze ribs frame the glazed roof lanterns. At dusk, warm lighting outlines the terminal roofs and cool lights mark the taxiways.' });
 }
+// The same terminal detailing appears in the terrain tour and the airport viewer.
+function finishAirport(city,grp,put){
+  const M=city.mats, gold=[], mullions=[], foliage=[], lights=[], strips=[], windowPanels=[];
+  const bronze=new THREE.MeshStandardMaterial({color:0xf7bb63,roughness:.36,metalness:.34,emissive:0xffa839});
+  const glass=new THREE.MeshStandardMaterial({color:0x458e9f,roughness:.22,metalness:.28,side:THREE.DoubleSide,emissive:0x54b9ba});
+  const ivory=new THREE.MeshStandardMaterial({color:0xfff2db,roughness:.49,side:THREE.DoubleSide,emissive:0xffd99b});
+  const lamp=new THREE.MeshBasicMaterial({color:0xffde94});
+  const taxi=new THREE.MeshBasicMaterial({color:0x82ddff});
+  function merged(geos,mat){
+    if(!geos.length)return;
+    const geo=mergeGeometries(geos.map(g=>g.index?g.toNonIndexed():g));
+    put(geo,mat,0,0,0,0,mat!==lamp&&mat!==taxi);
+  }
+  function windowFace(a,b,c,d){
+    windowPanels.push(...a,...b,...c,...a,...c,...d);
+  }
+  // Folded diamond lanterns with a woven bronze structural grid.
+  function lantern(x,z,r,y,h,n,tiers){
+    const ring=(i,k)=>{
+      const t=k/tiers, a=(i+.5*(k%2))*TAU/n;
+      const radius=r*(1-.78*t);
+      return [x+radius*Math.sin(a),y+h*(1-(1-t)**1.65),z+radius*Math.cos(a)];
+    };
+    for(let k=0;k<tiers;k++)for(let i=0;i<n;i++){
+      const a=ring(i,k),b=ring(i+1,k),c=ring(i+1,k+1),d=ring(i,k+1);
+      windowFace(a,b,c,d);
+      beamGeo(a,b,k?1.05:2.6,gold);beamGeo(a,d,1.05,mullions);
+      beamGeo(k%2?a:b,k%2?c:d,.86,gold);
+    }
+    for(let i=0;i<n;i++)beamGeo(ring(i,tiers),ring(i+1,tiers),1.8,gold);
+    put(new THREE.CylinderGeometry(r*.205,r*.235,2,n),M.goldMatte,x,y+h,z);
+    put(flatStrip(r*.28,r*.28),M.saptaGlass,x,y+h+1.1,z);
+  }
+  lantern(0,0,61,18.8,36,16,5);
+  for(const s of [-1,1]){
+    // Shaded rail entrance, terraced gardens on the garages and a reflecting pool.
+    for(let i=0;i<5;i++){
+      const p=s*(7+10*i);
+      beamGeo([p,20,60],[p,12,92],3.4,mullions);
+      beamGeo([p,12,92],[p,1,87],1.8,gold);
+      if(i<4)windowFace([p,20,60],[p+s*10,20,60],[p+s*10,12,92],[p,12,92]);
+    }
+    put(new THREE.BoxGeometry(58,1,144),new THREE.MeshLambertMaterial({color:0x658c50}),s*112,14.6,0);
+    for(const j of [-1,1])for(let i=-5;i<=5;i++){
+      const x=112*s+15*j,z=i*12;
+      foliage.push(new THREE.IcosahedronGeometry(5+(i%2),0).translate(x,18,z));
+    }
+    put(flatStrip(32,41),glass,92*s,.63,110);
+    for(const j of [-1,1])beamGeo([92*s+j*14,1,92],[92*s+j*14,1,128],1.6,gold);
+    for(let i=0;i<18;i++){
+      const z=218+i*17;
+      foliage.push(new THREE.IcosahedronGeometry(7.1,0).translate(36*s,6,z));
+      beamGeo([s*24,1,z],[s*24,5,z],1.6,lights);
+    }
+    put(flatStrip(24,222),new THREE.MeshLambertMaterial({color:0x88a264}),s*37,.52,314);
+  }
+  for(const sx of [-1,1])for(const sz of [-1,1]){
+    const x=sx*250,z=sz*250;
+    // A glazed walkway rises above the traffic loop to each terminal.
+    const deck=(t,u,h)=>[sx*(t+u),h,sz*(t-u)];
+    for(let i=0;i<16;i++){
+      const t=57+8*i,b=t+8;
+      const arch=v=>17.6+8.1*Math.sin((v-57)/128*Math.PI);
+      for(const d of [-1,1]){
+        const a=deck(t,7*d,arch(t)),c=deck(b,7*d,arch(b));
+        windowFace(a,c,deck(b,0,arch(b)+4),deck(t,0,arch(t)+4));
+        windowFace(a,c,deck(b,7*d,11),deck(t,7*d,11));
+        beamGeo(a,deck(t,0,arch(t)+4),1.55,mullions);
+        beamGeo(deck(t,7*d,11),a,1.4,gold);beamGeo(a,c,1.7,gold);
+        beamGeo(deck(t,7*d,11),deck(b,7*d,11),2.4,mullions);
+      }
+      if(i%4===1)beamGeo(deck(t,0,0),deck(t,0,11),4,gold);
+    }
+    for(let j=0;j<7;j++){
+      foliage.push(new THREE.IcosahedronGeometry(8+(j%2),1).translate(sx*(221+j*20),7,sz*77));
+      foliage.push(new THREE.IcosahedronGeometry(6,0).translate(sx*(221+j*20),5,sz*12));
+    }
+    if(sz>0)for(let j=0;j<13;j++)foliage.push(new THREE.IcosahedronGeometry(8,1).translate(sx*87,6,212+j*16));
+    lantern(x,z,49,16,31,12,4);
+    SAPTA_CROSS.forEach(([a,b],i)=>{
+      const [c,d]=SAPTA_CROSS[(i+1)%SAPTA_CROSS.length];
+      const edge=(t,y,k=22)=>[x+(a+(c-a)*t)*k,y,z-(b+(d-b)*t)*k];
+      beamGeo(edge(0,15),edge(1,15),2.5,mullions);
+      beamGeo(edge(0,16.35),edge(1,16.35),1.26,gold);
+      beamGeo(edge(0,6),edge(1,6),1.12,mullions);
+      const n=Math.ceil(Math.hypot(a-c,b-d)*2.35);
+      for(let j=0;j<n;j++)beamGeo(edge(j/n,.5),edge(j/n,15),.95,gold);
+    });
+    // Vaults fan out from each terminal's central lantern along the four piers.
+    for(let j=0;j<4;j++){
+      const point=(t,s,y)=>[x+t*Math.cos(j*Math.PI/2)-s*Math.sin(j*Math.PI/2),y,z+t*Math.sin(j*Math.PI/2)+s*Math.cos(j*Math.PI/2)];
+      for(let k=0;k<7;k++){
+        const u=46+10*k, v=u+10;
+        for(const d of [-1,1]){
+          const a=point(u,16*d,16.2),b=point(v,16*d,16.2),c=point(v,0,22.8),e=point(u,0,22.8);
+          windowFace(a,b,c,e);beamGeo(a,e,1.5,mullions);beamGeo(a,b,1.7,gold);
+        }
+        beamGeo(point(u,0,23),point(v,0,23),1.4,mullions);
+      }
+    }
+    for(let i=0;i<25;i++){
+      const p=8+i*20;
+      beamGeo([p*sx,.6,522*sz],[p*sx,1.9,522*sz],2.3,lights);
+      beamGeo([522*sx,.6,p*sz],[522*sx,1.9,p*sz],2.3,lights);
+    }
+  }
+  for(let x=-1495;x<1500;x+=28)for(const z of [-720,-1100]){
+    for(const side of [-1,1])beamGeo([x,.4,z+side*31],[x,1.35,z+side*31],2.1,lights);
+    beamGeo([x,.4,z+80],[x,1.35,z+80],1.95,strips);
+  }
+  const panels=new THREE.BufferGeometry();
+  panels.setAttribute('position',new THREE.Float32BufferAttribute(windowPanels,3));panels.computeVertexNormals();
+  put(panels,glass,0,0,0,0,true);
+  merged(gold,bronze);merged(mullions,ivory);merged(foliage,new THREE.MeshLambertMaterial({color:0x508645}));
+  merged(lights,lamp);merged(strips,taxi);
+  const hour=n=>{
+    bronze.emissiveIntensity=.06+1.32*n;glass.emissiveIntensity=.045+.36*n;
+    ivory.emissiveIntensity=.02+.74*n;
+    lamp.color.setHex(0xffcd72).multiplyScalar(.55+3*n);taxi.color.setHex(0x80dfff).multiplyScalar(.5+3.4*n);
+  };
+  hour(0);city.nightHooks.push(hour);
+}
+
+// A level local frame for the stand-alone airport view, in the same units
+// as the other five scale models. Reuse all four terminals and both runways.
+export function airportStudy(){
+  const Q={shadows:true}, T=stdTex(), mats=makeMaterials(T,Q), scene=new THREE.Group();
+  const city={scene,ground:{h:()=>0},T,mats,Q,labels:[],nightHooks:[]};
+  prepareInfraMaterials(city);buildAirport(city,Q);
+  const pivot=new THREE.Group(), group=new THREE.Group();
+  scene.position.set(-AIRPORT.cta[0],0,-AIRPORT.cta[1]);
+  pivot.add(scene);pivot.rotation.y=Math.PI/4;pivot.position.z=22;pivot.scale.setScalar(.098);group.add(pivot);
+  const base=new THREE.Mesh(new THREE.BoxGeometry(303,4,200),new THREE.MeshLambertMaterial({color:0x88a361}));
+  base.position.y=-2.05;base.receiveShadow=true;group.add(base);
+  const road=new THREE.Mesh(new THREE.BoxGeometry(4.6,.08,61.8),new THREE.MeshLambertMaterial({color:0x777c77}));
+  road.position.set(0,.002,69);group.add(road);
+  group.userData.night=n=>{
+    mats.nightMats.forEach(m=>m.emissiveIntensity=m.userData.nightE*n);
+    city.nightHooks.forEach(f=>f(n));
+  };
+  return group;
+}
+
+
 function T_sapPave(city) { return city.T.saptaPave; }
 
 function buildAircraft(city, Q) {
@@ -1846,6 +2028,10 @@ function tourShots(city) {
     { name: 'Solar and wind', sub: 'Clean power for the metro, the trams and the street lights', dur: 11, fn: (t) => { const L = city.labels.find((q) => q.id === 'energy'); const p = L ? L.p : [-2275, 0, 2527], gy = h(p[0], p[2]), a = lerp(185, 235, t) * D2R, r = lerp(430, 330, t); return { p: V(p[0] + Math.sin(a) * r, gy + lerp(110, 70, t), p[2] - Math.cos(a) * r), l: V(p[0], gy + 4, p[2]) }; } },
     { name: 'Hirakhand by night', sub: 'Lit windows, street lights and the Assembly\'s floodlit spire', dur: 13, fn: orbit([0, 0], 1500, 1200, 520, 380, 120, 160, 40), night: true }
   ];
+  for (const lab of city.labels.filter(p=>p.project)) {
+    const [x,y,z]=lab.p,k=lab.k;
+    shots.push({name:lab.name,sub:lab.text,dur:9,fn:orbit([x,z],275*k,210*k,250*k,145*k,206,160,6)});
+  }
   return shots;
 }
 
@@ -1873,7 +2059,7 @@ function mountCity(root, opts = {}) {
   let city = null, controls = null, raf = 0, alive = true, mode = 'tour', cycling = true, showLabels = true, shots = null, shotI = 0, shotT = 0, fly = null, visible = true, last = performance.now();
   const io = 'IntersectionObserver' in window ? new IntersectionObserver((e) => { visible = e[0].isIntersecting; }) : null; io && io.observe(stage);
   const setMode = (m) => { mode = m; modeBtn.textContent = m === 'tour' ? tr('tour', L) : tr('explore', L); modeBtn.setAttribute('aria-pressed', String(m === 'tour')); stage.classList.toggle('hkExploring', m !== 'tour'); if (controls) controls.enabled = m !== 'tour'; if (m === 'tour') { shotT = 0; } else caption.classList.remove('hkShow'); };
-  modeBtn.onclick = () => { if (mode === 'tour') { setMode('explore'); controls.target.copy(city.focus).setY(city.ground.h(city.focus.x, city.focus.z) + 20); } else setMode('tour'); };
+  modeBtn.onclick = () => { if(!city)return; if (mode === 'tour') { setMode('explore'); controls.target.copy(city.focus).setY(city.ground.h(city.focus.x, city.focus.z) + 20); } else setMode('tour'); };
   cycleBtn.onclick = () => { cycling = !cycling; cycleBtn.setAttribute('aria-pressed', String(cycling)); };
   labelBtn.onclick = () => { showLabels = !showLabels; labelBtn.setAttribute('aria-pressed', String(showLabels)); labelsBox.hidden = !showLabels; };
   slider.oninput = () => { cycling = false; cycleBtn.setAttribute('aria-pressed', 'false'); city && city.setHour(+slider.value); };
@@ -1882,17 +2068,17 @@ function mountCity(root, opts = {}) {
   try { const s = localStorage.getItem('koshal-hk-quality'); if (s === 'hi') Object.assign(Q, { low: false, shadows: true, bloom: true, pixelRatio: Math.min(window.devicePixelRatio || 1, 1.75) }); if (s === 'lo') Object.assign(Q, { low: true, shadows: false, bloom: false, pixelRatio: Math.min(window.devicePixelRatio || 1, 1.25) }); } catch (e) {}
   function rebuild() { const keep = { root, opts }; api.destroy(); const n = mountCity(keep.root, keep.opts); Object.assign(api, n); }
 
-  const flyTo = (lab) => {
+  const flyTo = (lab, instant = false) => {
     setMode('explore'); const p = new THREE.Vector3(...lab.p), c = new THREE.Vector3(...(lab.cam || [lab.p[0] + 200, lab.p[1] + 100, lab.p[2] + 200]));
     c.y = Math.max(c.y, city.ground.h(c.x, c.z) + 20);
     const look = p.clone(); look.y = Math.max(city.ground.h(p.x, p.z) + 10, p.y - 60);
-    fly = { t: 0, dur: 2.6, p0: city.camera.position.clone(), p1: c, l0: controls.target.clone(), l1: look };
+    fly = { t: instant ? 2.6 : 0, dur: 2.6, p0: city.camera.position.clone(), p1: c, l0: controls.target.clone(), l1: look };
     showInfo(lab); stage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   };
   function showInfo(lab) { info.querySelectorAll('.hkCard').forEach((c) => c.classList.toggle('hkSel', c.dataset.id === lab.id)); }
 
   function start() {
-    try { city = createCity(canvas, { hour: 16.5, quality: Q, cycle: () => cycling ? (city ? cycleRate(city) : 0) : 0 }); }
+    try { city = createCity(canvas, { hour: 16.5, quality: Q, projects: opts.projects, cycle: () => cycling ? (city ? cycleRate(city) : 0) : 0 }); }
     catch (e) { console.error(e); boot.textContent = tr('noGL', L); return; }
     shots = tourShots(city); { const m = /shot=(\d+)/.exec(location.hash); if (m) shotI = (+m[1]) % shots.length; }
     controls = new OrbitControls(city.camera, canvas); controls.enableDamping = true; controls.dampingFactor = 0.08; controls.maxPolarAngle = 1.48; controls.minDistance = 20; controls.maxDistance = 7500; controls.screenSpacePanning = false; controls.enabled = false;
@@ -1909,7 +2095,12 @@ function mountCity(root, opts = {}) {
     city.labels.filter((l) => !l.id.startsWith('pav') || l.id === 'pav1').forEach((lab) => grid.appendChild(el('article', { class: 'hkCard', 'data-id': lab.id }, el('h3', null, lab.name, lab.or ? el('small', { lang: 'spv' }, lab.or) : null), el('p', null, lab.text), el('button', { type: 'button', class: 'hkBtn hkSmall', onclick: () => flyTo(lab) }, tr('fly', L)))));
     info.appendChild(grid);
     info.appendChild(el('p', { class: 'hkNote' }, 'An interpretive 3D concept built from the master plan on the ', el('a', { href: '#/capital' }, 'Capital page'), ': a civic centre around a public garden, an inner and an outer ring road, twelve boulevards, Central station, the northeast airport, the university and health quarter and the blue-green corridor. Added to it, borrowing the best of cities around the world: a Saptapari-shaped airport with terminals around a loop road, a station with a folded diamond roof, a driverless metro, cable-stayed bridges, a lake cable car, an observation wheel, a ferry ghat for Sambalpur and Sonepur by a proposed canal to the Mahanadi, a smart expressway and solar and wind farms. The ground is the real terrain of the site at 21.055° N, 83.459° E (SRTM elevation from Terrain Tiles on AWS, about 160 m above sea level). Buildings, landmarks and traffic are illustrations, not designs.'));
+    for (const id of [...city.labels.filter(l=>l.project).map(l=>l.id),'airport']){
+      const tile=grid.querySelector('[data-id="'+id+'"]');
+      if(tile&&opts.projects)tile.append(el('button',{type:'button',class:'hkBtn hkSmall hpInspect',onclick:()=>opts.projects.open(id)},L?'୩ଡି ମଡେଲ୍':'View 3D model'));
+    }
     boot.remove(); stage.classList.add('hkReady');
+    opts.projects?.ready(flyTo,city);
     last = performance.now(); loop();
   }
   function cycleRate(c) { const e = c.sunInfo ? c.sunInfo.e : 30; return e < -6 ? 0.3 : e < 14 ? 0.055 : 0.1; }
@@ -1917,14 +2108,14 @@ function mountCity(root, opts = {}) {
   function loop() {
     if (!alive) return; raf = requestAnimationFrame(loop);
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!visible || document.hidden) return;
+    if (!visible || document.hidden || root.hidden) return;
     city.update(dt);
     const cam = city.camera;
     if (mode === 'tour') {
       const s = shots[shotI]; shotT += dt; const t = clamp(shotT / s.dur, 0, 1); const r = s.fn(t);
       cam.position.copy(r.p); cam.lookAt(r.l); city.focus.copy(r.l);
       const fo = 0.7; fade.style.opacity = String(Math.max(0, 1 - shotT / fo, 1 - (s.dur - shotT) / fo));
-      if (shotT < 0.05) { caption.innerHTML = ''; caption.append(el('strong', null, s.name), el('span', null, s.sub)); caption.classList.add('hkShow'); if (s.night && city.night < 0.5 && cycling) city.setHour(20.6); }
+      if (shotT <= dt) { caption.innerHTML = ''; caption.append(el('strong', null, s.name), el('span', null, s.sub)); caption.classList.add('hkShow'); if (s.night && city.night < 0.5 && cycling) city.setHour(20.6); }
       if (shotT > s.dur - 1.6) caption.classList.remove('hkShow');
       if (shotT >= s.dur) { shotI = (shotI + 1) % shots.length; shotT = 0; }
     } else {

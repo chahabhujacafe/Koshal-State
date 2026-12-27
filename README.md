@@ -6,6 +6,8 @@ It is a static site. Open `index.html` through any web server, or publish the re
 
 ## What's new
 
+- **Hirakhand City projects** (`#/hirakhand`) adds five proposed sites to the city tour and a close-up of the international airport. Open `#/hirakhand?project=airport` for the Saptapari terminals in daylight or at night. The other project keys are `university`, `sports`, `research`, `garden` and `malls`. Each has an interactive model and an AI aerial illustration. The airport aerial is rendered from the model. Locations and architecture are illustrative.
+
 - **Koshal universities** (`#/campuses`) presents the twelve proposed campuses and three research centres. Each site has an original AI aerial illustration and a schematic three.js model with five selectable landmarks. The layouts illustrate ideas for the proposed institutions. The regional markers locate towns, not surveyed building plots.
 - **Campus photographs** (`#/campuses?view=existing`) lists four existing higher education institutions and five MBBS colleges. The gallery links to each image source. See `LICENSES-THIRD-PARTY.txt` for credits and [OJEE medical counselling](https://ojee.nic.in/couselling-for-mbbs_bds_courses/) for the admissions lists used to identify medical colleges.
 - Browse district locations at `#/campuses?view=map` or `#/geomap?layer=campuses`. The statewide terrain layer groups Burla, Basantpur and Sambalpur in one marker. The 2D map shows them separately. District pages link to the relevant plans and existing campuses.
@@ -52,6 +54,7 @@ assets/js/extras.js        atlas, 3D page and home band
 assets/js/landmarks3d.js   the 3D models (three.js)
 assets/js/geomap3d.js      the 3D terrain map (three.js)
 assets/js/hirakhand3d.js   Hirakhand City in 3D and the Hira Rush game (three.js)
+assets/js/hirakhand-projects.js   Project geometry, locations and close-up views
 assets/data/hirakhand-dem.js  terrain of the capital site (SRTM via Terrain Tiles on AWS)
 assets/data/terrain-etopo.js  built-in ETOPO1 elevation grid and river lines
 assets/vendor/three/       three.js r170 (MIT licence); addons/postfx.js merges its post-processing passes
