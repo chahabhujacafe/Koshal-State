@@ -1,0 +1,6 @@
+{
+  "name": "koshal-tools",
+  "private": true,
+  "description": "Build tools for the Koshal site. Only needed to regenerate the search-engine pages (node tools/prerender.cjs).",
+  "devDependencies": { "jsdom": "^26.1.0" }
+}

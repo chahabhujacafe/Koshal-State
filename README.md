@@ -2,7 +2,7 @@
 
 An independent, bilingual (English and Sambalpuri) portal for the proposed state of Koshal in western Odisha: history, culture, the eleven districts, the Hirakhand City plan, public service guides, a tourist atlas and 3D landmarks.
 
-It is a static site. Open `index.html` through any web server, or publish the repository with GitHub Pages (Settings → Pages → Deploy from branch → `main`, folder `/`). Pages use hash links such as `#/places`, so no server rules are needed.
+It is a static site. Open `index.html` through any web server, or publish the repository with GitHub Pages (Settings → Pages → Deploy from branch → `main`, folder `/`). The portal moves between pages with hash links such as `#/places`. Every page also has a real address for search engines (for example `places/` or `districts/sambalpur/`), so no server rules are needed.
 
 ## What's new
 
@@ -26,6 +26,16 @@ It is a static site. Open `index.html` through any web server, or publish the re
 - **Speed**: the 6.8 MB single file is now split into cached files. Fonts, images and scripts load separately, images are recompressed and decoded asynchronously, the 3D engine loads only on the 3D page, and the original Kosal 10D page loads only when opened. A first visit now downloads about 1 MB of code, styles and fonts before images (much less once the server compresses it), instead of 6.8 MB.
 - English and Sambalpuri labels on the new pages follow the same language switch as the photo history.
 
+## Search engines
+
+Search engines can't read pages that JavaScript draws, and they treat every `#/` link as the same page. `tools/prerender.cjs` fixes that: it opens the portal in a simulated browser, visits every page and writes a real page for each one (`capital/index.html`, `districts/sambalpur/index.html` and so on, 63 in all), with the page's text, its own title and description, a canonical link, social preview tags and structured data (schema.org WebSite, WebPage and BreadcrumbList). It also writes `sitemap.xml`, `robots.txt`, `404.html` (which sends unknown addresses to the matching portal page) and the home page text into `index.html`, between `<!-- seo:start -->` and `<!-- prerender:start -->` marker comments.
+
+Visitors who open one of these pages get the live portal, which takes over and shows the same page. Old hash links such as `#/capital` keep working.
+
+- The site's address is set in one place, `tools/site-config.json` (`origin` and `basePath`). To move the site to a custom domain or another GitHub account, change those two values and run the script again. `googleSiteVerification` takes the code from Google Search Console's HTML tag method; `descriptions` overrides the summary of any page.
+- Run it after changing any page: `cd tools && npm install` (once), then `node tools/prerender.cjs` from the repository folder. It takes about a minute.
+- `robots.txt` only counts at the root of a domain, so it starts to matter once the site has its own domain. Until then, submit `sitemap.xml` in Google Search Console.
+
 ## Folder layout
 
 ```
@@ -47,7 +57,10 @@ assets/data/terrain-etopo.js  built-in ETOPO1 elevation grid and river lines
 assets/vendor/three/       three.js r170 (MIT licence); addons/postfx.js merges its post-processing passes
 assets/img, assets/fonts   images and fonts
 dist/Koshal.html           the whole site in one file, for sharing offline
-tools/                     scripts to rebuild app.js and dist/Koshal.html
+tools/                     scripts to rebuild app.js, dist/Koshal.html and the search-engine pages
+tools/site-config.json     the site's public address and search settings
+sitemap.xml, robots.txt    for search engines (written by tools/prerender.cjs)
+<page>/index.html          one page per portal page, for search engines (written by tools/prerender.cjs)
 ```
 
 ## Editing places

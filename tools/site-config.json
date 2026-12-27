@@ -1,0 +1,25 @@
+{
+  "_comment": "The site's public address. To move the site (a custom domain or a new GitHub account), change origin and basePath here, then run: node tools/prerender.cjs",
+  "origin": "https://chahabhujacafe.github.io",
+  "basePath": "/Koshal-State/",
+  "siteName": "Koshal",
+  "alternateNames": [
+    "Koshal State",
+    "Kosal",
+    "Koshal Rajya",
+    "Proposed Koshal state"
+  ],
+  "homeTitle": "Koshal State | Proposed state portal for western Odisha",
+  "homeDescription": "Koshal State: the history, culture and eleven districts of western Odisha, places to visit, 3D landmarks, the Hirakhand City capital plan and public service guides. An independent proposal for a new state in eastern India.",
+  "language": "en-IN",
+  "image": "assets/img/mahanadi.webp",
+  "skipRoutes": [
+    "/story/original",
+    "/search"
+  ],
+  "descriptions": {
+    "/campuses": "Proposed universities and research centres for Koshal: twelve campus plans with 3D models, campus maps by district, and photographs of existing colleges and medical colleges.",
+    "/capital": "Hirakhand City, the proposed capital of Koshal where Balangir, Bargarh and Subarnapur meet: the master plan, ring roads, civic centre, station and airport, with a 3D city tour."
+  },
+  "districtDescription": "{name} district, Koshal (western Odisha). {desc}"
+}

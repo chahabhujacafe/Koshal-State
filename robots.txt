@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://chahabhujacafe.github.io/Koshal-State/sitemap.xml
