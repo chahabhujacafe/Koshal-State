@@ -1290,13 +1290,17 @@ function buildNeighbourhoods(city, Q) {
     const y = h(x, z) - 0.2 + yOff, fh = isOff ? 3.9 : 3.2, H = floors * fh + 0.6;
     const acc = isOff ? off : res, tint = isOff ? offTints[(rnd() * offTints.length) | 0] : resTints[(rnd() * resTints.length) | 0];
     const green = !isOff && rnd() < 0.2;
-    acc.box(x, y, z, w, d, H, ry, tint, { sx: 4, sy: fh, u0: Math.floor(rnd() * 16), v0: Math.floor(rnd() * 16), topAcc: roof, topCol: green ? [0.36, 0.55, 0.26] : roofTint[(rnd() * 3) | 0], tx: 8 });
+    const facadeOptions={ sx: 4, sy: fh, u0: Math.floor(rnd() * 16), v0: Math.floor(rnd() * 16), topAcc: roof, topCol: green ? [0.36, 0.55, 0.26] : roofTint[(rnd() * 3) | 0], tx: 8 };
+    const hasTank=rnd()<.7,hasSolar=rnd()<.45;
+    // Consume the original draws even when the gallery replaces this lot.
+    if(city.inGallery(x,z,Math.hypot(w,d)*.5)||crossCorridor(x,z,Math.hypot(w,d)*.5))return;
+    acc.box(x, y, z, w, d, H, ry, tint, facadeOptions);
     // rooftop: lift room, water tank, sometimes solar panels
     const c = Math.cos(ry), s = Math.sin(ry);
     const lp = (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c];
     const [ax, az] = lp(w * 0.18, -d * 0.2); roof.box(ax, y + H, az, Math.min(6, w * 0.4), Math.min(7, d * 0.3), 3.2, ry, roofTint[0], { sx: 4, sy: 4 });
-    if (rnd() < 0.7) { const [bx, bz] = lp(-w * 0.25, d * 0.28); roof.box(bx, y + H, bz, 2.6, 2.6, 2.2, ry, [0.25, 0.27, 0.3], { sx: 4, sy: 4 }); }
-    if (rnd() < 0.45) { const [sx2, sz2] = lp(-w * 0.1, -d * 0.05); solar.box(sx2, y + H + 0.5, sz2, w * 0.5, d * 0.35, 0.15, ry, [1, 1, 1], { walls: false, tx: 3 }); }
+    if (hasTank) { const [bx, bz] = lp(-w * 0.25, d * 0.28); roof.box(bx, y + H, bz, 2.6, 2.6, 2.2, ry, [0.25, 0.27, 0.3], { sx: 4, sy: 4 }); }
+    if (hasSolar) { const [sx2, sz2] = lp(-w * 0.1, -d * 0.05); solar.box(sx2, y + H + 0.5, sz2, w * 0.5, d * 0.35, 0.15, ry, [1, 1, 1], { walls: false, tx: 3 }); }
     // Keep the same footprints and random stream. Apartment blocks alternate
     // between shaded loggias, garden terraces and projecting end bays. The
     // office quarter uses vertical metalwork and stepped parapets.
@@ -2827,7 +2831,7 @@ function buildVegetation(city, Q) {
   city.reserved.forEach(([x, z, r]) => stampDisk(x, z, r + 4));
   const masked = (x, z) => { const c = Math.floor((x + EXT) / CELL), r = Math.floor((z + EXT) / CELL); return c < 0 || r < 0 || c >= NM || r >= NM || mask[r * NM + c] === 1; };
   const free = (x, z, m = 3) => {
-    if (masked(x, z)||city.inCircuit?.(x,z,m)) return false;
+    if (masked(x, z)||crossCorridor(x,z,m)||city.inCircuit?.(x,z,m)) return false;
     const r = Math.hypot(x, z), th = bearingOf(x, z);
     for (const g of RINGS) if (Math.abs(r - g.r) < g.w / 2 + m) return false;
     if (r > R.inner - 20 && r < R.outer + 20 && Math.abs(angDiff(th, Math.round(th / 30) * 30)) * D2R * r < BLVD_W / 2 + m) return false;
@@ -3912,7 +3916,7 @@ function buildCampusFill(city, Q) {
 function buildTrees(city, Q) {
   const { scene, ground, rnd } = city, h = ground.h, list = { round: [], tall: [], wide: [], palm: [] };
   const free = (x, z, m = 2) => !onRoad(x, z, m) && !inWater(x, z, -6) && !city.blocked(x, z, 1, { trees: true });
-  const put = (kind, x, z, s) => !city.inPavilion?.(x,z,5)&&!inLake(x,z,4) && list[kind].push([x, z, s]);
+  const put = (kind, x, z, s) => !crossCorridor(x,z,4)&&!city.inPavilion?.(x,z,5)&&!inLake(x,z,4) && list[kind].push([x, z, s]);
   const greens = ['#4d7a35', '#5b8a3a', '#3f6e30', '#6a9440', '#557f2e', '#7a9a45', '#45703a'].map((c) => new THREE.Color(c));
   for(const pts of city.access){
     const F=frames(pts,false);
@@ -4056,6 +4060,7 @@ function createCity(canvas, opts = {}) {
   city.reserve = (x, z, r) => city.reserved.push([x, z, r]);
   city.blocked = (x, z, rad, o = {}) => {
     const r = Math.hypot(x, z);
+    if (o.campus&&crossCorridor(x,z,rad))return true;
     if (city.inPavilion?.(x,z,rad)||city.onAccess(x,z,14+rad)||city.inCircuit?.(x,z,rad)) return true;
     if (RT && distToPolyline(x, z, RT) < 15 + rad) return true;
     if (!o.trees && !o.noRoad && onRoad(x, z, Math.max(3, rad * 0.75))) return true;
@@ -4732,7 +4737,219 @@ function metroGeometry() {
   const parts = []; for (let i = 0; i < 4; i++) { const b = new THREE.BoxGeometry(2.9, 3.4, 15); b.translate(0, 2.0, (i - 1.5) * 15.6); parts.push(colorize(b, [0.95, 0.96, 0.96])); const w = new THREE.BoxGeometry(2.95, 1.0, 14.2); w.translate(0, 2.5, (i - 1.5) * 15.6); parts.push(colorize(w, [0.06, 0.1, 0.12])); const s = new THREE.BoxGeometry(2.96, 0.5, 15); s.translate(0, 1.2, (i - 1.5) * 15.6); parts.push(colorize(s, [0.1, 0.35, 0.3])); const g2 = new THREE.BoxGeometry(2.97, 0.18, 15); g2.translate(0, 1.55, (i - 1.5) * 15.6); parts.push(colorize(g2, [0.71, 0.5, 0.15])); }
   return mergeGeometries(parts.map((g) => g.toNonIndexed()));
 }
+// Two independent through lines beside the cardinal boulevards. The offset
+// leaves the traffic lanes and ceremonial axis open. The bores cross at
+// different depths beneath the Assembly grounds.
+function crossCorridor(x,z,pad=0){
+  return (Math.abs(x+32)<13+pad&&Math.abs(z)>720-pad&&Math.abs(z)<1195+pad)||
+    (Math.abs(z+32)<13+pad&&Math.abs(x)>720-pad&&Math.abs(x)<1195+pad);
+}
+function crossMetro(city){
+  const h=city.ground.h,lines=city.crossLines=[];
+  for(const east of [true,false]){
+    const colour=hex(east?'#057bff':'#ff6510'),navy=hex('#102a41'),pearl=hex('#fffaed'),steel=hex('#839bac');
+    const world=(d,u=0)=>east?[d,-32-u]:[-32+u,d];
+    const ground=d=>h(...world(d));
+    // Smooth vertical curves join the stations, ramps and underground runs.
+    const profile=[[0,east?-18:-30],[545,east?-17:-24],[715,-6.8],[765,2],[810,9],[895,16],[1030,25],[1190,25]];
+    const levels=profile.map(([r,y],i)=>[r,y,i===0||i>=6?0:(profile[i+1][1]-profile[i-1][1])/(profile[i+1][0]-profile[i-1][0])]);
+    function height(d){
+      const r=Math.min(1190,Math.abs(d));
+      let i=1;while(levels[i][0]<r)i++;
+      const [a,b,m]=levels[i-1],[x,y,n]=levels[i],L=x-a,t=(r-a)/L;
+      return ground(d)+lerp(b,y,t*t*(3-2*t))+L*t*(1-t)*((1-t)*m-t*n);
+    }
+    const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.55,side:THREE.DoubleSide});
+    const glow=new THREE.MeshStandardMaterial({vertexColors:true,emissive:east?0x006dff:0xff5700,side:THREE.DoubleSide});
+    city.nightHooks.push(n=>glow.emissiveIntensity=.29+1.2*n);
+    const stone=new Acc(),lit=new Acc(),glass=new Acc(),xy=[[0,0],[1,0],[1,1],[0,1]];
+    function box(acc,d,u,b,w,H,length,col){
+      const [x,z]=world(d,u);
+      acc.box(x,b,z,w,length,H,east?Math.PI/2:0,col,{sx:3,sy:4});
+    }
+    for(const side of [-1,1]){
+      const start=side*765,deck=height(start),g=ground(start);
+      for(let s=721;s<1189;s+=4){
+        const a=s*side,b=(s+4)*side,A=height(a),B=height(b);
+        function band(acc,u0,v0,u1,v1,col){
+          const P=(d,u,y)=>{const [x,z]=world(d,u);return [x,(d===a?A:B)+y,z]};
+          acc.quad(P(a,u0,v0),P(b,u0,v0),P(b,u1,v1),P(a,u1,v1),xy,col);
+        }
+        band(stone,5,0,-5,0,steel);band(stone,-5,-1.65,5,-1.65,steel);
+        for(const sign of [-1,1]){
+          band(stone,sign*5,-1.65,sign*5,.56,pearl);
+          band(lit,sign*5.03,-.75,sign*5.03,.28,colour);
+          band(lit,sign*5,.56,sign*4.38,.56,colour);
+          for(const rail of [1.65,3.05])band(stone,sign*rail+.12,.09,sign*rail-.12,.09,navy);
+        }
+        if(s>=809&&(s-809)%32===0){
+          const [x,z]=world(a);
+          if(!onRoad(x,z,6)&&!inWater(x,z,-6)&&distToPolyline(x,z,BULLET())>13&&distToPolyline(x,z,AIRRAIL())>10){
+            box(stone,a,0,ground(a)-1,2.85,A-ground(a),3.3,steel);
+            box(stone,a,0,A-3,9,1.4,3,pearl);
+          }
+        }
+      }
+      // A turf-covered cut-and-cover entrance, with a coloured lip on the
+      // departing and arriving track. Cars roll below grade within the hood.
+      const P=(d,u,v)=>{const [x,z]=world(side*d,u);return [x,ground(side*d)+v,z]};
+      for(let s=729;s<765;s+=3){
+        const profileAt=d=>.55+8.4*(d-729)/36;
+        const a=profileAt(s),b=profileAt(s+3);
+        const quad=(l,r,p,q,m,n,c)=>stone.quad(P(s,l,p),P(s+3,l,q),P(s+3,r,n),P(s,r,m),xy,c);
+        quad(-9,9,a,b,a,b,hex('#578549'));
+        for(const t of [-1,1]){
+          quad(9*t,9*t,-1,-1,a,b,steel);
+          quad(9*t,7*t,a+.22,b+.22,a+.22,b+.22,pearl);
+        }
+      }
+      box(stone,side*756,0,g-3,15,10,1,navy);
+      for(const t of [-1,1]){
+        box(stone,start,t*7.4,g-.6,3.2,9.2,4,pearl);
+        box(lit,start+side*2.2,t*6.45,g+.1,1,8.4,.45,colour);
+      }
+      box(stone,start,0,deck+5.5,19,1.92,5,pearl);
+      box(lit,start+side*2.65,0,deck+5.55,19,1.4,.42,colour);
+      // Paired terminal platforms, stair towers and matching passenger shelters.
+      const end=side*1140,Y=height(end);
+      for(const t of [-1,1]){
+        box(stone,end,t*6.7,Y-.54,5,.96,92,pearl);
+        box(glass,end,t*10,Y-26,4,32,12,pearl);
+        box(lit,end,t*6.8,Y+5.7,6,.48,92,colour);
+        for(let j=-40;j<=40;j+=10)box(stone,end+j,t*8,Y,.34,5.8,.35,steel);
+      }
+      box(stone,1188*side,0,height(1188*side),10,1,.8,navy);
+    }
+    for(const [acc,m] of [[stone,mat],[lit,glow],[glass,city.mats.officeFacade]])addMesh(city,acc.geometry(),m);
+    const car=new Acc();
+    const part=(u,b,d,w,H,L,col)=>car.box(u,b,d,w,L,H,0,col);
+    part(0,.29,0,3.38,3.67,16.4,colour);part(0,.13,0,2.91,.44,16,navy);
+    part(0,3.96,0,2.38,.16,11,colour);
+    for(const t of [-1,1]){
+      part(0,1.76,8.22*t,3.14,1.72,.12,navy);
+      part(0,.97,8.26*t,2.9,.29,.16,pearl);
+      part(t*1.7,1.32,0,.07,.29,16.35,pearl);
+      for(let j=-4;j<=4;j++){
+        const door=Math.abs(j)===3;
+        part(t*1.72,door?.62:1.85,j*1.76,.07,door?2.85:1.42,1.54,door?pearl:navy);
+        if(door)part(t*1.78,1.88,j*1.76,.06,1.32,1.2,navy);
+      }
+    }
+    const cars=new THREE.InstancedMesh(car.geometry(),city.mats.train,8);
+    cars.frustumCulled=false;cars.castShadow=city.Q.shadows;city.scene.add(cars);
+    const obj=new THREE.Object3D(),v=new THREE.Vector3();
+    const line={east,world,height,phase:east?.39:2.65};
+    function run(){
+      for(let j=0;j<2;j++)for(let i=0;i<4;i++){
+        const d=-1140*Math.cos(line.phase+j*Math.PI)+(i-1.5)*17.2;
+        const [x,z]=world(d,j?2.35:-2.35),[a,b]=world(d+4,j?2.35:-2.35);
+        obj.position.set(x,height(d)+.13,z);
+        obj.lookAt(v.set(a,height(d+4)+.13,b));obj.updateMatrix();
+        cars.setMatrixAt(4*j+i,obj.matrix);
+      }
+      cars.instanceMatrix.needsUpdate=true;
+    }
+    // During a guided crossing, advance this same shuttle in time-lapse.
+    // Free exploration picks up at the current position without a jump.
+    line.follow=t=>{line.phase=lerp(.35,Math.PI-.35,t);run();return -1140*Math.cos(line.phase)};
+    city.movers.push(dt=>{line.phase=(line.phase+dt*.021)%TAU;run()});
+    lines.push(line);run();
+  }
+}
+
+// Local +u follows increasing bearing, +v points inward from the southeast
+// metro station. The long edge bows over the track towards the 150° junction.
+function metroGallery(city){
+  const h=city.ground.h,k=Math.SQRT1_2;
+  const at=(u,v)=>[k*(1070-v-u),k*(1070-v+u)];
+  const outline=[],court=[];
+  function point(x,z,a,b){outline.push([x,z]);court.push([a,b])}
+  for(let i=0;i<=28;i++){
+    const t=i/28;
+    point(-108+424*t,2+32*t-52*Math.sin(t*Math.PI),-26+230*t,12+15*t-18*Math.sin(t*Math.PI));
+  }
+  point(293,52,187,31);point(232,65,148,36);point(156,72,107,41);
+  point(148,75,96,45);point(148,81,99,54);
+  point(164,138,117,93);point(166,168,121,120);
+  point(157,204,118,140);point(139,210,115,142);
+  for(let i=1;i<15;i++){
+    const t=i/15;
+    point(139-247*t,210-208*t-39*Math.sin(t*Math.PI),115-141*t,142-130*t-18*Math.sin(t*Math.PI));
+  }
+  const loop=f=>outline.map(([x,z],i)=>[lerp(x,court[i][0],f),lerp(z,court[i][1],f)]);
+  const outer=loop(0),inner=loop(1);
+  const inside=(u,v)=>{
+    let hit=false;
+    for(let i=0,j=outer.length-1;i<outer.length;j=i++){
+      const [a,b]=outer[i],[c,d]=outer[j];
+      if((b>v)!==(d>v)&&u<(c-a)*(v-b)/(d-b)+a)hit=!hit;
+    }
+    return hit;
+  };
+  city.inGallery=(x,z,r)=>{
+    const u=(z-x)*k,v=1070-(x+z)*k;
+    if(v< -70-r||v>232+r||Math.abs(u)>415+r)return false;
+    return inside(u,v)||distToPolyline(u,v,outer.concat([outer[0]]))<r+13;
+  };
+  let top=-Infinity;
+  for(let u=-405;u<=405;u+=15)for(let v=-60;v<=220;v+=15)
+    if(inside(u,v))top=Math.max(top,h(...at(u,v)));
+  const base=top+24,roof=base+27,group=new THREE.Group();
+  group.position.set(1070*k,0,1070*k);group.rotation.y=-3*Math.PI/4;city.scene.add(group);
+  const ivory=new THREE.MeshStandardMaterial({color:0xfff6d7,emissive:0xffdd9e,roughness:.45});
+  const glass=new THREE.MeshStandardMaterial({color:0x136481,metalness:.58,roughness:.18,emissive:0x3d99bb});
+  const dark=new THREE.MeshStandardMaterial({color:0x163340,roughness:.31,metalness:.4});
+  const gold=new THREE.MeshStandardMaterial({color:0xd99b52,metalness:.52,roughness:.35,emissive:0xffae51});
+  city.nightHooks.push(n=>{ivory.emissiveIntensity=.13+n*.88;glass.emissiveIntensity=.06+n*.45;gold.emissiveIntensity=.12+n*1.6});
+  function path(points){
+    const p=new THREE.Shape();points.forEach(([u,v],i)=>i?p.lineTo(u,-v):p.moveTo(u,-v));p.closePath();return p;
+  }
+  function band(f,g,b,H,mat){
+    const p=path(loop(f));p.holes.push(path(loop(g).reverse()));
+    const geom=new THREE.ExtrudeGeometry(p,{depth:H,bevelEnabled:false}).rotateX(-Math.PI/2);
+    const mesh=new THREE.Mesh(geom,mat);mesh.position.y=b;
+    mesh.castShadow=mesh.receiveShadow=city.Q.shadows;group.add(mesh);
+  }
+  band(0,1,base,1.9,dark);band(.04,.96,base+1.9,25,glass);
+  for(let i=1;i<=4;i++)band(.005,.995,base+i*6.4,1.05,ivory);
+  band(0,1,roof,1.4,ivory);
+  band(.41,.59,roof+1.4,.62,glass);
+  for(const f of [.05,.39,.6,.93])band(f,f+.016,roof+1.42,.34,gold);
+  const trim=new Acc(),cores=new Acc(),lit=new Acc();
+  const white=hex('#fff4db'),bronze=hex('#c98944'),blue=hex('#90cfe0');
+  for(const f of [.035,.965,.5]){
+    const pts=loop(f);
+    pts.forEach(([x,z],i)=>{
+      const [X,Z]=pts[(i+1)%pts.length],length=Math.hypot(X-x,Z-z);
+      const n=Math.ceil(length/7),angle=-Math.atan2(Z-z,X-x);
+      for(let j=0;j<n;j++){
+        const u=lerp(x,X,j/n),v=lerp(z,Z,j/n);
+        if(f!==.5){
+          trim.box(u,base+1.8,v,.54,1.08,25,angle,j%4?bronze:white);
+          continue;
+        }
+        trim.box(u,roof+2.04,v,.32,7.6,.15,angle,white);
+        if(j%6||length<7)continue;
+        const [a,b]=at(u,v),y=h(a,b)-.8;
+        if(inWater(a,b,-6)||onRoad(a,b,12)||distToPolyline(a,b,BULLET())<19||distToPolyline(a,b,AIRRAIL())<15||Math.abs(Math.hypot(a,b)-R.l3)<23)continue;
+        const w=i%4?5:12;
+        cores.box(u,y,v,w,w,base-y+.25,angle,blue,{sx:3.8,sy:4.3});
+        trim.box(u,base-2,v,w+4,w+4,2,angle,white);
+        if(w>10)lit.box(u,y+5,v,w+5,w+5,1,angle,white);
+      }
+    });
+  }
+  // Station lifts flank the existing platform without touching the rails.
+  for(const u of [-26,26])cores.box(u,h(...at(u,-14)),-14,8,9,base+2-h(...at(u,-14)),0,blue,{sx:4,sy:4});
+  for(const [acc,m] of [[trim,city.mats.stoneV],[cores,city.mats.officeFacade],[lit,gold]]){
+    if(!acc.count)continue;
+    const mesh=new THREE.Mesh(acc.geometry(),m);mesh.castShadow=mesh.receiveShadow=city.Q.shadows;group.add(mesh);
+  }
+  city.galleryView=(u,b,v)=>{const [x,z]=at(u,v);return new THREE.Vector3(x,roof+b,z)};
+}
+
 function buildMetro(city, Q) {
+  metroGallery(city);crossMetro(city);
   const { scene, ground, mats: M } = city, h = ground.h, r = R.l3, H = 11, W = 9.6, pts = ringPts(r, 6);
   const deckTex = canvasTex(128, 256, (g) => { g.fillStyle = '#8f8b84'; g.fillRect(0, 0, 128, 256); speckle(g, 128, 256, 2500, ['#7c7871', '#a19d95'], 2, rng(4)); const px = 128 / W; [2.4, 7.2].forEach((c) => { g.fillStyle = '#5b4d40'; for (let y = 0; y < 256; y += 10) g.fillRect((c - 1.2) * px, y, 2.4 * px, 4); g.fillStyle = '#d6d8da'; [-0.72, 0.72].forEach((o) => g.fillRect((c + o) * px - 1, 0, 2, 256)); }); });
   const top = ribbon(pts, true, -W / 2, W / 2, (x, z) => h(x, z) + H, 0, 8, { across: 2 });
@@ -5042,6 +5259,11 @@ function tourShots(city,L) {
     { name: 'Hira Tower', sub: 'A diamond crown beside Central station', dur: 12, fn: (t) => { const c = HIRA_TOWER, a = lerp(120, 200, t) * D2R, gy = h(c[0], c[1]); return { p: V(c[0] + Math.sin(a) * 210, gy + lerp(40, 330, ease(t)), c[1] - Math.cos(a) * 210), l: V(c[0], gy + lerp(120, 250, t), c[1]) }; } },
     { name: 'Central station', sub: 'A field of folded white diamonds over the concourse, each with a Saptapari skylight', dur: 13, fn: (t) => { const SI = stationInfo(), c = SI.world(0, 0), a = lerp(200, 290, t) * D2R, gy = h(c[0], c[1]), r = lerp(420, 300, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(150, 95, ease(t)), c[1] - Math.cos(a) * r), l: V(c[0], gy + 18, c[1]) }; } },
     { name: 'The bullet train', sub: 'From Bhawanipatna to Sundargarh, stopping at Central station', dur: 10, fn: (t) => { const p = city.trackers.bullet(), yaw = p.userData.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 90 + fz * 60, p.y + 28, p.z - fz * 90 - fx * 60), l: V(p.x + fx * 40, p.y, p.z + fz * 40) }; } },
+    { id:'metro', name:L?'ସହର୍ ମେଟ୍ରୋ':'City metro', sub:'', dur:16, fn:t=>{
+      const q=ease(smooth(.28,1,t)),pos=city.galleryView;
+      const k=clamp(1.28/city.camera.aspect,1,2.65);
+      return {p:pos(99-320*q,lerp(450,167,q)*k,65+lerp(8,277,q)*k),l:pos(99,0,lerp(65,25,q))};
+    }},
     { name: 'City metro', sub: 'A driverless elevated loop on the third ring road', dur: 11, fn: (t) => { const p = city.trackers.metro(), yaw = p.userData.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 70 - fz * 40, p.y + 22, p.z - fz * 70 + fx * 40), l: V(p.x + fx * 30, p.y, p.z + fz * 30) }; } },
     { name: 'The blue-green corridor', sub: 'Ponds, a lake and a planted channel hold monsoon water on the lowest ground', dur: 13, fn: (t) => { const s = lerp(0.22, 0.6, t) * CP.len; CP.at(s, tmp); const x = tmp[0], z = tmp[1], fx = tmp[2], fz = tmp[3]; CP.at(s + 160, tmp); return { p: V(x - fz * 30, h(x, z) + 26, z + fx * 30), l: V(tmp[0], h(tmp[0], tmp[1]) + 4, tmp[1]) }; } },
     { name: 'Hirakhand Eye and the ferry ghat', sub: 'An observation wheel on the riverfront, and catamarans for Sambalpur and Sonepur', dur: 13, fn: (t) => { const w = city.wheelPos || [0, 0, 0], F = city.labels.find((q) => q.id === 'ferry'), g = F ? F.p : w, c = [(w[0] + g[0]) / 2, (w[2] + g[2]) / 2], gy = h(c[0], c[1]), a = lerp(140, 200, t) * D2R, r = lerp(470, 400, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(95, 120, t), c[1] - Math.cos(a) * r), l: V(c[0], gy + 35, c[1]) }; } },
@@ -5224,6 +5446,17 @@ function tourShots(city,L) {
       const a=69+10*t,[x,z]=polar(455,a),[tx,tz]=polar(453,a+2.45);
       return {p:V(x,h(x,z)+lerp(8,2.9,ease(t)),z),l:V(tx,h(tx,tz)+1.65,tz)};
     }};
+  const metroIndex=shots.findIndex(s=>s.id==='metro');
+  shots.splice(metroIndex+1,0,...city.crossLines.map(line=>({
+    id:line.east?'eastwest':'northsouth',
+    name:line.east?(L?'ପୂର୍ବ ପଶ୍ଚିମ ମେଟ୍ରୋ':'East–west metro'):(L?'ଉତ୍ତର ଦକ୍ଷିଣ ମେଟ୍ରୋ':'North–south metro'),
+    sub:L?'ବିଧାନସଭା ତଲେ ସୁଡ଼ଙ୍ଗ୍':(line.east?'Blue line':'Orange line')+' · Time-lapse through the tunnel beneath the Assembly',
+    dur:22,fn:t=>{
+      const d=line.follow(t),f=1-smooth(480,820,Math.abs(d)),k=Math.sqrt(framing());
+      const [x,z]=line.world(d),[a,b]=line.world(d-lerp(93,190,f)*k,lerp(28,258,f)*k);
+      return {p:V(a,h(x,z)+lerp(86,430,f)*k,b),l:V(x,h(x,z)+lerp(14,42,f),z)};
+    }
+  })));
   const pavilion=city.pavilionShot?[city.pavilionShot(L)]:[];
   return [overview,front,...landmarks,marina,woods,lake,eye,beach,terminal,...visits,fields,...neighbours,gardens,...pavilion,...shots.filter(s=>s!==overview&&s!==terminal&&s.id!=='townships')];
 
