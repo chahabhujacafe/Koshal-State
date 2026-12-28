@@ -1391,7 +1391,7 @@ function glassDistrict(city){
   return {group,tower,finish};
 }
 
-// A rectangular tower on a front-row plot of the existing skyline. Everything
+// A rectangular tower on the outer arc of the lakefront skyline. Everything
 // is attached to the reflection group before its mirror scene is prepared.
 function buildCuboid(city,district,x,z,ground){
   const y=ground+16.8,H=173,W=43,D=35;
@@ -1436,7 +1436,7 @@ function buildCuboid(city,district,x,z,ground){
   add(glazing,city.mats.officeFacade);add(frame,city.mats.stoneV);add(bronze,trim);add(strips,edge);
   city.cuboid={x,z,y,H};
   city.labels.push({id:'cuboid',name:'Lakefront Cuboid',or:'ହ୍ରଦ କୂଲର୍ ଟାୱାର୍',p:[x,y+H+9,z],
-    cam:[x+150,y+143,z-267],text:'A rectangular glass tower with limestone corners, bronze screens and a flat roof overlooks the promenade. The diamond pattern draws on local weaving.'});
+    cam:[x+150,y+143,z+267],text:'A rectangular glass tower with limestone corners, bronze screens and a flat roof overlooks the promenade. The diamond pattern draws on local weaving.'});
 }
 
 // The Hira Spire: an original centrepiece for the lakefront. Three blades twist
@@ -4719,7 +4719,7 @@ function tourShots(city,L) {
     landmarks.push({id:'cuboid',name:L?'ହ୍ରଦ କୂଲର୍ ଟାୱାର୍':'Lakefront Cuboid',sub:L?'କାଚ ଆର୍ କଂସାର୍ ହୀରା ନକ୍ସା':'Bronze diamonds frame a glass tower on the promenade.',dur:13,
       fn:t=>{
         const a=lerp(.59,-.41,t),r=lerp(254,199,t)*Math.sqrt(framing());
-        return {p:V(x+Math.sin(a)*r,y+lerp(183,58,ease(t)),z-Math.cos(a)*r),l:V(x,y+88,z)};
+        return {p:V(x+Math.sin(a)*r,y+lerp(183,58,ease(t)),z+Math.cos(a)*r),l:V(x,y+88,z)};
       }});
   }
   landmarks.push({id:'rainforest',name:L?'ହ୍ରଦ କୂଲର୍ ଘନା ଜଙ୍ଗଲ୍':'Lake rainforest',
