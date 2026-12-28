@@ -3716,16 +3716,14 @@ function buildColonies(city, Q) {
   const LNOTE = { grid: 'a square street grid', diagonal: 'a grid set at forty-five degrees', radial: 'streets radiating from a central green', rings: 'concentric ring lanes', fishbone: 'a spine road with cul-de-sacs off it', wavy: 'gently curving parallel lanes', crescent: 'crescent lanes facing a central park', superblock: 'four superblocks with inner courtyards' };
   /* --- sites: petals in two quadrants, two staggered rows of six, evenly spaced */
   const hwyClear = (x, z, r) => HIGHWAYS.every((hw) => distToPolyline(x, z, hw.pts) > r + HWY_W / 2 + 20);
-  const QUADS = [{ id: 'north-west', a0: 274, a1: 356, rb: 1930 }, { id: 'south-east', a0: 112, a1: 174, rb: 2620 }], PL = 700, PW = lvl === 'low' ? 170 : 200;
-  const sites = [], petalHW = (t) => t <= 0 || t >= 1 ? 0 : PW * Math.pow(Math.sin(Math.PI * t), 0.7);
-  const inPetal = (s, x, z, m = 0) => { const r = Math.hypot(x, z), t = (r - s.rb) / PL; if (t <= 0 || t >= 1) return false; const d = Math.abs(angDiff(bearingOf(x, z), s.b)) * D2R * r; return d <= petalHW(t) - m; };
-  const RCIRC = 225, shapeIn = (s, x, z, m = 0) => s.row ? Math.hypot(x - s.x, z - s.z) <= RCIRC - m : inPetal(s, x, z, m);
+  // ring segments, dartboard fashion: two rings of colonies in each quadrant, cut by straight radial avenues
+  const QUADS = [{ id: 'north-west', a0: 274, a1: 356, rb: 1930 }, { id: 'south-east', a0: 112, a1: 174, rb: 2620 }], RW = 320, RGAP = 44, AGAP = 26, PL = RW;
+  const sites = [], inSeg = (s, x, z, m = 0) => { const r = Math.hypot(x, z); if (r < s.r0 + m || r > s.r1 - m) return false; const b = bearingOf(x, z); return angDiff(b, s.b0) * D2R * r >= m && angDiff(s.b1, b) * D2R * r >= m; };
+  const inPetal = inSeg, shapeIn = inSeg, RCIRC = RW / 2;
   QUADS.forEach((q) => { const n = lvl === 'low' ? 4 : 6, step = (q.a1 - q.a0) / n; q.rows = [];
-    for (let row = 0; row < 2; row++) { const rb = q.rb + row * 520, list = []; for (let k = 0; k < n; k++) { const b = q.a0 + step * (k + (row ? 1 : 0.5)); if (row && k === n - 1) continue; const c = polar(rb + PL / 2, b); list.push({ b, rb, x: c[0], z: c[1], q: q.id, row }); } q.rows.push(list); }
-    q.rows.flat().forEach((s) => { // keep only petals whose ground is mostly clear of infrastructure
-      let bad = 0, n2 = 0; for (let t = 0.1; t < 1; t += 0.1) for (const f of [-0.6, 0, 0.6]) { const r = s.rb + t * PL, a = s.b + f * petalHW(t) / r / D2R, [x, z] = polar(r, a); n2++; if (city.blocked(x, z, 12, { country: true }) || inWater(x, z, -20)) bad++; }
-      s.ok = bad / n2 < 0.25; }); });
-  // one petal in the middle of each quadrant's outer row becomes a leisure park
+    for (let row = 0; row < 2; row++) { const r0 = q.rb + row * (RW + RGAP), r1 = r0 + RW, list = []; for (let k = 0; k < n; k++) { const rm = (r0 + r1) / 2, half = AGAP / 2 / rm / D2R, b0 = q.a0 + step * k + half, b1 = q.a0 + step * (k + 1) - half, b = (b0 + b1) / 2, c = polar(rm, b); list.push({ b, b0, b1, r0, r1, rb: r0, x: c[0], z: c[1], q: q.id, row }); } q.rows.push(list); }
+    q.rows.flat().forEach((s) => { let bad = 0, n2 = 0; for (let t = 0.1; t < 1; t += 0.2) for (let f = 0.1; f < 1; f += 0.2) { const [x, z] = polar(s.r0 + t * RW, s.b0 + f * (s.b1 - s.b0)); n2++; if (city.blocked(x, z, 12, { country: true }) || inWater(x, z, -20)) bad++; } s.ok = bad / n2 < 0.3; }); });
+  // one segment in the middle of each quadrant's outer ring becomes a leisure park
   const leisureSites = []; QUADS.forEach((q) => { const r2 = q.rows[1].filter((s) => s.ok); if (r2.length) { const m = r2[Math.floor(r2.length / 2)]; m.leisure = true; leisureSites.push(m); } });
   QUADS.forEach((q) => q.rows.flat().forEach((s) => { if (s.ok && !s.leisure) sites.push(s); }));
   const { tex: rTex, LEN } = roadTexture(ROAD_SPECS.local, 91);
@@ -3735,45 +3733,37 @@ function buildColonies(city, Q) {
   const dense = new Acc(), denseTop = new Acc();
   // the row of petals nearest the city: dense low houses packed into blocks between lanes that fan out and curve,
   // with trees inside the blocks, after the look of an older town
-  const organic = (s, ci) => { const o = [Math.sin(s.b * D2R), -Math.cos(s.b * D2R)], tv = [Math.cos(s.b * D2R), Math.sin(s.b * D2R)], F = polar(s.rb - 70, s.b), lanes = [];
-    const at = (rho, psi) => { const d = [o[0] * Math.cos(psi) + tv[0] * Math.sin(psi), o[1] * Math.cos(psi) + tv[1] * Math.sin(psi)]; return [F[0] + d[0] * rho, F[1] + d[1] * rho]; };
-    for (let k = -4; k <= 4; k++) { const p = []; for (let rho = 60; rho <= 800; rho += 6) p.push(at(rho, (k * 10 + 6 * Math.sin(rho / 140 + k)) * D2R)); lanes.push([p, k % 4 === 0 ? 3.6 : 2.6]); }
-    for (let rho = 130; rho <= 790; rho += 66 + (rho % 3) * 5) { const p = []; for (let ps = -46; ps <= 46; ps += 1.2) p.push(at(rho + 8 * Math.sin(ps * 0.12 + rho), ps * D2R)); lanes.push([p, 2.6]); }
-    const near = new Set(), key = (x, z) => Math.floor(x / 4) + ',' + Math.floor(z / 4);
-    lanes.forEach(([p, w]) => { let run = []; const flush = () => { if (run.length > 2) { const rp = resample(run, 4, false); roads.push(ribbon(rp, false, -w, w, h, 0.15, LEN, { across: 1 })); rp.forEach(([x, z]) => near.add(key(x, z))); for (let q = 0; q < rp.length; q++) { const [x, z] = rp[q]; for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) near.add(key(x + dx, z + dz)); } } run = []; };
-      p.forEach(([x, z]) => { if (inPetal(s, x, z, 3) && !city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -4)) run.push([x, z]); else flush(); }); flush(); });
-    const byLane = (x, z) => { const i = Math.floor(x / 4), j = Math.floor(z / 4); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has((i + a) + ',' + (j + b))) return true; return false; };
-    const park = polar(s.rb + PL * 0.5, s.b), sp = lvl === 'low' ? 11 : 8.6; let n = 0;
-    { const g = new THREE.CircleGeometry(30, 24); g.rotateX(-Math.PI / 2); const pp = g.attributes.position; for (let i = 0; i < pp.count; i++) pp.setY(i, h(park[0] + pp.getX(i), park[1] + pp.getZ(i)) + 0.12); g.translate(park[0], 0, park[1]); greens.push(g.toNonIndexed()); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; trees.push([park[0] + Math.cos(a) * 24, park[1] + Math.sin(a) * 24, 3.6 + rnd() * 1.4]); } }
-    const TINT = ['#d9c8a8', '#c9b693', '#e6d9bf', '#b9a684', '#d2c3a6', '#a89679', '#e9e1cf', '#c2b49a'].map(hex);
-    for (let t = 0.03; t < 0.98; t += sp / PL) { const r = s.rb + t * PL, hw = petalHW(t); for (let wv = -hw; wv <= hw; wv += sp) { const jx = (rnd() - 0.5) * 3, jz = (rnd() - 0.5) * 3, [x0, z0] = polar(r, s.b + wv / r / D2R), x = x0 + jx, z = z0 + jz;
-        if (!inPetal(s, x, z, 5) || byLane(x, z) || Math.hypot(x - park[0], z - park[1]) < 34) continue; if (city.blocked(x, z, 6, { country: true }) || inWater(x, z, -6)) continue;
-        if (rnd() < 0.07) { trees.push([x, z, 3 + rnd() * 1.8]); continue; }
-        const w = 6 + rnd() * 2.4, d = 6 + rnd() * 2.4, fl = rnd() < 0.5 ? 1 : 2, H = fl * 3.2 + 0.5, yaw = s.b * D2R + Math.atan2(wv, r - s.rb + 70) * 0.9 + (rnd() - 0.5) * 0.12, y = h(x, z) - 0.2, col = TINT[(rnd() * TINT.length) | 0];
-        const tank=rnd()<.3;
-        if(city.inBlueCorridor(x,z,Math.hypot(w,d)/2))continue;
-        dense.box(x, y, z, w, d, H, yaw, col, { top: true, topAcc: denseTop, topCol: col.map((v) => v * 0.68) });
-        denseTop.box(x, y + H, z, w, d, 0.5, yaw, col.map((v) => v * 0.9), { top: false });
-        if (tank) denseTop.box(x + 1, y + H, z + 1, 1.6, 1.6, 1.3, yaw, [0.85, 0.85, 0.85]);
-        n++; } }
-    for (let t = 0.04; t < 0.97; t += 0.012) { const r = s.rb + t * PL, w = Math.max(0, petalHW(t) - 4); for (const sg of [-1, 1]) { const [x, z] = polar(r, s.b + sg * w / r / D2R); if (!city.blocked(x, z, 3, { country: true }) && !inWater(x, z, -4)) trees.push([x, z, 3.4 + rnd() * 1.8]); } }
-    for (let t = 0.08; t < 0.95; t += 0.08) { const r = s.rb + t * PL, w = petalHW(t); for (let f = -0.8; f <= 0.81; f += 0.4) { const [x, z] = polar(r, s.b + f * w / r / D2R); city.reserve(x, z, Math.max(30, w * 0.45)); } }
-    total += n; s.count = n; s.design = { id: 'dense', note: 'small one- and two-storey houses with flat roofs' }; s.layout = 'fan';
-    city.labels.push({ id: 'colony' + ci, name: NAMES[ci % NAMES.length] + ' ' + SUFFIX[ci % SUFFIX.length], p: [s.x, h(s.x, s.z) + 60, s.z], cam: [s.x + 260, h(s.x, s.z) + 180, s.z + 260], minor: true, text: `A dense petal-shaped colony of about ${n} small houses with flat roofs, packed into blocks between lanes that fan out from the ring road and curve across, with trees inside the blocks and a small park at its heart.` }); };
+  const organic = (s, ci) => { // inner ring: dense terraced rows on curved lanes, cut by straight radial lanes, red tiled roofs
+    const lanes = [], RAD = (s.b1 - s.b0) / Math.max(2, Math.round((s.b1 - s.b0) * D2R * (s.r0 + RW / 2) / 70));
+    for (let r = s.r0 + 4; r <= s.r1 - 4 + 0.1; r += 34) { const p = []; for (let b = s.b0; b <= s.b1 + 1e-6; b += 0.4) p.push(polar(r, Math.min(b, s.b1))); lanes.push([p, r === s.r0 + 4 ? 3.4 : 2.6]); }
+    for (let b = s.b0 + RAD; b < s.b1 - RAD * 0.4; b += RAD) { const p = []; for (let r = s.r0 + 2; r <= s.r1 - 2; r += 6) p.push(polar(r, b)); lanes.push([p, 3]); }
+    lanes.forEach(([p, w]) => { let run = []; const flush = () => { if (run.length > 2) roads.push(ribbon(resample(run, 5, false), false, -w, w, h, 0.15, LEN, { across: 1 })); run = []; };
+      p.forEach(([x, z]) => { if (!city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -4)) run.push([x, z]); else flush(); }); flush(); });
+    const TINT = ['#efe6d4', '#e7dcc6', '#f3ecdf', '#e0d3bb', '#ede2cd'].map(hex), ROOF = [[0.72, 0.32, 0.2], [0.66, 0.28, 0.18], [0.78, 0.38, 0.24], [0.6, 0.27, 0.2]];
+    const pk = polar((s.r0 + s.r1) / 2, (s.b0 + s.b1) / 2); let n = 0;
+    { const g = new THREE.CircleGeometry(22, 20); g.rotateX(-Math.PI / 2); const pp = g.attributes.position; for (let i = 0; i < pp.count; i++) pp.setY(i, h(pk[0] + pp.getX(i), pk[1] + pp.getZ(i)) + 0.12); g.translate(pk[0], 0, pk[1]); greens.push(g.toNonIndexed()); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; trees.push([pk[0] + Math.cos(a) * 17, pk[1] + Math.sin(a) * 17, 3.4 + rnd() * 1.4]); } }
+    const sp = lvl === 'low' ? 10 : 7.6;
+    for (let r0 = s.r0 + 4; r0 < s.r1 - 30; r0 += 34) for (const rr of [r0 + 10, r0 + 24]) { // two rows of houses back to back between each pair of curved lanes
+      for (let b = s.b0; b <= s.b1; b += sp / rr / D2R) { const [x, z] = polar(rr, b); let lane = false; for (let bb = s.b0 + RAD; bb < s.b1 - RAD * 0.4; bb += RAD) if (Math.abs(angDiff(b, bb)) * D2R * rr < 7.5) lane = true; if (lane) continue;
+        if (!inSeg(s, x, z, 5) || Math.hypot(x - pk[0], z - pk[1]) < 26 || city.blocked(x, z, 5, { country: true }) || inWater(x, z, -5)) continue;
+        if (rnd() < 0.05) { trees.push([x, z, 3 + rnd() * 1.6]); continue; }
+        const yaw = b * D2R + Math.PI / 2, y = h(x, z) - 0.2, H = rnd() < 0.6 ? 6.2 : 9.4, col = TINT[(rnd() * TINT.length) | 0];
+        dense.box(x, y, z, sp - 0.6, 11, H * 0.72, yaw, col, { top: false }); pitched(denseTop, x, y + H * 0.72, z, sp - 0.3, 11.6, H * 0.28 + 1.2, yaw, ROOF[(rnd() * ROOF.length) | 0]); n++; } }
+    for (const r of [s.r0 + 1, s.r1 - 1]) for (let b = s.b0; b <= s.b1; b += 14 / r / D2R) { const [x, z] = polar(r, b); if (!city.blocked(x, z, 3, { country: true })) trees.push([x, z, 3.4 + rnd() * 1.4]); }
+    for (let t = 0.15; t < 1; t += 0.3) for (let f = 0.1; f < 1; f += 0.2) { const [x, z] = polar(s.r0 + t * RW, s.b0 + f * (s.b1 - s.b0)); city.reserve(x, z, 58); }
+    total += n; s.count = n; s.design = { id: 'terraces', note: 'terraced houses with red tiled roofs' }; s.layout = 'rings';
+    city.labels.push({ id: 'colony' + ci, name: NAMES[ci % NAMES.length] + ' ' + SUFFIX[ci % SUFFIX.length], p: [s.x, h(s.x, s.z) + 60, s.z], cam: [s.x + 260, h(s.x, s.z) + 180, s.z + 260], minor: true, text: `A colony of about ${n} terraced houses under red tiled roofs, in curved rows along lanes that follow the ring round the city, cut by straight radial lanes, with a small green at its heart.` }); };
   sites.forEach((s, ci) => {
     if (!s.row) { organic(s, ci); return; }
     const D = DESIGNS[ci % DESIGNS.length], LY = LAYOUTS[(ci * 3 + (ci >> 3)) % LAYOUTS.length], c = [s.x, s.z], rot = s.b * D2R, W = local(c, rot), RC = PL / 2;
     // streets in local metres; centre kept for the recreation core
     const st = [], line = (pts) => st.push(pts), N = (a, b, n = 24) => { const o = []; for (let i = 0; i <= n; i++) o.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); return o; };
     const span = RC - 10, step = Math.max(42, D.depth * 2 + 18), core = 46;
-    if (LY === 'grid' || LY === 'diagonal') { const off = LY === 'diagonal' ? Math.PI / 4 : 0, cs = Math.cos(off), sn = Math.sin(off), R2 = (p) => [p[0] * cs - p[1] * sn, p[0] * sn + p[1] * cs];
-      for (let t = -span; t <= span; t += step) { const L = Math.sqrt(Math.max(0, span * span - t * t)); if (L < 30) continue; line(N([-L, t], [L, t]).map(R2)); line(N([t, -L], [t, L]).map(R2)); } }
-    else if (LY === 'radial') { for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; line(N([Math.cos(a) * core, Math.sin(a) * core], [Math.cos(a) * span, Math.sin(a) * span])); } for (const rr of [core, span * 0.62, span]) { const o = []; for (let i = 0; i <= 72; i++) o.push([Math.cos(i / 72 * TAU) * rr, Math.sin(i / 72 * TAU) * rr]); line(o); } }
-    else if (LY === 'rings') { for (let rr = core; rr <= span; rr += step) { const o = []; for (let i = 0; i <= 90; i++) o.push([Math.cos(i / 90 * TAU) * rr, Math.sin(i / 90 * TAU) * rr]); line(o); } for (const a of [0, Math.PI]) line(N([Math.cos(a) * core, Math.sin(a) * core], [Math.cos(a) * span, Math.sin(a) * span])); }
-    else if (LY === 'fishbone') { line(N([-span, 0], [span, 0])); for (let t = -span + 40; t <= span - 40; t += step) { const L = Math.sqrt(Math.max(0, span * span - t * t)) - 12; if (L < 40) continue; for (const sg of [-1, 1]) { line(N([t, 0], [t, sg * L], 10)); const o = []; for (let i = 0; i <= 16; i++) o.push([t + Math.cos(i / 16 * TAU) * 12, sg * L + Math.sin(i / 16 * TAU) * 12]); line(o); } } }
-    else if (LY === 'wavy') { for (let t = -span; t <= span; t += step) { const L = Math.sqrt(Math.max(0, span * span - t * t)); if (L < 40) continue; const o = []; for (let i = 0; i <= 40; i++) { const u = -L + 2 * L * i / 40; o.push([u, t + 14 * Math.sin(u / 38 + t * 0.03)]); } line(o); } line(N([0, -span], [0, span])); }
-    else if (LY === 'crescent') { for (let rr = core + 30; rr <= span + 120; rr += step) { const o = []; for (let i = 0; i <= 50; i++) { const a = Math.PI * 0.15 + Math.PI * 0.7 * i / 50; const p = [Math.cos(a) * rr * 1.6, Math.sin(a) * rr * 0.9 - 120]; if (Math.hypot(...p) < span) o.push(p); } if (o.length > 3) line(o); } line(N([0, -span], [0, span])); }
-    else { line(N([-span, 0], [span, 0])); line(N([0, -span], [0, span])); for (const [qx, qy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { const cx = qx * span * 0.5, cy = qy * span * 0.5, rr = span * 0.36, o = []; for (let i = 0; i <= 4; i++) { const a = i / 4 * TAU + Math.PI / 4; o.push([cx + Math.cos(a) * rr, cy + Math.sin(a) * rr]); } line(N(o[0], o[1], 8).concat(N(o[1], o[2], 8).slice(1), N(o[2], o[3], 8).slice(1), N(o[3], o[4], 8).slice(1))); } }
+    { const inv = (x, z) => { const dx = x - c[0], dz = z - c[1], cs = Math.cos(rot), sn = Math.sin(rot); return [dx * cs + dz * sn, -dx * sn + dz * cs]; };
+      const v = ci % 4, gapR = [40, 48, 36, 56][v], nRad = [3, 2, 4, 1][v], rr = [];
+      for (let r = s.r0 + 6; r <= s.r1 - 6; r += gapR) rr.push(r);
+      rr.forEach((r, k) => { const p = []; for (let b = s.b0; b <= s.b1 + 1e-6; b += 0.5) p.push(inv(...polar(r + (v === 3 ? 6 * Math.sin((b - s.b0) * 0.6) : 0), Math.min(b, s.b1)))); line(p); });
+      for (let k = 1; k <= nRad; k++) { const b = s.b0 + (s.b1 - s.b0) * k / (nRad + 1), p = []; for (let r = s.r0; r <= s.r1; r += 8) p.push(inv(...polar(r, b + (v === 2 ? (r - s.r0) / RW * 1.2 : 0)))); line(p); } }
     // keep streets inside the colony and off any road or water
     const streets = []; st.forEach((p) => { let run = []; const flush = () => { if (run.length > 2) streets.push(run); run = []; }; resample(p, 8, false).forEach(([u, v]) => { const [x, z] = W(u, v); if (shapeIn(s, x, z, 6) && !city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -6)) run.push([u, v]); else flush(); }); flush(); });
     streets.forEach((p) => { const wp = resample(p.map(([u, v]) => W(u, v)), 6, false); if (wp.length > 1) roads.push(ribbon(wp, false, -3.6, 3.6, h, 0.15, LEN, { across: 1 })); });
@@ -3805,12 +3795,11 @@ function buildColonies(city, Q) {
       for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; trees.push([gx + Math.cos(a) * (R0 - 5), gz + Math.sin(a) * (R0 - 5), 3.6 + rnd() * 1.6]); }
       if (ci % 3 === 1) { const [hx, hz] = W(coreC[0] - 16, coreC[1] + 26), hy = h(hx, hz); rec.box(hx, hy - 0.2, hz, 34, 22, 8, rot, hex('#e9eef0'), { sx: 4, sy: 3.4, top: false }); const bar = new THREE.CylinderGeometry(11, 11, 34, 18, 1, false, 0, Math.PI); bar.rotateZ(Math.PI / 2); bar.scale(1, 0.55, 1); bar.rotateY(-rot); bar.translate(hx, hy + 7.8, hz); courts.push(colorize(bar.toNonIndexed(), [0.2, 0.45, 0.62])); }
       if (ci % 3 === 2) { const [mx, mz] = W(coreC[0] - 20, coreC[1] + 28), my = h(mx, mz); rec.box(mx, my - 0.2, mz, 30, 24, 14, rot, hex('#2c2f3a'), { sx: 4, sy: 3.4, topCol: [0.25, 0.26, 0.3] }); const sg = new THREE.BoxGeometry(26, 2.4, 0.4); sg.rotateY(-rot); sg.translate(mx - Math.sin(rot) * 12.3, my + 11, mz + Math.cos(rot) * 12.3); glow.push(colorize(sg.toNonIndexed(), [1, 0.55, 0.3])); } }
-    // a ring road round the circular colony, trees inside it, and the circle kept free of fields and forest
-    { const ring = []; for (let i = 0; i <= 120; i++) { const a = i / 120 * TAU; ring.push([s.x + Math.cos(a) * (RCIRC - 4), s.z + Math.sin(a) * (RCIRC - 4)]); } let run = []; const flush = () => { if (run.length > 2) roads.push(ribbon(resample(run, 6, false), false, -3.6, 3.6, h, 0.16, LEN, { across: 1 })); run = []; }; ring.forEach(([x, z]) => { if (!city.blocked(x, z, 4, { country: true }) && !inWater(x, z, -4)) run.push([x, z]); else flush(); }); flush();
-      for (let i = 0; i < 70; i++) { const a = i / 70 * TAU, x = s.x + Math.cos(a) * (RCIRC - 13), z = s.z + Math.sin(a) * (RCIRC - 13); if (!city.blocked(x, z, 3, { country: true })) trees.push([x, z, 3.4 + rnd() * 1.6]); } }
-    city.reserve(s.x, s.z, RCIRC + 6);
+    // trees along the segment's curved edges, and the segment kept free of fields and forest
+    for (const r of [s.r0 + 2, s.r1 - 2]) for (let b = s.b0; b <= s.b1; b += 14 / r / D2R) { const [x, z] = polar(r, b); if (!city.blocked(x, z, 3, { country: true })) trees.push([x, z, 3.4 + rnd() * 1.4]); }
+    for (let t = 0.15; t < 1; t += 0.3) for (let f = 0.1; f < 1; f += 0.2) { const [x, z] = polar(s.r0 + t * RW, s.b0 + f * (s.b1 - s.b0)); city.reserve(x, z, 58); }
     const nm = NAMES[ci % NAMES.length] + ' ' + SUFFIX[ci % SUFFIX.length];
-    city.labels.push({ id: 'colony' + ci, name: nm, p: [c[0], h(...c) + 70, c[1]], cam: [c[0] + 300, h(...c) + 230, c[1] + 300], minor: true, text: `A circular colony of ${lots.length} homes in the ${s.q} quadrant, all ${D.note}, laid out with ${LNOTE[LY]}. A green at its heart holds a clubhouse, a pool and sports courts${ci % 3 === 1 ? ', with an indoor sports hall' : ci % 3 === 2 ? ', with a cinema' : ''}.` });
+    city.labels.push({ id: 'colony' + ci, name: nm, p: [c[0], h(...c) + 70, c[1]], cam: [c[0] + 300, h(...c) + 230, c[1] + 300], minor: true, text: `A colony of ${lots.length} homes in the outer ring of the ${s.q} quadrant, all ${D.note}, on curved lanes that follow the ring round the city, cut by ${[3, 2, 4, 1][ci % 4]} straight radial lane${ci % 4 === 3 ? '' : 's'}. A green at its heart holds a clubhouse, a pool and sports courts${ci % 3 === 1 ? ', with an indoor sports hall' : ci % 3 === 2 ? ', with a cinema' : ''}.` });
   });
   /* --- two leisure parks: an amusement park and a water park, each with an arena or multiplex */
   const leisure = leisureSites.map((s) => [s.x, s.z]);
@@ -3818,9 +3807,9 @@ function buildColonies(city, Q) {
   const bigRoad = (pts, w = 4.6) => { let run = []; const flush = () => { if (run.length > 2) { const rp = resample(run, 6, false); roads.push(ribbon(rp, false, -w, w, h, 0.17, LEN, { across: 1 })); for (let k = 0; k < rp.length; k += 5) { city.reserve(rp[k][0], rp[k][1], 10); if (k % 3 === 0) for (const sg of [-1, 1]) { const a = rp[Math.min(rp.length - 1, k + 1)], dx = a[0] - rp[k][0], dz = a[1] - rp[k][1], L = Math.hypot(dx, dz) || 1; trees.push([rp[k][0] - dz / L * (w + 4) * sg, rp[k][1] + dx / L * (w + 4) * sg, 3.6 + rnd() * 1.6]); } } } run = []; };
     pts.forEach(([x, z]) => { if (!city.blocked(x, z, 6, { country: true }) && !inWater(x, z, -6)) run.push([x, z]); else flush(); }); flush(); };
   const arc = (r, a0, a1) => { const o = [], n = Math.ceil(Math.abs(a1 - a0) * D2R * r / 10); for (let i = 0; i <= n; i++) o.push(polar(r, a0 + (a1 - a0) * i / n)); return o; }, rad = (b, r0, r1) => { const o = []; for (let r = r0; r <= r1; r += 10) o.push(polar(r, b)); return o; };
-  QUADS.forEach((q) => { const all = q.rows.flat().filter((s) => s.ok); if (!all.length) return;
-    bigRoad(arc(q.rb - 30, q.a0, q.a1), 5); bigRoad(arc(q.rb + 520 + PL + 30, q.a0, q.a1), 4.6);
-    all.forEach((s) => { bigRoad(rad(s.b, s.row ? q.rb - 30 : s.rb - 30, s.rb + PL + 30), 3.8); });
+  QUADS.forEach((q) => { const all = q.rows.flat().filter((s) => s.ok); if (!all.length) return; const R0 = q.rb, R1 = q.rb + 2 * RW + RGAP;
+    bigRoad(arc(R0 - 14, q.a0, q.a1), 5); bigRoad(arc(R0 + RW + RGAP / 2, q.a0, q.a1), 4.6); bigRoad(arc(R1 + 14, q.a0, q.a1), 4.6);
+    const n = q.rows[0].length, step = (q.a1 - q.a0) / n; for (let k = 0; k <= n; k++) bigRoad(rad(q.a0 + step * k, R0 - 14, R1 + 14), 4.2);
     // two links in to the outer ring where the ground is clear
     let made = 0; for (let b = q.a0 + 3; b <= q.a1 - 3 && made < 2; b += 1) { const line = rad(b, R.outer + 30, q.rb - 30); if (line.every(([x, z]) => !city.blocked(x, z, 8, { country: true }) && !inWater(x, z, -8))) { bigRoad(line, 5); made++; b += (q.a1 - q.a0) / 2; } } });
   leisure.forEach(([x, z], li) => { city.reserve(x, z, 175); const y = h(x, z), g = new THREE.CircleGeometry(165, 48); g.rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, h(x + p.getX(i), z + p.getZ(i)) + 0.12); g.translate(x, 0, z); greens.push(g.toNonIndexed());
