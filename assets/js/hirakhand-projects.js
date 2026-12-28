@@ -921,10 +921,11 @@ function tourDock({stage,shots,L,jump,playback,open}){
   for(const [i,s] of shots.entries()){
     if(!s.id&&s.key!=="waterfront"&&s.key!=="woodland"&&s.key!=="marina")continue;
     const project=all.find(p=>p.id===s.id);
-    if(!project&&i!==0){extra.push([i,s]);continue;}
-    const label=project?project.short[L]:t('Overview','ସହର୍');
-    const tile=btn('htTile',label,null,()=>jump(i),true);
-    const img=node('img','');img.src=src(project);img.alt='';
+    const isCinema=s.id==='cinema';
+    if(!project&&!isCinema&&i!==0){extra.push([i,s]);continue;}
+    const label=isCinema?t('Cinema','ସିନେମା'):project?project.short[L]:t('Overview','ସହର୍');
+    const tile=btn('htTile',label,null,()=>isCinema?visitSite(i):jump(i),true);
+    const img=node('img','');img.src=isCinema?window.KoshalFiles['/hk-cinema.webp']:src(project);img.alt='';
     tile.dataset.stop=s.id;
     tile.append(img,node('span','',label));
     rail.append(tile);stops.push({i,tile});

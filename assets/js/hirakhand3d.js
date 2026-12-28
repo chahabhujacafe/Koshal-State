@@ -1297,6 +1297,34 @@ function buildNeighbourhoods(city, Q) {
     const [ax, az] = lp(w * 0.18, -d * 0.2); roof.box(ax, y + H, az, Math.min(6, w * 0.4), Math.min(7, d * 0.3), 3.2, ry, roofTint[0], { sx: 4, sy: 4 });
     if (rnd() < 0.7) { const [bx, bz] = lp(-w * 0.25, d * 0.28); roof.box(bx, y + H, bz, 2.6, 2.6, 2.2, ry, [0.25, 0.27, 0.3], { sx: 4, sy: 4 }); }
     if (rnd() < 0.45) { const [sx2, sz2] = lp(-w * 0.1, -d * 0.05); solar.box(sx2, y + H + 0.5, sz2, w * 0.5, d * 0.35, 0.15, ry, [1, 1, 1], { walls: false, tx: 3 }); }
+    // Keep the same footprints and random stream. Apartment blocks alternate
+    // between shaded loggias, garden terraces and projecting end bays. The
+    // office quarter uses vertical metalwork and stepped parapets.
+    if(floors>=4){
+      const t=Math.abs(Math.round(x*.7+z*2.3))%3;
+      const shade=isOff?[.45,.52,.59]:t===1?[.43,.25,.16]:[.93,.81,.62];
+      const detail=(u,v,b,W,D,ht,col=shade)=>{
+        const [X,Z]=lp(u,v);roof.box(X,y+b,Z,W,D,ht,ry,col);
+      };
+      if(isOff){
+        for(const side of [-1,1]){
+          detail(side*w*.48,0,0,1.1,d+.55,H+1.2+t);
+          if(t===0)detail(0,side*d*.5,H*.65,w,1.3,1.2);
+        }
+        if(t===1)detail(0,0,H,w*.65,d*.62,4.4);
+        if(t===2)detail(0,0,H-2,w+1,d+1,2.2);
+      }else if(t===0){
+        for(let floor=2;floor<=floors;floor+=3)detail(0,0,floor*fh,w+1.5,d+1.8,.67);
+      }else if(t===1){
+        for(const side of [-1,1]){
+          detail(side*w*.5,side*d*.18,.25,1.2,d*.4,H+1.3);
+          detail(0,side*d*.47,H,w,.94,1.25,[.25,.44,.16]);
+        }
+      }else{
+        detail(0,0,H-.36,w+1.3,d+1.3,.78);
+        for(const side of [-1,1])detail(side*w*.37,side*d*.5,.2,w*.18,1,H+2,[.59,.33,.2]);
+      }
+    }
     city.buildings.push([x, z, Math.max(w, d) / 2, H + y]);
   };
   for (let k = 0; k < 12; k++) for (const side of [1, -1]) for (let b = 0; b < 4; b++) {
@@ -1330,7 +1358,7 @@ function buildNeighbourhoods(city, Q) {
 // Terrain-following fields in the gaps between project sites and transport corridors.
 // Curtain wall modules use one shared glass atlas, with separate lit windows.
 function glassDistrict(city){
-  const random=rng(7729), group=new THREE.Group(), panes=[],steel=[],stone=[];
+  const group=new THREE.Group();
   city.scene.add(group);
   function facade(lights){
     const r=rng(136);
@@ -1352,40 +1380,171 @@ function glassDistrict(city){
   const glass=new THREE.MeshStandardMaterial({map:facade(false),vertexColors:true,
     roughness:.23,metalness:.42,envMapIntensity:1.5,emissive:0xffdfaa,emissiveMap:facade(true)});
   city.nightHooks.push(n=>glass.emissiveIntensity=n*1.55);
-  function tower(x,z,y,r,H,type,turn=0,tintHex=null){
-    const n=[32,4,8,6,24][type], twist=type===4?.64:0;
-    const taper=[.95,.96,.68,.87,.89][type],segments=twist?16:1;
-    const geo=new THREE.CylinderGeometry(r*taper,r,H,n,segments,true,turn+Math.PI/n);
-    const {position:p,uv}=geo.attributes;
-    const tint=hex(tintHex||['#e2ecee','#f5f4ff','#bfc9d1','#b5d9dc','#f7eee1'][Math.floor(random()*5)]);
-    for(let i=0;i<p.count;i++){
-      const t=uv.getY(i),a=t*twist,u=p.getX(i),v=p.getZ(i);
-      const slope=type===2?t*u*.79:0;
-      p.setXYZ(i,x+u*Math.cos(a)-v*Math.sin(a),y+t*H+slope,z+u*Math.sin(a)+v*Math.cos(a));
-      uv.setXY(i,uv.getX(i)*Math.round(r/10), (t*H+slope)/59);
+  // Each plot has its own section and construction details. Materials and
+  // geometry are batched across the entire waterfront, including reflections.
+  const designs=[
+    ['Mahanadi Wave','Aqua, Chicago','Rippled balconies','ଢେଉ ଲେଖେଁ ବାରଣ୍ଡା','#b3f3ef','#fffae7'],
+    ['Bamboo Court','Taipei 101','Flared tiers','ବାଉଁଶ ଗଣ୍ଠି ଲେଖେଁ ମହଲା','#89dfce','#efa65e'],
+    ['Dawn Crown','Chrysler Building','Art Deco crown','ଧାପ ଧାପ ମୁକୁଟ୍','#a6cbe2','#ffe2a5'],
+    ['Hirakhand Helix','Turning Torso','Rotating floor plates','ଘୁରିଥିବା ମହଲା','#b8ddff','#f6efe2'],
+    ['Jali House','Hawa Mahal','Terracotta screens','ମାଟିର୍ ଜାଲି','#ffdbbc','#d67547'],
+    ['Sal Seed','30 St Mary Axe','Curved diamond grid','ହୀରା ନକ୍ସାର୍ ଜାଲି','#9bdcea','#e4ffff'],
+    ['Terrace Quarter','Habitat 67','Offset homes','ଆଗପଛ ଘର୍','#e2efe4','#f6e4c3'],
+    ['Reservoir Sail','Burj Al Arab','Bowed ribs','ପାଲ୍ ଲେଖେଁ ବକ୍ର ଢାଞ୍ଚା','#80ccff','#eef5f8'],
+    ['Kusum Grove','Bosco Verticale','Planted decks','ଗଛ୍ ଲାଗିଥିବା ବାରଣ୍ଡା','#b0d4bc','#eee9dc'],
+    ['Lattice Exchange','Hearst Tower','Triangular braces','ତିନିକୁଣିଆ ଜାଲି','#d4edf7','#edc381'],
+    ['Sonepur Steps','Brihadisvara Temple','Layered eaves','ଧାପ ଧାପ ଛାତ୍','#f7cd92','#d58651'],
+    ['Copper House','Seagram Building','Bronze fins','କଂସାର୍ ପଟି','#998977','#da9556'],
+    ['Sky Gate','Shanghai World Financial Center','Open crown','ଫାଙ୍କା ମୁକୁଟ୍','#b1f3ff','#f5f2de'],
+    ['Diamond Point','Transamerica Pyramid','Tapered frame','ଉପର୍ ଆଡ଼କେ ସରୁ ଢାଞ୍ଚା','#baccef','#f1ebdc'],
+    ['Palash Bloom','Lotus Temple','Petal canopy','ଫୁଲ୍ ପାଖୁଡ଼ା ଛାତ୍','#ffcdde','#ffe9dc'],
+    ['Crystal Bank','Bank of China Tower','Faceted peak','କଟା ହୀରା ଲେଖେଁ ଚୂଲ୍','#8bbfea','#e4f6ff']
+  ];
+  const windows=new Acc(),clad=new Acc(),lines=new Acc(),green=new Acc();
+  const faceUV=[[0,0],[1,0],[1,1],[0,1]];
+  const light=hex('#fff0c5'),leaf=hex('#387442'),dark=hex('#303e4a');
+  const tube=(p,q,w,col,acc=clad)=>{
+    const A=new THREE.Vector3(...p),D=new THREE.Vector3(...q).sub(A);
+    if(D.length()<.01)return;
+    const normal=new THREE.Vector3(0,1,0);
+    if(Math.abs(D.y)>.93*D.length())normal.set(1,0,0);
+    const side=D.clone().cross(normal).normalize().multiplyScalar(w*.5);
+    const up=D.clone().cross(side).normalize().multiplyScalar(w*.5);
+    const corners=[[1,1],[1,-1],[-1,-1],[-1,1]].map(([i,j])=>A.clone().addScaledVector(side,i).addScaledVector(up,j));
+    const end=corners.map(p=>p.clone().add(D));
+    corners.forEach((p,i)=>{const j=(i+1)%4;acc.quad(p.toArray(),end[i].toArray(),end[j].toArray(),corners[j].toArray(),faceUV,col)});
+  };
+  city.architecture=[];
+  function tower(x,z,y,r,H,id){
+    const design=id%designs.length;
+    const [name,source,detail,local,color,frame]=designs[design],tint=hex(color),metal=hex(frame);
+    const stop={key:'plot'+id,name,source,detail,local,x,z,y,H};
+    city.architecture.push(stop);
+    id=design;
+    const box=(acc,u,b,v,w,d,ht,col)=>acc.box(x+u,y+b,z+v,w,d,ht,0,col,{sx:54,sy:62,topCol:dark});
+    const plate=(u,b,v,w,d,ht=1,col=metal)=>box(clad,u,b,v,w,d,ht,col);
+    const shaft=(u,b,v,w,d,ht)=>box(windows,u,b,v,w,d,ht,tint);
+    const n=[28,8,8,4,10,16,4,20,4,6,8,4,4,4,24,6][id];
+    const level=[23,8,14,16,11,18,10,18,13,8,10,1,1,6,12,6][id];
+    const baseAngle=id===13?Math.PI/4:Math.PI/n;
+    function point(i,t,pad=0){
+      const a=baseAngle+i*TAU/n+(id===3?t*1.39:id===5?t*1.05:0);
+      const rad=[.89,.87,1-.69*smooth(.68,1,t),1.16,.99,
+        .67+.41*Math.sin(t*3.83),1,.62+.41*Math.sin(t*3.6),1,.98,1-.53*t,1,1,1.18-1.11*t,.79-.18*Math.sin(4.4*t),1-.42*t][id];
+      const wave=id===0?pad*(1+.72*Math.sin(3*a+t*11)):pad;
+      const R=r*rad+wave,dx=id===7?5*Math.sin(t*3.6):0;
+      const top=id===15?.19*Math.cos(a+.3):id===7?.074*Math.cos(a):0;
+      return [x+dx+R*Math.cos(a),y+t*H*(1+top),z+R*Math.sin(a)*(id===7?.79:1)];
     }
-    geo.computeVertexNormals();
-    const point=(i,j)=>new THREE.Vector3().fromBufferAttribute(p,j*(n+1)+i).toArray();
-    const tip=[x,y+H+(type===3?31:0),z];
-    for(let i=0;i<n;i++){
-      const a=point(i,0),b=point(i+1,0);
-      const cap=new THREE.BufferGeometry();
-      cap.setAttribute('position',new THREE.Float32BufferAttribute([...a,...b,...tip],3));
-      cap.computeVertexNormals();stone.push(cap);
-      if(n<=8){
-        beamGeo(a,point(i,segments),.72,steel);
-        beamGeo(a,b,.85,steel);
-        if(type===3)beamGeo(a,tip,.68,steel);
-        if(type===1&&H>150)beamGeo(a,point(i+1,segments),1.05,steel);
+    function belt(t,width,height,col=metal,where=clad){
+      for(let i=0;i<n;i++){
+        const p=point(i,t,width),q=point(i+1,t,width);
+        const lift=(v,d)=>[v[0],v[1]+d,v[2]];
+        where.quad(q,p,lift(p,height),lift(q,height),faceUV,col);
+        const l=point(i,t,-.1),m=point(i+1,t,-.1);
+        where.quad(lift(p,height),lift(l,height),lift(m,height),lift(q,height),faceUV,col);
+        where.quad(p,q,m,l,faceUV,col);
       }
     }
-    if(type===3)beamGeo(tip,[x,tip[1]+23,z],.95,steel);
-    panes.push(colorize(geo,tint,true));
+    const beams=(f,t,pad,step,w=1)=>{for(let i=0;i<n;i+=step)tube(point(i,f,pad),point(i,t,pad),w,metal)};
+    if(id===6||id===8||id===11||id===12){
+      if(id===6){
+        shaft(0,0,0,19,20,H);
+        for(let k=0;k<10;k++){
+          const u=Math.sin(2.3*k)*5,v=Math.cos(2.1*k)*4;
+          shaft(u,H*k/10,v,26,24,H/10-.7);plate(u,H*(k+1)/10-1,v,29,27,1.3);
+          plate(u+13,H*k/10,v,1,25,H/10);
+        }
+      }else if(id===8){
+        shaft(0,0,0,25,26,H);
+        for(let k=1;k<=13;k++){
+          const side=k%2?-1:1,b=k*H/13;
+          plate(2*side,b,0,33,32,1.1);
+          for(const j of [-1,1])for(let i=-2;i<=2;i++){
+            const ht=2.4+Math.sin(k*12+i*7+j)*1.3;
+            box(green,2*side+5.9*i,b+1,j*14,5,3,ht,ht>2.4?leaf:hex('#759d43'));
+          }
+        }
+      }else if(id===11){
+        shaft(0,0,0,27,23,H);
+        for(const side of [-1,1])for(let k=-6;k<=6;k++){
+          plate(k*2.15,0,side*11.9,.65,1,H+2);
+          plate(side*13.9,0,k*1.8,1,.65,H+2);
+        }
+        plate(0,H,0,29,25,3);shaft(0,H+3,0,18,14,5);
+      }else{
+        shaft(0,0,0,30,26,H*.72);
+        for(const side of [-1,1]){
+          shaft(12*side,H*.72,0,6,26,H*.25);
+          plate(15*side,0,0,1,27,H);
+          box(lines,9*side,H*.72,0,.5,26,H*.24,light);
+        }
+        plate(0,H*.96,0,31,27,H*.04);plate(0,H*.71,0,31,27,2);
+      }
+    }else{
+      for(let k=0;k<level;k++){
+        const f=k/level,t=(k+1)/level;
+        const foot=id===1?-3:0;
+        for(let i=0;i<n;i++){
+          const u=i*2/n,v=(i+1)*2/n;
+          windows.quad(point(i+1,f,foot),point(i,f,foot),point(i,t),point(i+1,t),
+            [[v,H*f/60],[u,H*f/60],[u,H*t/60],[v,H*t/60]],tint);
+        }
+        if(id===0)belt(t,2.6,1.45);
+        if(id===1||id===10)belt(t,2.2,1.86);
+        if(id===2&&t>=.68)belt(t,2.4,1.9);
+        if(id===3)belt(t,1,1.34);
+        if(id===4)belt(t,1.7,2);
+        if(id===5||id===9||id===15){
+          const stride=id===5?2:1;
+          for(let i=0;i<n;i+=stride)for(const d of [-1,1])tube(point(i,f,.6),point(i+d,t,.6),id===5?.68:1.16,metal);
+        }
+        if(id===3||id===7||id===2||id===13)beams(f,t,.42,id===7?4:1,id===7?1.66:1);
+        if(t===1||id===1||id===10||id===3&&k%5===0)belt(t,1.18,.51,light,lines);
+      }
+      for(let i=0;i<n;i++){
+        const mid=[x,y+H,z];
+        clad.quad(point(i+1,1),point(i,1),mid,mid,faceUV,dark);
+      }
+      if(id===4)for(let i=0;i<n;i+=.5)tube(point(i,0,1.1),point(i,1,1.1),1.19,metal);
+      if(id===2||id===10||id===13||id===7){
+        const mast=id===2?33:18;
+        plate(0,H-2,0,2.3,2.3,mast+2);box(lines,0,H+mast-1,0,1.8,1.8,4,light);
+        if(id===2)for(let k=0;k<4;k++)plate(0,H+3*k,0,11-2*k,11-2*k,3);
+        stop.H+=mast;
+      }
+      // Fold each petal over a curved ridge. The alternating finish catches
+      // the light differently as the camera moves around the canopy.
+      if(id===14){
+        for(let i=0;i<8;i++){
+          let last;
+          for(let k=0;k<=9;k++){
+            const t=k/9,row=[],f=.715+.405*t,spread=Math.sin(Math.PI*t);
+            for(let d=-1;d<=1;d++){
+              const u=1.34*spread*d,pad=.8+5*t+5.2*spread+(d===0?2.2*spread:0);
+              row.push(point(i*3+1.5+u,f,pad));
+            }
+            if(last){
+              for(let j=0;j<2;j++)clad.quad(last[j],last[j+1],row[j+1],row[j],faceUV,j?metal:hex('#ebbeaa'));
+              tube(last[1],row[1],.45,light,lines);
+            }
+            last=row;
+          }
+        }
+        stop.H=1.12*H;
+      }
+      if(id===15)stop.H=1.165*H;
+    }
+    city.buildings.push([x,z,r+2,y+stop.H]);
   }
   function finish(){
-    group.add(new THREE.Mesh(mergeGeometries(panes),glass));
-    group.add(new THREE.Mesh(mergeGeometries(steel),city.mats.white));
-    group.add(new THREE.Mesh(mergeGeometries(stone),city.mats.metal));
+    const add=(acc,mat)=>{if(acc.count)group.add(new THREE.Mesh(acc.geometry(),mat))};
+    const glow=new THREE.MeshStandardMaterial({vertexColors:true,emissive:0xffcd81,side:THREE.DoubleSide});
+    city.nightHooks.push(n=>glow.emissiveIntensity=.1+1.9*n);
+    add(windows,glass);
+    add(clad,new THREE.MeshStandardMaterial({vertexColors:true,metalness:.32,roughness:.33,side:THREE.DoubleSide}));
+    add(green,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9}));
+    add(lines,glow);
     group.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=city.Q.shadows;});
   }
   return {group,tower,finish};
@@ -1482,13 +1641,11 @@ function waterfront(city,district){
   city.skyline=[];
   const sites=[];
   // Three arcs fan out behind a centre spire, stepping down from the centre
-  // and outwards, so the district reads as a crown from across the lake and
-  // as a fan from the air. Each arc has its own glass tint and tower styles
-  // mirror about the axis.
+  // and outwards. Each site is assigned one architectural study.
   const W0=2340,XC=-W0,ZC=Math.min(safeBank(W0,70)+125,1560);
   city.spire=[XC,ZC];
-  const ARCS=[{r:150,n:5,base:250,tint:['#f1dfba','#f7ead2'],types:[4,2,1]},{r:235,n:7,base:205,tint:['#c9e4ea','#dff0f2'],types:[0,3,2,1]},{r:320,n:9,base:165,tint:['#ead0d4','#f4e2e2'],types:[3,0,4,2,1]}];
-  ARCS.forEach(({r:rr,n,base,tint,types},j)=>{
+  const ARCS=[{r:150,n:5,base:250},{r:235,n:7,base:205},{r:320,n:9,base:165}];
+  ARCS.forEach(({r:rr,n,base},j)=>{
     for(let k=0;k<n;k++){
       const f=(k-(n-1)/2)/((n-1)/2),phi=f*70*D2R,X=XC+rr*Math.sin(phi),Z=ZC+rr*Math.cos(phi)-40;
       const w=-X,y=h(X,Z),off=Math.abs(k-(n-1)/2);
@@ -1497,15 +1654,16 @@ function waterfront(city,district){
       city.skyline.push([X,Z]);
       const H=base*(1-.5*Math.pow(Math.abs(f),1.4))+20;
       blocks.box(X,y-3,Z,44,46,20,0,hex(j===0?'#c9b48f':j===1?'#9ec0cb':'#c8a9ae'),{sx:3,sy:3.8,topAcc:caps,topCol:stone,tx:6});
-      sites.push({X,Z,y,R:[22,20,18][j],H,type:types[Math.min(types.length-1,Math.round(off))],i:k,j,axis:off===0,tint:tint[Math.round(off)%2]});
+      sites.push({X,Z,y,R:[22,20,18][j],H,j,axis:off===0});
       city.reserve(X,Z,30);
     }
   });
   const pick=sites.find(s=>s.j===2&&s.axis)||sites[0];
+  let design=0;
   for(const site of sites){
-    const {X,Z,y,R,H,type,i,tint}=site;
+    const {X,Z,y,R,H}=site;
     if(site===pick)buildCuboid(city,district,X,Z,y);
-    else district.tower(X,Z,y+16.8,R,H,type,.12*i,tint);
+    else district.tower(X,Z,y+16.8,R,H,design++);
   }
   if(!city.blocked(XC,ZC,20))hiraSpire(city,district,XC,ZC,h(XC,ZC));
   if(blocks.count){
@@ -1615,6 +1773,236 @@ function bayReflections(city,group){
   city.disposeBay=()=>{target.dispose();mat.dispose();wheel.children[2].dispose();};
 }
 
+
+// Koshal Cinema. Local +Z points to the entrance on the inner side of the site.
+// The two round screening rooms form reels. A strip of film descends to the garden.
+function buildCinema(city){
+  const cx=1160,cz=-800,a=Math.atan2(-cx,-cz),c=Math.cos(a),s=Math.sin(a);
+  const h=city.ground.h,rngFilm=rng(2217);
+  const at=(u,v)=>[cx+c*u+s*v,cz-s*u+c*v];
+  let y=-Infinity;
+  for(let u=-112;u<=112;u+=8)for(let v=-112;v<=112;v+=8)y=Math.max(y,h(...at(u,v)));
+  y+=.35;
+  city.reserve(cx,cz,158);
+  const site=new THREE.Group();site.name='Koshal Cinema and Reel Gardens';
+  site.position.set(cx,y,cz);site.rotation.y=a;city.scene.add(site);
+  const pieces=new Map();
+  function material(col,extra={}){
+    return new THREE.MeshStandardMaterial({color:col,roughness:.72,...extra});
+  }
+  const brick=material('#a44e32'),dark=material('#281817'),brass=material('#eda449',{metalness:.47,roughness:.26});
+  const copper=material('#b76536',{metalness:.32}),trim=material('#ffdc94',{metalness:.27}),cream=material('#f6d5a1');
+  const black=material('#211a1b'),metal=material('#52463f'),lawn=material('#608539'),grass=material('#94ae55');
+  const pavement=material('#e4c9a3'),carpet=material('#9e2333'),leaves=material('#215436'),leaf=material('#477c3d');
+  const petals=['#ffb831','#ec657c','#d4376c','#fff1c0','#d490d6'].map(x=>material(x));
+  const glass=material('#224a54',{roughness:.14,metalness:.68,emissive:0xfba267}),pool=material('#319fa3',{roughness:.2,metalness:.18});
+  const bulbs=material('#fff3c8',{emissive:0xffa834}),ice=material('#c6ffff',{emissive:0x4dd6ed});
+  function part(g,m,x,Y,z){
+    if(g.index)g=g.toNonIndexed();
+    g.translate(x,Y,z);
+    if(!pieces.has(m))pieces.set(m,[]);
+    pieces.get(m).push(g);
+  }
+  function box(x,b,z,w,H,d,m,yaw=0){part(new THREE.BoxGeometry(w,H,d).rotateY(yaw),m,x,b+H/2,z)}
+  function disk(x,b,z,r,H,m,ratio=1,n=56){part(new THREE.CylinderGeometry(r,r,H,n).scale(1,1,ratio),m,x,b+H/2,z)}
+  function ring(x,Y,z,r,w,m,ratio=1){part(new THREE.TorusGeometry(r,w,5,64).rotateX(Math.PI/2).scale(1,1,ratio),m,x,Y,z)}
+  function bush(x,Y,z,r,H,m){part(new THREE.IcosahedronGeometry(1,0).scale(r,H,r),m,x,Y,z)}
+  function board(x,Y,z,w,d,m,wall=false){part(new THREE.PlaneGeometry(w,d).rotateX(wall?0:-Math.PI/2),m,x,Y,z)}
+  function rounded(x,b,z,w,H,d,r,m){
+    const q=new THREE.Shape(),i=w/2,k=d/2;
+    q.moveTo(-i+r,-k);q.lineTo(i-r,-k);q.quadraticCurveTo(i,-k,i,-k+r);
+    q.lineTo(i,k-r);q.quadraticCurveTo(i,k,i-r,k);q.lineTo(-i+r,k);q.quadraticCurveTo(-i,k,-i,k-r);
+    q.lineTo(-i,-k+r);q.quadraticCurveTo(-i,-k,-i+r,-k);
+    part(new THREE.ExtrudeGeometry(q,{depth:H,bevelEnabled:false,curveSegments:6}).rotateX(-Math.PI/2),m,x,b,z);
+  }
+  // A local timber grain, aged brass edges and enamel nameplates.
+  const woodMap=canvasTex(1024,512,g=>{
+    g.fillStyle='#864128';g.fillRect(0,0,1024,512);
+    for(let i=0;i<3100;i++){
+      const X=rngFilm()*1120-100,Y=rngFilm()*512;
+      g.strokeStyle=rngFilm()<.55?'#ffb96f2e':'#260d043d';
+      g.beginPath();g.moveTo(X,Y);g.quadraticCurveTo(X+90,Y+rngFilm()*12-6,X+40+rngFilm()*320,Y);g.stroke();
+    }
+    for(let i=0;i<512;i+=51){g.fillStyle='#321b16';g.fillRect(0,i,1024,2)}
+  });
+  const wood=material('#ffffff',{map:woodMap});
+  function sign(text){
+    const map=canvasTex(1024,192,g=>{
+      g.fillStyle='#241718';g.fillRect(0,0,1024,192);
+      g.strokeStyle='#ffc86c';g.lineWidth=5;g.strokeRect(8,8,1008,176);g.lineWidth=2;g.strokeRect(18,18,988,156);
+      g.fillStyle='#ffe1a0';g.font='bold 102px Georgia,serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,512,102,930);
+      for(const X of [39,985])for(const Y of [38,154]){g.beginPath();g.arc(X,Y,6,0,TAU);g.fill()}
+    },{clamp:true});
+    return material('#ffffff',{map,emissiveMap:map,emissive:0xffb777});
+  }
+  const plaque=sign('KOSHAL  CINEMA');
+  city.nightHooks.push(n=>{
+    bulbs.emissiveIntensity=.42+n*3;ice.emissiveIntensity=.16+n;
+    plaque.emissiveIntensity=.24+n*1.8;glass.emissiveIntensity=.05+n*.7;
+  });
+  // The forecourt meets the outer ring without changing the surrounding ground.
+  rounded(0,-5,0,226,5,224,21,lawn);
+  rounded(0,.03,0,216,.12,214,18,pavement);
+  rounded(0,.16,0,204,.1,202,16,grass);
+  rounded(-2,.27,0,166,.12,96,13,pavement);
+  box(0,.26,75,32,.22,74,pavement);
+  const approach=[];
+  for(let i=0;i<=22;i++)approach.push(at(0,108+(Math.hypot(cx,cz)-R.outer-108-RINGS[4].w/2)*i/22));
+  const grade=(x,z)=>lerp(y+.39,h(x,z)+.23,smooth(110,Math.hypot(cx,cz)-R.outer-22,Math.hypot(x-cx,z-cz)));
+  addMesh(city,ribbon(approach,false,-9,9,grade,0,6),city.mats.granite,false);
+  for(let i=1;i<approach.length;i+=3)city.reserve(...approach[i],12);
+  rounded(-12,.39,5,100,24,55,6,brick);
+  rounded(-12,23.5,5,102,1.9,57,6,dark);
+  rounded(-12,25.4,5,100,1.1,55,6,brass);
+  rounded(-12,26.5,5,98,.6,53,5,dark);
+  board(-12,27.15,5,93,48,wood);
+  board(-12,27.23,5,59,11.1,plaque);
+  for(const x of [-55,31]){
+    for(const v of [-16,26]){disk(x,27.17,v,1.42,.45,trim);box(x,27.63,v,1.65,.08,.32,dark,.6)}
+    box(x,27.2,5,1.15,.5,34,brass);
+  }
+  for(let i=0;i<6;i++)box(-48+i*1.6,27.2,5,.96,.6,12,black);
+  // Film magazines double as circular auditoriums.
+  for(const X of [-39,11]){
+    const Z=-45;
+    disk(X,.25,Z,23,21,brick);disk(X,21,Z,24,1.2,trim);disk(X,22,Z,24,4,dark);
+    disk(X,26,Z,24,1.4,copper);disk(X,27.4,Z,22.9,.45,brass);
+    ring(X,27.95,Z,22.8,.75,trim);ring(X,27.93,Z,20.6,.34,dark);
+    for(let k=0;k<6;k++){
+      const ang=(k+.5)*TAU/6,u=X+Math.cos(ang)*13.4,v=Z+Math.sin(ang)*13.4;
+      disk(u,27.87,v,5.7,.08,black,1,32);ring(u,27.99,v,5.65,.45,copper);
+      disk(u,27.98,v,4.95,.08,metal,1,28);ring(u,28.03,v,5.05,.32,dark);
+    }
+    disk(X,27.9,Z,5.7,.87,copper);disk(X,28.77,Z,4,.65,trim);disk(X,29.42,Z,2,.6,black);
+    ring(X,29.9,Z,2.4,.28,brass);
+    for(let j=0;j<22;j++)box(X+23*Math.sin(j*TAU/22),.38,Z+23*Math.cos(j*TAU/22),1.3,20.6,.8,cream,j*TAU/22);
+  }
+  // A bellows-shaped screening wing ends in a glazed lens.
+  box(42,.4,5,12,22,24,dark);
+  for(let j=0;j<12;j++){
+    const w=11+j*1.28;
+    box(48+j*2.6,.38,5,2.67,21+j*.33,2*w,j%2?copper:dark);
+  }
+  box(79,.4,5,3.8,25,53,brass);box(82,.4,5,2.25,24,51,glass);
+  for(let i=-4;i<=4;i++)box(83.2,.4,5+i*5,.6,23.8,.66,trim);
+  // Curved brass marquee, fluted piers, glowing doors and red carpet.
+  for(let i=-12;i<=6;i++){
+    const u=4*i;
+    box(u,.42,32.64,3.94,17,.44,glass);box(u+2,.4,33,.48,17,.63,brass);
+    box(u,7.9,33,4,.36,.44,trim);
+  }
+  for(const u of [-55,-34,27]){
+    box(u,.38,33,5,23,3,copper);
+    for(let k=-2;k<=2;k++)box(u+k,.4,34.7,.48,24-Math.abs(k)*1.35,1,trim);
+  }
+  for(let i=0;i<4;i++)rounded(-3,8+i*.7,37,52-i*1.2,.72,16-i*1.3,5,i%2?brass:bulbs);
+  for(let j=-10;j<10;j++)bush(-2+2.05*j,7.92,44,.34,.34,bulbs);
+  box(-5,12.5,33.9,53,10,1.7,black);board(-5,17.5,34.8,52,9.7,plaque,true);
+  box(0,.51,63,11,.14,60,carpet);
+  for(const side of [-1,1]){
+    box(side*5.42,.66,63,.23,.06,60,trim);
+    for(let k=0;k<7;k++){
+      const X=side*7,Z=47+k*7;
+      disk(X,.51,Z,.23,2.3,brass,1,8);bush(X,3,Z,.54,.54,bulbs);
+    }
+    const X=side*49,Z=73;
+    disk(X,.29,Z,31,.15,leaves,.72);disk(X,.46,Z,28,.22,cream,.67);
+    disk(X,.69,Z,26,.25,pool,.623);ring(X,1,Z,25.8,.55,trim,.62);
+    disk(X,.94,Z,4,1.15,cream);disk(X,2,Z,2.5,1.5,brass);
+    for(let k=0;k<10;k++){
+      const ang=k*TAU/10,pts=[];
+      for(let j=0;j<=10;j++){
+        const t=j/10;
+        pts.push(new THREE.Vector3(X+Math.cos(ang)*t*10,3.6+19*t*(1-t)-t*2.6,Z+Math.sin(ang)*t*7));
+      }
+      part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),10,.15,4,false),ice,0,0,0);
+    }
+    for(let k=0;k<104;k++){
+      const t=TAU*k/104,xx=X+32*Math.cos(t),zz=Z+22*Math.sin(t);
+      bush(xx,.9,zz,1.8,1.25,leaves);
+      bush(xx,1.8,zz,1.24,.78,petals[(k>>3)%4]);
+    }
+  }
+  // Miniature landscape frames, brass sprocket holes and a continuous dark strip.
+  const film=canvasTex(1024,256,g=>{
+    g.fillStyle='#21181a';g.fillRect(0,0,1024,256);
+    for(let f=0;f<4;f++){
+      g.save();g.translate(256*f,0);g.beginPath();g.rect(8,41,240,174);g.clip();
+      g.fillStyle=['#efb461','#be6745','#9fd0b9','#d9b8a3'][f];g.fillRect(0,0,256,256);
+      g.fillStyle='#ffeb9f';g.beginPath();g.arc(63+42*f,95,30,0,TAU);g.fill();
+      for(let j=0;j<3;j++){
+        g.fillStyle=['#8c7567','#5c5647','#233537'][j];g.beginPath();g.moveTo(0,226);
+        for(let i=0;i<=256;i+=4)g.lineTo(i,119+j*35+23*Math.sin(i*.027+f+j));
+        g.lineTo(256,226);g.fill();
+      }
+      g.restore();
+    }
+    g.fillStyle='#fff0c9';for(let j=0;j<32;j++)for(const k of [8,229])g.fillRect(j*32+6,k,19,19);
+  });
+  const ribbonMat=material('#ffffff',{map:film,emissive:0xffc795,emissiveMap:film,emissiveIntensity:.42,side:THREE.DoubleSide});
+  const curve=new THREE.CatmullRomCurve3([[11,25,-68],[48,24,-81],[80,21,-69],[65,19,-48],[88,15,-32],[100,11,2],[87,7,38],[95,4,65],[84,2,93],[61,.69,102]].map(p=>new THREE.Vector3(...p)));
+  const pts=curve.getSpacedPoints(144),pg=new THREE.PlaneGeometry(1,1,144,1),p=pg.attributes.position,edges=[[],[]];
+  pts.forEach((v,i)=>{
+    const t=i/144,d=curve.getTangentAt(t),n=new THREE.Vector3(-d.z,0,d.x).normalize();
+    for(let k=0;k<2;k++){
+      const point=v.clone().addScaledVector(n,(k-.5)*10);
+      point.y+=(k-.5)*Math.sin(t*TAU*3)*3;
+      p.setXYZ(i+145*k,...point.toArray());pg.attributes.uv.setXY(i+145*k,6.5*t,1-k);
+      edges[k].push(point);
+    }
+    if(i%12===6)disk(v.x,.32,v.z,.45,v.y-.3,copper,1,8);
+  });
+  pg.computeVertexNormals();part(pg,ribbonMat,0,0,0);
+  for(const edge of edges)part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge),144,.21,4,false),brass,0,0,0);
+  for(let k=0;k<29;k++){
+    const X=-92+6.3*k;
+    bush(X,.4,-92,4,2,leaf);bush(X,2.12,-92,2.7,1.2,petals[(k>>2)%5]);
+  }
+  for(let i=0;i<17;i++){
+    const X=-92,Z=-93+i*11;
+    bush(X,.4,Z,6,2,leaves);
+    for(let j=0;j<3;j++)bush(X+4,1.8,Z-3+j*3,1.83,1.35,petals[(i>>1)%4]);
+  }
+  // Scalloped flower beds mirror the two reels. Keep the lens side clear
+  // so that the strip of film is legible from directly above.
+  for(let i=0;i<3;i++){
+    const u=-74,v=-61+i*51;
+    disk(u,.31,v,9.3,.44,cream,1.64,32);
+    disk(u,.76,v,8.7,.31,leaves,1.64,32);
+    for(let k=0;k<24;k++){
+      const t=TAU*k/24;
+      bush(u+6.1*Math.cos(t),1.02,v+11*Math.sin(t),1.85,1.4,petals[(i+2)%5]);
+    }
+    for(let k=-2;k<=2;k++)bush(u,1.43,v+3*k,2.3,1.4,petals[0]);
+  }
+  for(let k=0;k<=48;k++){
+    const u=-61+1.86*k,v=-78+3.25*Math.cos(k*.23);
+    bush(u,.82,v,2.8,1.18,leaves);bush(u,1.72,v,1.82,1.15,petals[(k>>3)%2?2:3]);
+  }
+  for(const side of [-1,1])for(let j=0;j<4;j++){
+    const u=side*24,v=50+j*16;
+    disk(u,.46,v,.18,4.8,brass,1,7);bush(u,5.1,v,.69,.88,bulbs);
+  }
+  function tree(X,Z,i){
+    const H=7+rngFilm()*4;
+    disk(X,.33,Z,.53,H,dark,1,7);bush(X,H,Z,5,5.8,i%3?leaf:petals[4]);
+    bush(X+2,H+3,Z,3.6,4,i%3?leaves:petals[1]);
+  }
+  for(let i=0;i<17;i++){
+    tree(-96+i*12,-106,i);tree(-108,-93+i*11,i);
+    if(i<6||i>10)tree(-96+i*12,108,i);
+    if(i%2===0)tree(109,-95+11*i,i);
+  }
+  for(const [m,geos] of pieces){
+    const mesh=new THREE.Mesh(mergeGeometries(geos),m);
+    mesh.castShadow=mesh.receiveShadow=city.Q.shadows;
+    site.add(mesh);
+  }
+  const pos=(u,b,v)=>{const [X,Z]=at(u,v);return [X,y+b,Z]};
+  city.cinema=pos;
+  city.labels.push({id:'cinema',name:'Koshal Cinema',or:'କୋଶଲ୍ ସିନେମା',p:pos(0,33,0),cam:pos(0,268,7),
+    text:'Two round theatres form the reels of a vintage camera. Follow the curling filmstrip past the bellows wing to the fountains and the brass marquee.'});
+}
 
 function buildSkyline(city){
   const district=glassDistrict(city);
@@ -3722,6 +4110,7 @@ function createCity(canvas, opts = {}) {
   buildSkyline(city);
   buildFields(city);
   buildVillages(city, Q);
+  buildCinema(city);
   city.neighbourhoods.finish();
   buildTrees(city, Q);
   buildVegetation(city, Q);
@@ -4743,6 +5132,7 @@ function tourShots(city,L) {
       setSite(i){
         this.site=Number.isInteger(i)&&i>=0&&i<sites.length?i:0;
         const no=this.site+1;
+        if(id==='architecture')this.heading=sites[this.site].name;
         this.sub=no+' / '+this.count+'  ·  '+describe(sites[this.site],this.site);
       },
       fn(t){return shoot(sites[this.site],t)}
@@ -4751,6 +5141,53 @@ function tourShots(city,L) {
     return shot;
   }
   const neighbours=[];
+  if(city.cinema){
+    const pos=(...a)=>V(...city.cinema(...a));
+    const cinemas=[
+      [L?'ଉପରୁ କ୍ୟାମେରା ଆର୍ ଦୁଇଟା ରିଲ୍':'Two theatres form the reels of a vintage camera.',t=>{
+        const k=framing(),f=ease(smooth(.24,1,t));
+        return {p:pos(-55*f,lerp(256,150,f)*k,lerp(6,185,f)*k),l:pos(0,11,-1)};
+      }],
+      [L?'ବଗିଚା ଦେଇ ଫିଲ୍ମ ପଟି':'The filmstrip curls from the brass reel into the gardens.',t=>{
+        const f=ease(t),k=Math.sqrt(framing());
+        return {p:pos(lerp(167,111,f)*k,lerp(122,57,f)*k,lerp(-80,152,f)*k),l:pos(36,15,lerp(-45,28,f))};
+      }],
+      [L?'ବଗିଚା ଆର୍ ମୁଖ୍ୟ ଦୁଆର୍':'Twin fountains and a red carpet lead to the Art Deco entrance.',t=>{
+        const f=ease(t),k=Math.sqrt(framing());
+        return {p:pos(lerp(-55,0,f),lerp(51,12,f)*k,lerp(146,87,f)*k),l:pos(-6,12,33)};
+      }]
+    ];
+    landmarks.push(series('cinema',L?'କୋଶଲ୍ ସିନେମା':'Koshal Cinema',L?'ଆଗର୍ ଦୃଶ୍ୟ':'Next view',cinemas,q=>q[0],(q,t)=>q[1](t),18));
+  }
+  if(city.architecture?.length){
+    const views=city.architecture.slice();
+    const spire=city.labels.find(l=>l.id==='hiraspire');
+    if(spire)views.push({key:'spire',name:'Hira Spire',source:'Koshal',detail:'Three blades and four halos',local:'ତିନ୍‌ଟା ପାଖୁଡ଼ା ଆର୍ ଚାଏର୍‌ଟା ଘେର୍',x:spire.p[0],z:spire.p[2],y:h(...city.spire),H:470});
+    if(city.cuboid)views.push({...city.cuboid,key:'cuboid',name:'Lakefront Cuboid',source:'Sambalpuri ikat',detail:'Woven bronze diamonds',local:'ବାନ୍ଧ କଲାର୍ ହୀରା ନକ୍ସା'});
+    // Find the clearest radial line to each tower, accounting for the other
+    // two arcs and the taller spire. Inner plots are viewed from above.
+    for(const m of views){
+      let best=-Infinity;
+      for(let j=0;j<60;j++){
+        const a=TAU*j/60,dx=Math.sin(a),dz=Math.cos(a);
+        let space=150;
+        for(const q of views){
+          if(q===m)continue;
+          const u=q.x-m.x,v=q.z-m.z,along=dx*u+dz*v;
+          if(along<0||along>m.H*1.6+90||q.y+q.H<m.y+m.H*.38)continue;
+          space=Math.min(space,Math.abs(dx*v-dz*u)-(q.key==='spire'?36:23)-along*.075);
+        }
+        const score=space-12*Math.cos(a);
+        if(score>best){best=score;m.a=a}
+      }
+    }
+    landmarks.push(series('architecture',L?'କୋଠାର୍ ନକ୍ସା':'Lakefront architecture',L?'ଆଗର୍ କୋଠା':'Next building',views,
+      m=>L?m.local+' · '+m.source:m.detail+(m.key==='spire'?' on a twisting spire.':' inspired by '+m.source+'.'),
+      (m,t)=>{
+        const a=m.a+lerp(-.075,.075,t),k=Math.sqrt(framing()),r=(m.H*.98+30)*k;
+        return {p:V(m.x+Math.sin(a)*r,m.y+m.H*lerp(1.26,.74,ease(t))*k,m.z+Math.cos(a)*r),l:V(m.x,m.y+m.H*.59,m.z)};
+      },13));
+  }
   if(city.townships.length)neighbours.push(series('townships',L?'ଆପାର୍ଟମେଣ୍ଟ୍ ପଡ଼ା':'Apartment townships',L?'ଆଗର୍ ପଡ଼ା':'Next township',city.townships,
     (s,i)=>s.names[L]+'  ·  '+(L?'ଘର୍, ଇସ୍କୁଲ୍ ଆର୍ ବଗିଚା':[
       'Four leafy courtyards meet at the central towers.','A circular avenue wraps around a shared park.',
@@ -4831,7 +5268,7 @@ function mountCity(root, opts = {}) {
   function showShot(){
     const shot=shots[shotI];
     still="";
-    caption.replaceChildren(el('strong',null,shot.name),el('span',null,shot.sub));
+    caption.replaceChildren(el('strong',null,shot.heading||shot.name),el('span',null,shot.sub));
     caption.classList.add('hkShow');
     if(cycling){
       if(shot.night)city.setHour(20.6);
