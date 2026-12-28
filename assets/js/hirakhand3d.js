@@ -2255,13 +2255,13 @@ function buildFields(city) {
       plot.computeVertexNormals();
       plots.push(colorize(plot,palette[Math.floor(random()*palette.length)],true));
       // Low packing sheds on the landside of the airport, outside the runway reserve.
-      if(z<0 && x>0 && (i+2*j)%4===0){
+      if(z<0 && x>0 && (i+2*j)%4===0 && !city.inBlueCorridor(x,z,36)){
         const y=h(x,z);
         stores.push(new THREE.BoxGeometry(58,10,34).translate(x,y+4,z));
         roofs.push(new THREE.BoxGeometry(61,1,37).translate(x,y+9.5,z));
         for(const offset of [-20,-10,0,10,20])
           doors.push(new THREE.BoxGeometry(7,6,.4).translate(x+offset,y+3,z-17));
-      }else if((i+3*j)%7===0){
+      }else if((i+3*j)%7===0 && !city.inBlueCorridor(x,z,43)){
         for(let k=-2;k<=2;k++){
           const a=x+k*15;
           const roof=new THREE.CylinderGeometry(5,5,46,10,1,false,-Math.PI/2,Math.PI);
@@ -2337,6 +2337,7 @@ function neighbourhoodModels(city) {
     const entry={x,z,lots,shapes,detail,coarse,rural,near:false};
     districts.push(entry);
     return (key,x,z,w,d,height,yaw,tint=0xffffff)=>{
+      if(city.inBlueCorridor(x,z,Math.hypot(w,d)/2))return;
       const c=Math.cos(yaw),s=Math.sin(yaw),elev=[];
       for(const u of [-w/2,w/2])for(const v of [-d/2,d/2])elev.push(h(x+u*c+v*s,z-u*s+v*c));
       const y=Math.max(h(x,z),...elev)+.22,base=Math.min(...elev)-.45;
@@ -3749,9 +3750,11 @@ function buildColonies(city, Q) {
         if (!inPetal(s, x, z, 5) || byLane(x, z) || Math.hypot(x - park[0], z - park[1]) < 34) continue; if (city.blocked(x, z, 6, { country: true }) || inWater(x, z, -6)) continue;
         if (rnd() < 0.07) { trees.push([x, z, 3 + rnd() * 1.8]); continue; }
         const w = 6 + rnd() * 2.4, d = 6 + rnd() * 2.4, fl = rnd() < 0.5 ? 1 : 2, H = fl * 3.2 + 0.5, yaw = s.b * D2R + Math.atan2(wv, r - s.rb + 70) * 0.9 + (rnd() - 0.5) * 0.12, y = h(x, z) - 0.2, col = TINT[(rnd() * TINT.length) | 0];
+        const tank=rnd()<.3;
+        if(city.inBlueCorridor(x,z,Math.hypot(w,d)/2))continue;
         dense.box(x, y, z, w, d, H, yaw, col, { top: true, topAcc: denseTop, topCol: col.map((v) => v * 0.68) });
         denseTop.box(x, y + H, z, w, d, 0.5, yaw, col.map((v) => v * 0.9), { top: false });
-        if (rnd() < 0.3) denseTop.box(x + 1, y + H, z + 1, 1.6, 1.6, 1.3, yaw, [0.85, 0.85, 0.85]);
+        if (tank) denseTop.box(x + 1, y + H, z + 1, 1.6, 1.6, 1.3, yaw, [0.85, 0.85, 0.85]);
         n++; } }
     for (let t = 0.04; t < 0.97; t += 0.012) { const r = s.rb + t * PL, w = Math.max(0, petalHW(t) - 4); for (const sg of [-1, 1]) { const [x, z] = polar(r, s.b + sg * w / r / D2R); if (!city.blocked(x, z, 3, { country: true }) && !inWater(x, z, -4)) trees.push([x, z, 3.4 + rnd() * 1.8]); } }
     for (let t = 0.08; t < 0.95; t += 0.08) { const r = s.rb + t * PL, w = petalHW(t); for (let f = -0.8; f <= 0.81; f += 0.4) { const [x, z] = polar(r, s.b + f * w / r / D2R); city.reserve(x, z, Math.max(30, w * 0.45)); } }
@@ -3784,6 +3787,7 @@ function buildColonies(city, Q) {
       for (const sg of [-1, 1]) { const off = 3.6 + 3 + D.depth / 2, u = u0 + n[0] * off * sg, v = v0 + n[1] * off * sg, rr = Math.max(D.w, D.d) / 2;
         if (Math.hypot(u - coreC[0], v - coreC[1]) < coreRad + rr) continue; if (dStreet(u, v) < 3.6 + D.depth / 2 - 0.5) continue; if (clash(u, v, rr * 0.8)) continue;
         const [x, z] = W(u, v); if (!shapeIn(s, x, z, rr + 4) || onRoad(x, z, rr + 2) || inWater(x, z, -rr - 4) || city.blocked(x, z, rr, { country: true })) continue;
+        if(city.inBlueCorridor(x,z,Math.hypot(D.w,D.d)/2))continue;
         lots.push([x, z, Math.atan2(n[0] * sg, n[1] * sg)]); const kk = key2(u, v); if (!cell.has(kk)) cell.set(kk, []); cell.get(kk).push([u, v, rr * 0.8]); } } }
     lots.forEach(([x, z, a]) => { // a: direction from street to lot in local frame; face the street
       const lx = -Math.sin(a), lz = -Math.cos(a), fx = lx * Math.cos(rot) - lz * Math.sin(rot), fz = lx * Math.sin(rot) + lz * Math.cos(rot), yaw = Math.atan2(fx, fz);
@@ -4751,9 +4755,11 @@ function crossMetro(city){
     const straight=(d,u=0)=>east?[d,-32-u]:[-32+u,d];
     // Keep the straight tunnel and portal alignments. Beyond the ring each
     // branch follows a spline sampled by distance, shared by track and vehicles.
+    // Follow the highway past the full sports and university parcels before
+    // turning. The western bend also stays south of the circuit perimeter.
     const plans=east?[
-      [[-1430,-32],[-1800,-377],[-2240,-574,1],[-2520,-412],[-2860,185],[-3060,342,1],[-3440,423],[-3830,332,1],[-3990,288]],
-      [[1410,-32],[1750,174],[1950,795],[2270,1220],[2550,1410,1],[2950,1450],[3340,1110],[3580,530],[3900,114],[4380,-131,1],[4530,-207]]
+      [[-1600,-32],[-1810,-32],[-1990,-128],[-2240,-342,1],[-2520,-305],[-2860,185],[-3060,342,1],[-3440,423],[-3830,332,1],[-3990,288]],
+      [[1700,-32],[1930,-32],[2090,155],[2140,795],[2270,1220],[2550,1410,1],[2950,1450],[3340,1110],[3580,530],[3900,114],[4380,-131,1],[4530,-207]]
     ]:[
       [[-32,-1390],[-360,-1600],[-995,-1650],[-1270,-1880,1],[-1180,-2110],[-650,-2230,1],[-396,-2500],[-366,-3020],[-570,-3490],[-535,-3810,1],[-510,-3980]],
       [[-32,1460],[212,1900],[318,2520],[690,2840,1],[1100,2750],[1460,2640,1],[1770,2880],[1760,3450],[1340,3960],[1060,4410,1],[970,4560]]
@@ -4776,6 +4782,27 @@ function crossMetro(city){
       });
       return {samples,stops,end:stops[stops.length-1]};
     });
+    if(east){
+      // Index the actual curve so piers and platform stairs have a clear
+      // strip through the procedurally generated housing on every detail level.
+      const cells=new Map(),key=(i,j)=>i*1024+j;
+      for(const {samples,stops,end} of routes){
+        for(let i=0;i<samples.length && 1200+4*i<=end+56;i++){
+          const [x,z]=samples[i],width=stops.some(s=>Math.abs(s-1200-4*i)<55)?17:9;
+          const k=key(Math.floor(x/64),Math.floor(z/64));
+          if(!cells.has(k))cells.set(k,[]);
+          cells.get(k).push([x,z,width]);
+        }
+      }
+      city.inBlueCorridor=(x,z,r)=>{
+        const i=Math.floor(x/64),j=Math.floor(z/64),n=Math.ceil((r+17)/64);
+        for(let a=i-n;a<=i+n;a++)for(let b=j-n;b<=j+n;b++){
+          const cell=cells.get(key(a,b));
+          if(cell?.some(([u,v,w])=>(x-u)**2+(z-v)**2<(w+r)**2))return true;
+        }
+        return false;
+      };
+    }
     function sample(d,u,yOnly){
       const a=routes[+(d>0)].samples,t=(Math.abs(d)-1200)/4,i=Math.min(a.length-2,Math.floor(t)),p=a[i],q=a[i+1],f=t-i;
       if(yOnly)return lerp(p[5],q[5],f);
