@@ -4,6 +4,7 @@
  * browser can reach them, otherwise the built-in NOAA ETOPO1 grid (about 9 km).
  * District shapes, rivers, towns and proposed routes come from the portal's own data.
  */
+import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 
@@ -70,8 +71,8 @@ async function tileSampler(z, onProgress) {
 
 /* ------------------------------------------------------------------ colours */
 const RAMP = [ // metres -> colour (Koshal districts)
-  [-10, 0x2d6f8f], [0, 0x6a9a5b], [120, 0x7fae62], [220, 0xa8bd6e], [320, 0xcdbf78],
-  [450, 0xc9a266], [600, 0xb07f50], [800, 0x8f6346], [1000, 0x7c5a4a], [1250, 0xd8d0c4]
+  [-10, 0x2d6f8f], [0, 0x216651], [120, 0x418858], [220, 0x78a755], [320, 0xacc16d],
+  [450, 0xbfa15f], [600, 0xb07f50], [800, 0x8f6346], [1000, 0x7c5a4a], [1250, 0xd8d0c4]
 ];
 const tmpA = new THREE.Color(), tmpB = new THREE.Color();
 function ramp(h, out) {
@@ -121,12 +122,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const source = h('div', { class: 'gmSource' });
   const card = h('div', { class: 'gmCard', hidden: true });
 
-  const layers = { districts: true, routes: true, rail: true, hwy: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, campuses: false, contours: true };
+  const layers = { districts: true, routes: true, rail: true, hwy: true, flights: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, campuses: false, contours: true };
   const layerDefs = [
     ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'],
     ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['plan', T('Planned roads', 'ପ୍ରସ୍ତାବିତ୍ ରାସ୍ତା'), '#ffb25a'],
     ['hwy', T('Highways today', 'ଆଏଜ୍‌ର୍ ରାଜପଥ୍'), '#f2d36b'], ['railnet', T('Railways', 'ରେଲ୍ ଲାଇନ୍'), '#b9c2cc'],
-    ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'], ['ferry', T('River ferry', 'ଡଙ୍ଗା ସେବା'), '#2fe3c8'],
+    ['flights', T('Flights', 'ଉଡ଼ାନ୍'), '#ffdb92'], ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'], ['ferry', T('River cruises', 'ଡଙ୍ଗା ସେବା'), '#2fe3c8'],
     ['campuses', T('Campuses', 'କ୍ୟାମ୍ପସ୍'), '#69eadc'],
     ['towns', T('Towns', 'ସହର୍'), '#ffe3a0'], ['places', T('Places to visit', 'ଦେଖିବାର୍ ଜାଗା'), '#f2b84b'], ['contours', T('Contours', 'ଉଚ୍ଚତା ରେଖା'), '#cfd8d3']
   ];
@@ -136,18 +137,18 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       h('i', { style: 'background:' + col }), label);
     layerBox.appendChild(b);
   });
-  const exInput = h('input', { type: 'range', min: '4', max: '30', step: '1', value: '12', 'aria-label': T('Height exaggeration', 'ଉଚ୍ଚତା') });
-  const exVal = h('output', { text: '×12' });
+  const exInput = h('input', { type: 'range', min: '4', max: '36', step: '1', value: '24', 'aria-label': T('Height exaggeration', 'ଉଚ୍ଚତା') });
+  const exVal = h('output', { text: '×24' });
   const distList = h('div', { class: 'gmDistList' });
   D.forEach((d, i) => distList.appendChild(h('button', { type: 'button', onclick: () => focusDistrict(i) }, h('i', { style: 'background:' + DISTRICT_COL[i % 11] }), d.name)));
   const panel = h('div', { class: 'gmPanel' },
-    h('div', { class: 'gmPanelHead' }, h('small', { text: T('Koshal · 11 districts', 'କୋଶଲ · ୧୧ ଜିଲ୍ଲା') }), h('strong', { text: T('Terrain explorer', 'ଭୂଇଁର୍ ରୂପ୍') })),
+    h('div', { class: 'gmPanelHead' }, h('small', { text: T('Koshal · 11 districts', 'କୋଶଲ · ୧୧ ଜିଲ୍ଲା') }), h('strong', { text: T('Koshal in motion', 'ଭୂଇଁର୍ ରୂପ୍') })),
     h('div', { class: 'gmGroup' }, h('span', { class: 'gmGroupLabel', text: T('Layers', 'ସ୍ତର') }), layerBox),
     h('div', { class: 'gmGroup' }, h('label', { class: 'gmGroupLabel' }, T('Height exaggeration ', 'ଉଚ୍ଚତା '), exVal), exInput),
     h('div', { class: 'gmGroup' }, h('span', { class: 'gmGroupLabel', text: T('Fly to a district', 'ଜିଲ୍ଲାକେ ଯିମା') }), distList));
   const tools = h('div', { class: 'gmTools' },
     tool('M3 10 12 3l9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z', T('Reset view', 'ପହେଲା ଭଳି'), () => flyHome()),
-    tool('M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5', T('Rotate', 'ଘୁରାଉନ୍'), (b) => { controls.autoRotate = !controls.autoRotate; b.setAttribute('aria-pressed', String(controls.autoRotate)); }),
+    tool('M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5', T('Rotate', 'ଘୁରାଉନ୍'), (b) => { selectView('map'); controls.autoRotate = !controls.autoRotate; b.setAttribute('aria-pressed', String(controls.autoRotate)); }),
     tool('M5 3l14 9-14 9V3z', T('Take a tour', 'ବୁଲାଉନ୍'), () => tour()),
     tool('M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7', T('Full screen', 'ପୂରା ପରଦା'), () => { const el = stage; if (document.fullscreenElement) document.exitFullscreen(); else el.requestFullscreen && el.requestFullscreen(); }));
   function tool(d, label, fn) {
@@ -158,7 +159,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const compass = h('div', { class: 'gmCompass', title: 'North' }); compass.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="rgba(6,30,28,.65)" stroke="rgba(255,255,255,.35)"/><path d="M20 6l5 14h-10z" fill="#ff7a45"/><path d="M20 34l-5-14h10z" fill="#e9efe9"/><text x="20" y="5" font-size="0" /></svg>';
   const stage = h('div', { class: 'gmStage' }, canvas, labels, panel, tools, compass, card, readout, source, loading);
   root.appendChild(stage);
-  root.appendChild(h('p', { class: 'gmNote' }, T('Heights and road widths are exaggerated so they read from far away. Today’s highways, railways and airports are drawn between the towns they pass, so positions are approximate. Proposed roads, rail lines, airports and hubs come from the portal’s roads and rail plan; alignments are illustrative. Tap a road or line for its details.',
+  root.appendChild(h('p', { class: 'gmNote' }, T('Simulated traffic, flights and river cruises illustrate the network. Heights, vehicles and route widths are exaggerated. Elevation readings use the original terrain data. Today’s highways, railways and airports are drawn between the towns they pass, so positions are approximate. Proposed roads, rail lines, airports and hubs come from the portal’s roads and rail plan; alignments are illustrative. Tap a road or line for its details.',
     'ଉଚ୍ଚତା ବଢ଼ାଇ ଦେଖାହେଇଛେ। ରାସ୍ତା ଆର୍ ରେଲ୍ ପ୍ରସ୍ତାବ୍ ଲାଗି।')));
 
   /* ---------- three.js scene */
@@ -171,10 +172,20 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   scene.fog = new THREE.Fog(0x0b2624, 420, 900);
   const camera = new THREE.PerspectiveCamera(34, 1, 1, 3000);
   const controls = new OrbitControls(camera, canvas);
-  controls.enableDamping = true; controls.dampingFactor = 0.07; controls.maxPolarAngle = 1.32; controls.minDistance = 40; controls.maxDistance = 900;
+  controls.enableDamping = true; controls.dampingFactor = 0.07; controls.maxPolarAngle = 1.32; controls.minDistance = 40; controls.maxDistance = 950;
   controls.autoRotateSpeed = 0.5; controls.screenSpacePanning = false;
-  scene.add(new THREE.HemisphereLight(0xe9f3ff, 0x3a3020, 0.85));
+  scene.add(new THREE.HemisphereLight(0xe9f3ff, 0x52604e, 1.15));
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.4); sun.position.set(-260, 320, -180); scene.add(sun); // light from the north-west, as on printed relief maps
+
+  // Local shadows ground the elevated structures without rendering a state-wide
+  // shadow atlas. The orthographic light follows only the close camera views.
+  renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  scene.add(sun.target);
+  sun.shadow.mapSize.set(1024,1024);
+  Object.assign(sun.shadow.camera,{left:-31,right:31,top:31,bottom:-31,near:1,far:180});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias=.035;sun.shadow.bias=-.00025;
+  const lightDir=sun.position.clone().normalize().multiplyScalar(82);
 
   /* district raster: which district does each point fall in? */
   const RW = 960, RH = 1070, owner = new Int8Array(RW * RH).fill(-1);
@@ -194,7 +205,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   };
 
   /* terrain mesh */
-  const SEG = 300;
+  const SEG = 360;
   const geo = new THREE.PlaneGeometry(W_KM, H_KM, SEG, SEG); geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, N = pos.count;
   const elev = new Float32Array(N), dist = new Int8Array(N), colors = new Float32Array(N * 3);
@@ -214,31 +225,156 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.62, line * 0.45);
       }`);
   };
-  const terrain = new THREE.Mesh(geo, mat); scene.add(terrain);
+  const terrain = new THREE.Mesh(geo, mat); scene.add(terrain);terrain.receiveShadow=true;
   // base slab so the model reads as a physical relief
   const base = new THREE.Mesh(new THREE.BoxGeometry(W_KM, 6, H_KM), new THREE.MeshStandardMaterial({ color: 0x163b37, roughness: 1 }));
   base.position.y = -3.2; scene.add(base);
 
-  let sample = etopoSampler(), ex = 12, srcName = 'etopo';
+  let sample = etopoSampler(), ex = 24, srcName = 'etopo';
   const KM = 0.001; // metres -> km
-  const yAt = (lon, lat) => Math.max(sample(lon, lat), 0) * KM * ex;
-
-  function buildHeights() {
-    for (let i = 0; i < N; i++) elev[i] = sample(xToLon(pos.getX(i)), zToLat(pos.getZ(i)));
-    applyHeights(); paint();
+  // The survey stays intact for elevation readouts. The display mesh is graded
+  // separately, with a shared datum so overlapping routes agree at junctions.
+  const stride=SEG+1, dx=W_KM/SEG, dz=H_KM/SEG;
+  const grade=new Float32Array(N), corridor=new Float32Array(N);
+  const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+  function heightAt(x,z,field){
+    const u=clamp((x+W_KM/2)/dx,0,SEG-.0001), v=clamp((z+H_KM/2)/dz,0,SEG-.0001);
+    const i=Math.floor(u), j=Math.floor(v), a=u-i,b=v-j,k=j*stride+i;
+    const val=n=>field?field[n]:pos.getY(n);
+    return a+b<1 ? val(k)*(1-a-b)+val(k+1)*a+val(k+stride)*b :
+      val(k+stride+1)*(a+b-1)+val(k+1)*(1-b)+val(k+stride)*(1-a);
   }
-  function applyHeights() {
-    for (let i = 0; i < N; i++) pos.setY(i, Math.max(elev[i], 0) * KM * ex);
-    pos.needsUpdate = true; geo.attributes.elev.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+  const yAt=(lon,lat)=>heightAt(lonToX(lon),latToZ(lat));
+  function blur(src,r){
+    const tmp=new Float32Array(N),out=new Float32Array(N);
+    for(let i=0;i<N;i++){
+      const row=i-i%stride;
+      for(let j=-r;j<=r;j++)tmp[i]+=src[clamp(i+j,row,row+SEG)]/(2*r+1);
+    }
+    for(let i=0;i<N;i++)for(let j=-r;j<=r;j++)
+      out[i]+=tmp[clamp(Math.floor(i/stride)+j,0,SEG)*stride+i%stride]/(2*r+1);
+    return out;
   }
-  const cIn = new THREE.Color(), cOut = new THREE.Color(), grey = new THREE.Color(0x8d9a92), hiCol = new THREE.Color(0xffd27a);
+  // Round corners in plan before setting elevations. This keeps wide strips
+  // from turning inside out at the short segments around a town.
+  function alignment(ll,offset=0){
+    const path=ll.map(([lo,la])=>new THREE.Vector3(
+      clamp(lonToX(lo),-W_KM/2,W_KM/2),0,clamp(latToZ(la),-H_KM/2,H_KM/2)));
+    const closed=path[0].distanceTo(path[path.length-1])<.01;
+    if(closed)path.pop();
+    const curve=new THREE.CurvePath();
+    let prev=path[0];
+    for(let i=1;i<path.length-1;i++){
+      const p=path[i],l=p.distanceTo(path[i-1]),r=p.distanceTo(path[i+1]);
+      if(Math.min(l,r)<.001)continue;
+      const d=Math.min(6,l*.43,r*.43),a=p.clone().lerp(path[i-1],d/l),b=p.clone().lerp(path[i+1],d/r);
+      curve.add(new THREE.LineCurve3(prev,a));
+      curve.add(new THREE.QuadraticBezierCurve3(a,p,b));prev=b;
+    }
+    curve.add(new THREE.LineCurve3(prev,path[path.length-1]));
+    if(closed)curve.add(new THREE.LineCurve3(path[path.length-1],path[0]));
+    const pts=curve.getSpacedPoints(Math.max(4,Math.ceil(curve.getLength()/.64)));
+    return offset?stripFrame(pts,offset*2).L:pts;
+  }
+  function stamp(pts,radius){
+    const range=Math.ceil((radius+4)/Math.min(dx,dz));
+    for(const p of pts){
+      const c=Math.round((p.x+W_KM/2)/dx),r=Math.round((p.z+H_KM/2)/dz);
+      for(let j=Math.max(0,r-range);j<=Math.min(SEG,r+range);j++)
+        for(let i=Math.max(0,c-range);i<=Math.min(SEG,c+range);i++){
+          const k=j*stride+i,d=Math.hypot(pos.getX(k)-p.x,pos.getZ(k)-p.z);
+          const a=clamp((radius+4-d)/4,0,1);
+          corridor[k]=Math.max(corridor[k],a*a*(3-2*a));
+        }
+    }
+  }
+  function buildHeights(){
+    for(let i=0;i<N;i++)elev[i]=sample(xToLon(pos.getX(i)),zToLat(pos.getZ(i)));
+    if(!corridorReady){
+      EXP.forEach(([,stops])=>stamp(alignment(stops.map(nodeLL).filter(Boolean)),3));
+      if(BULLET.length>1)stamp(alignment(BULLET.map(nodeLL).filter(Boolean),2.5),2.5);
+      for(const it of NET_ITEMS){
+        if(it.pts?.length>1)stamp(alignment(it.pts),2.7);
+        if(it.ll)stamp([new THREE.Vector3(lonToX(it.ll[0]),0,latToZ(it.ll[1]))],3.6);
+      }
+      for(const river of RIVERS)stamp(alignment(river),3.4);
+      if(FERRY)stamp(alignment(FERRY.canal),3.4);
+      corridorReady=true;
+    }
+    applyHeights();paint();
+  }
+  let corridorReady=false;
+  function applyHeights(){
+    const soft=blur(elev,1), plain=blur(blur(soft,5),5);
+    // Limit the grade in both axes, then ease the slope transitions.
+    for(let i=0;i<N;i++)grade[i]=Math.max(0,plain[i])*KM*ex;
+    for(let i=0;i<N;i++){
+      if(i%stride)grade[i]=Math.min(grade[i],grade[i-1]+dx*.065);
+      if(i>=stride)grade[i]=Math.min(grade[i],grade[i-stride]+dz*.065);
+    }
+    for(let i=N-1;i>=0;i--){
+      if(i%stride<SEG)grade[i]=Math.min(grade[i],grade[i+1]+dx*.065);
+      if(i<N-stride)grade[i]=Math.min(grade[i],grade[i+stride]+dz*.065);
+    }
+    grade.set(blur(grade,3));
+    for(let i=0;i<N;i++){
+      const terrainY=Math.max(0,elev[i]*.38+soft[i]*.62)*KM*ex;
+      pos.setY(i,THREE.MathUtils.lerp(terrainY,grade[i],corridor[i]));
+    }
+    pos.needsUpdate=true;geo.attributes.elev.needsUpdate=true;
+    geo.computeVertexNormals();geo.computeBoundingSphere();
+    // Close all four sides of the relief down to the plinth.
+    const wall=[];
+    for(const [first,step] of [[0,1],[SEG,stride],[N-1,-1],[SEG*stride,-stride]]){
+      for(let j=0;j<SEG;j++){
+        const a=first+j*step,b=a+step;
+        const A=[pos.getX(a),pos.getY(a),pos.getZ(a)],B=[pos.getX(b),pos.getY(b),pos.getZ(b)];
+        const C=[A[0],-.22,A[2]],D=[B[0],-.22,B[2]];
+        wall.push(...A,...B,...C,...C,...B,...D);
+      }
+    }
+    sides.geometry.dispose();
+    sides.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(wall,3));
+    sides.geometry.computeVertexNormals();
+  }
+  const sides=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:0x37635a,side:THREE.DoubleSide}));
+  scene.add(sides);
+  const occupied=[];
+  const supportJobs=[];
+  // Shared bridge approaches preserve separation between all five deck levels.
+  // The cruise channel has taller clearance than the smaller ferry canal.
+  const channel=new Float32Array(N).fill(100),canalDistance=new Float32Array(N).fill(100);
+  function distanceField(ll,field,range){
+    for(const p of alignment(ll)){
+      const c=Math.round((p.x+W_KM/2)/dx),r=Math.round((p.z+H_KM/2)/dz);
+      for(let j=Math.max(0,r-range);j<=Math.min(SEG,r+range);j++)
+        for(let i=Math.max(0,c-range);i<=Math.min(SEG,c+range);i++){
+          const k=j*stride+i;
+          field[k]=Math.min(field[k],Math.hypot(pos.getX(k)-p.x,pos.getZ(k)-p.z));
+        }
+    }
+  }
+  function deckHeight(x,z,level){
+    const y=heightAt(x,z,grade)+level;
+    if(level<.3)return y;
+    const rise=2.05*(1-THREE.MathUtils.smoothstep(heightAt(x,z,channel),4.5,26));
+    const ferry=.65*(1-THREE.MathUtils.smoothstep(heightAt(x,z,canalDistance),2.5,10));
+    return y+Math.max(rise,ferry);
+  }
+  function deckPath(ll,level,offset=0){
+    const pts=alignment(ll,offset);
+    occupied.push({points:pts,radius:level<.3?2.9:level===2.46?1.76:1.37});
+    for(const p of pts)p.y=deckHeight(p.x,p.z,level);
+    return pts;
+  }
+  const cIn = new THREE.Color(), cOut = new THREE.Color(), grey = new THREE.Color(0x405f57), hiCol = new THREE.Color(0xffd27a);
   let hiDistrict = -1;
   function paint() {
     for (let i = 0; i < N; i++) {
       const e = elev[i], d = dist[i];
       ramp(e, cIn);
       if (e < 1) cIn.setHex(0x2d6f8f);
-      if (d < 0) { cOut.copy(cIn).lerp(grey, 0.62).multiplyScalar(0.62); colors.set([cOut.r, cOut.g, cOut.b], i * 3); }
+      if (d < 0) { cOut.copy(cIn).lerp(grey, 0.79).multiplyScalar(0.53); colors.set([cOut.r, cOut.g, cOut.b], i * 3); }
       else { if (d === hiDistrict) cIn.lerp(hiCol, 0.28); colors.set([cIn.r, cIn.g, cIn.b], i * 3); }
     }
     geo.attributes.color.needsUpdate = true;
@@ -247,7 +383,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   /* overlays */
   const overlay = new THREE.Group(); scene.add(overlay);
   const groups = {};
-  const lift = () => 0.35 + ex * 0.04;
+  const lift = () => .36;
   function drape(points, step = 1.2, extra = 0) { // points: [[lon,lat],...] -> Vector3 sampled every ~step km
     const out = [];
     for (let k = 0; k < points.length - 1; k++) {
@@ -272,7 +408,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     return new THREE.Mesh(g, m);
   }
   const nodeLL = name => { const n = NODES[name]; return n ? toLL(n.x, n.y) : null; };
-  const movers = [], boats = [];
+  const boats = [];
   /* river ferry (proposal): Hirakhand City by a canal to the Mahanadi, then upstream to Sambalpur and downstream to Sonepur */
   function ferryRoutes() {
     const R = RIVERS[0]; if (!R || R.length < 2) return null;
@@ -295,23 +431,208 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     return { HK, J, SB, SN, canal, up, down, canalKm: lenKm(canal), upKm: lenKm(up), downKm: lenKm(down) };
   }
   const FERRY = ferryRoutes();
+  if(FERRY){
+    distanceField(RIVERS[0],channel,28);
+    distanceField(FERRY.canal,canalDistance,12);
+  }
+  const flights=[],cruises=[],flow={value:0};
+  // All vehicle positions are in map kilometres. Bake the coloured components
+  // together so each aircraft or ship needs a single draw call.
+  function model(draw){
+    const parts=[];
+    function part(g,color,x,y,z,rx=0,ry=0,rz=0){
+      g.rotateX(rx);g.rotateY(ry);g.rotateZ(rz);g.translate(x,y,z);
+      if(g.index)g=g.toNonIndexed();
+      g.deleteAttribute('uv');
+      const c=new THREE.Color(color),rgb=new Float32Array(g.attributes.position.count*3);
+      for(let i=0;i<rgb.length;i+=3)c.toArray(rgb,i);
+      g.setAttribute('color',new THREE.BufferAttribute(rgb,3));parts.push(g);
+    }
+    const box=(w,h,d,...args)=>part(new THREE.BoxGeometry(w,h,d),...args);
+    draw(part,box);
+    return new THREE.Mesh(mergeGeometries(parts),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.51}));
+  }
+  const pearl=0xfff9ea,ink=0x153653,orange=0xff6028;
+  function airliner(){
+    return model((part,box)=>{
+      const pod=(r,l,c,x,y,z)=>part(new THREE.CapsuleGeometry(r,l,4,12),c,x,y,z,Math.PI/2);
+      pod(.33,4.1,pearl,0,0,0);
+      pod(.29,.13,ink,0,.084,1.96);
+      box(.12,.81,.62,orange,0,.56,-1.91,-.53);
+      for(const s of [-1,1]){
+        box(2.5,.11,.72,pearl,s*1.22,0,-.15,0,s*.47);
+        box(.11,.32,.36,orange,s*2.33,.11,-.72,0,0,-s*.28);
+        box(.86,.086,.37,ink,s*.6,.18,-1.85,0,s*.38);
+        pod(.18,.58,orange,s*.92,-.21,.22);
+        pod(.15,.04,ink,s*.92,-.21,.56);
+        for(let j=0;j<13;j++)box(.035,.105,.115,ink,s*.32,.062,j*.245-1.46);
+      }
+    });
+  }
+  function buildFlights(group){
+    const ports=new Map(NET_ITEMS.filter(it=>it.kind==='air'&&it.ll).map(it=>[it.id.slice(2),it]));
+    const point=it=>new THREE.Vector3(lonToX(it.ll[0]),yAt(...it.ll)+lift()+.25,latToZ(it.ll[1]));
+    for(const [from,to,phase] of [['hk','jrg',.26],['jrg','rkl',.59],['utk','hk',.72],['gtm','jmd',.42],['rkl','utk',.16]]){
+      if(!ports.has(from)||!ports.has(to))continue;
+      const a=point(ports.get(from)),b=point(ports.get(to)),length=a.distanceTo(b);
+      const side=new THREE.Vector3(a.z-b.z,0,b.x-a.x).normalize();
+      const route=[];
+      for(let i=0;i<=100;i++){
+        const t=i/100,w=Math.sin(Math.PI*t);
+        const p=a.clone().lerp(b,t).addScaledVector(side,length*.11*w);
+        p.y+=w*(14+ex*.6+length*.035);
+        route.push(p);
+      }
+      const plane=airliner();plane.name=from+' – '+to;group.add(plane);
+      const guide=new THREE.Line(new THREE.BufferGeometry().setFromPoints(route),
+        new THREE.LineDashedMaterial({color:0xffebbd,dashSize:1.3,gapSize:1.1,opacity:.56,transparent:true,depthWrite:false}));
+      guide.computeLineDistances();group.add(guide);
+      flights.push({plane,route:new THREE.CatmullRomCurve3(route),phase,duration:10+length/7});
+    }
+  }
+  function cruiseShip(){
+    return model((part,box)=>{
+      part(new THREE.SphereGeometry(1,20,10).scale(.67,.45,2.75),ink,0,.08,0);
+      box(1.19,.34,4.32,pearl,0,.36,-.11);
+      for(let i=0;i<3;i++){
+        box(1.07,.21,3.95-i*.54,ink,0,.62+.26*i,-.14);
+        box(1.2,.10,4.06-i*.54,pearl,0,.75+.26*i,-.14);
+      }
+      box(.54,.51,.64,orange,0,1.5,-.72);
+      box(.56,.12,.66,ink,0,1.77,-.72);
+      box(.79,.21,.64,pearl,0,1.42,.82);
+      for(const s of [-1,1]){
+        for(let i=-3;i<=3;i++)box(.13,.21,.32,orange,s*.58,.65,i*.49);
+        box(.10,.045,3.4,0xe0ffff,s*.93,.025,-3.18,0,-s*.23);
+      }
+    });
+  }
+  function addWoodland(){
+    // Sparse clusters outside graded corridors give the relief scale up close.
+    const m=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),new THREE.MeshStandardMaterial(),12500);
+    const o=new THREE.Object3D(),color=new THREE.Color();
+    let seed=335,i=0;
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    for(let n=0;n<2300&&i<m.count;n++){
+      const x=(random()-.5)*W_KM,z=(random()-.5)*H_KM;
+      if(districtAt(xToLon(x),zToLat(z))<0)continue;
+      for(let j=0;j<25&&i<m.count;j++){
+        const a=x+(random()-.5)*7,b=z+(random()-.5)*7;
+        if(heightAt(a,b,corridor)>.93)continue;
+        const r=.16+.39*random();
+        o.position.set(a,heightAt(a,b)+r*.48,b);o.scale.set(r,r*(1+random()),r);
+        o.rotation.y=random()*6;o.updateMatrix();m.setMatrixAt(i,o.matrix);
+        m.setColorAt(i++,color.setHSL(.27+random()*.1,.42,.19+random()*.14));
+      }
+    }
+    m.count=i;overlay.add(m);
+  }
+  // Symbolic town footprints keep the roads and waterfront clear.
+  function buildCity(group){
+    const blocks=[],tops=[],o=new THREE.Object3D();
+    const colors=[0xe0e1d3,0x88abaf,0xd9b083,0x729aa7,0xdce5e7];
+    let seed=258;
+    const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+    for(const name of ['Hirakhand City','Sambalpur','Bargarh','Balangir','Jharsuguda','Bhawanipatna','Sundargarh','Rourkela']){
+      const ll=nodeLL(name);if(!ll)continue;
+      const cx=lonToX(ll[0]),cz=latToZ(ll[1]),r=name==='Hirakhand City'?11:6;
+      for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
+        const d=Math.hypot(i,j)/r;if(d>1||random()>.9)continue;
+        const x=cx+i*.94,z=cz+j*.94;
+        if(occupied.some(({points,radius})=>points.some(p=>Math.abs(p.x-x)<radius&&Math.abs(p.z-z)<radius)))continue;
+        const H=.52+(1.24-d)*random()**1.5*(r===11?7:3.3),y=heightAt(x,z);
+        const w=.43+random()*.28,l=.43+random()*.26;
+        o.position.set(x,y+H/2-.16,z);o.scale.set(w,H+.32,l);o.updateMatrix();
+        blocks.push([o.matrix.clone(),colors[Math.floor(random()*colors.length)]]);
+        o.position.y=y+H+.055;o.scale.set(w*.7,.11,l*.7);o.updateMatrix();
+        tops.push([o.matrix.clone(),0xfff3dc]);
+      }
+    }
+    const facade=canvasTex('skyline',64,128,g=>{
+      g.fillStyle='#edf3f6';g.fillRect(0,0,64,128);
+      for(let y=6;y<125;y+=12)for(let x=4;x<62;x+=10){
+        g.fillStyle=(x+y)%7?'#65819a':'#efd298';g.fillRect(x,y,7,7);
+      }
+    });
+    const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({map:facade}),blocks.length*2);
+    [...blocks,...tops].forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new THREE.Color(color));});
+    group.add(mesh);
+  }
+
+  function buildWater(G){
+    const rivers=G('rivers');
+    RIVERS.forEach((ll,i)=>{
+      const pts=deckPath(ll,.2);
+      rivers.add(ribbon(pts,i?1.8:4.6,0x18668a));
+      const water=ribbon(pts.map(p=>p.clone().add(new THREE.Vector3(0,.025,0))),i?1.25:3.85,0x2397ad);
+      water.material.onBeforeCompile=shader=>{
+        shader.uniforms.flow=flow;
+        shader.vertexShader='varying vec2 riverXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\nriverXZ=position.xz;');
+        shader.fragmentShader='varying vec2 riverXZ; uniform float flow;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          float wave=sin(riverXZ.x*9.0+flow*1.6+sin(riverXZ.y*5.0));
+          float crest=sin(riverXZ.y*32.0+wave*1.7+flow*2.0);
+          diffuseColor.rgb*=.96+.06*wave+.045*crest;
+          diffuseColor.rgb+=vec3(.12,.21,.24)*smoothstep(1.89,2.,wave+crest);
+        `);
+      };
+      rivers.add(water);
+      if(i||!FERRY)return;
+      const g=G('ferry');
+      const canal=deckPath(FERRY.canal,.22);
+      g.add(ribbon(canal,2.45,0x32a6bd));
+      addBoats(g,canal,3);
+      const river=new THREE.CatmullRomCurve3(pts);
+      river.arcLengthDivisions=pts.length*2;
+      // Share the water's centreline, with a separate lane on the return leg.
+      for(const phase of [.115,.67]){
+        const ship=cruiseShip();g.add(ship);cruises.push({ship,river,phase});
+      }
+      [FERRY.HK,FERRY.SB.ll,FERRY.SN.ll].forEach(ll=>g.add(jetty(ll)));
+    });
+  }
+  function moveFleet(time){
+    const far=active==='map'?clamp(camera.position.distanceTo(controls.target)/150,1,2.95):1;
+    for(const {plane,route,phase,duration} of flights){
+      const cycle=time/duration+phase,k=cycle%2,dir=k<1?1:-1,u=Math.min(1,k<1?k:2-k);
+      const p=route.getPointAt(u),tangent=route.getTangentAt(u).multiplyScalar(dir);
+      plane.position.copy(p);plane.lookAt(p.clone().add(tangent));
+      plane.rotateZ(.16*Math.sin(Math.PI*u)*dir);
+      plane.scale.setScalar(.34+(far-.34)*Math.min(1,Math.min(u,1-u)*9));
+    }
+    for(const {ship,river,phase} of cruises){
+      const k=(time*2.6/river.getLength()+phase)%2,dir=k<1?1:-1;
+      const u=.02+.96*(k<1?k:2-k);
+      const p=river.getPointAt(u),v=river.getTangentAt(u).multiplyScalar(dir);
+      ship.position.set(p.x-v.z*.83,p.y+.06,p.z+v.x*.83);
+      ship.lookAt(ship.position.clone().add(v));
+    }
+  }
+
   function addBoats(group, pts, count) {
     const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength();
     const hull = new THREE.BoxGeometry(0.8, 0.3, 2); hull.translate(0, 0.15, 0);
     const cabin = new THREE.BoxGeometry(0.56, 0.26, 0.95); cabin.translate(0, 0.43, -0.12);
     const m = new THREE.InstancedMesh(hull, new THREE.MeshStandardMaterial({ color: 0xf7f8f5, roughness: 0.4 }), count);
     const c = new THREE.InstancedMesh(cabin, new THREE.MeshStandardMaterial({ color: 0x14a394, roughness: 0.3, emissive: 0x0a4a44 }), count);
-    group.add(m, c); boats.push({ curve, m, c, count, v: 0.75 / len, off: Math.random() });
+    m.frustumCulled=c.frustumCulled=false;group.add(m, c); boats.push({ curve, m, c, count, v: 1.3 / len, off: .12 });
   }
   function jetty(ll) {
-    const g = new THREE.Group(), [lo, la] = ll; g.position.set(lonToX(lo), yAt(lo, la) + lift() + 0.12, latToZ(la));
+    const g = new THREE.Group(), [lo, la] = ll; g.position.set(lonToX(lo), heightAt(lonToX(lo),latToZ(la),grade)+.32, latToZ(la));
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.12, 24), new THREE.MeshStandardMaterial({ color: 0x2fe3c8, roughness: 0.5, emissive: 0x0b5a52 }));
     const hall = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.35, 0.5), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 })); hall.position.y = 0.24;
     const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.1, 16, 1, false, 0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x14a394, roughness: 0.4, side: THREE.DoubleSide })); roof.rotation.z = Math.PI / 2; roof.scale.set(0.35, 1, 1); roof.position.y = 0.42;
     g.add(pad, hall, roof); return g;
   }
   function buildOverlays() {
-    overlay.clear(); movers.length = 0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    overlay.traverse(o=>{
+      o.geometry?.dispose();
+      if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());
+      else o.material?.dispose();
+      if(o.isInstancedMesh)o.dispose();
+    });
+    supportJobs.length=0;occupied.length=0;overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -330,44 +651,60 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
       flush();
     }));
-    // rivers
-    const gR = G('rivers');
-    RIVERS.forEach((r, i) => gR.add(ribbon(drape(r, 1.2, 0.05), i ? 1.6 : 2.6, 0x56c2e6, 0.95)));
-    // river ferry
-    if (FERRY) {
-      const gF = G('ferry');
-      gF.add(ribbon(drape(FERRY.canal, 0.8, 0.05), 1.2, 0x56c2e6, 0.95));
-      [FERRY.up, FERRY.down].forEach(r => { const pts = drape(r, 0.8, 0.2); gF.add(ribbon(pts, 0.75, 0x2fe3c8, 1)); addBoats(gF, pts, 2); addBoats(gF, pts.slice().reverse(), 2); });
-      [FERRY.HK, FERRY.SB.ll, FERRY.SN.ll].forEach(ll => gF.add(jetty(ll)));
-    }
-    // expressways: textured six-lane roads with a median, shoulders, embankments,
-    // bridges where they cross rivers, cloverleaf interchanges and moving traffic
+    buildWater(G);
+    buildFlights(G('flights'));
+    // Expressways with a median, shoulders, continuous decks,
+    // bridges where they cross rivers, circular interchanges and moving traffic
     const gE = G('routes');
-    const riverSegs = RIVERS.map(r => r.map(([lo, la]) => [lonToX(lo), latToZ(la)]));
     const nodeUse = {};
     EXP.forEach(([, stops]) => stops.forEach(n => { nodeUse[n] = (nodeUse[n] || 0) + 1; }));
     EXP.forEach(([name, stops]) => {
       const ll = stops.map(nodeLL).filter(Boolean); if (ll.length < 2) return;
-      let pts = smooth(drape(ll, 1.0, 0.25));
-      pts = bridgeLift(pts, riverSegs, 1.1 + ex * 0.05);
+      const pts=deckPath(ll,2.46);
       gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + name)));
-      gE.add(skirts(pts, ROAD_W, 0.75 + ex * 0.02, 0x7c7a52, 1.1));
-      gE.add(piers(pts, 0.9, 0xbdb8ad, 0.18));
+      gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
+      gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
       addTraffic(gE, pts, ROAD_W);
     });
-    Object.entries(nodeUse).forEach(([n, c]) => { if (c >= 2 && n !== 'Hirakhand City') { const l = nodeLL(n); if (l) gE.add(cloverleaf(l)); } });
-    const cap = nodeLL('Hirakhand City'); if (cap) gE.add(cloverleaf(cap, 1.35));
+    Object.entries(nodeUse).forEach(([n, c]) => { if (c >= 2 && n !== 'Hirakhand City') { const l = nodeLL(n); if (l) gE.add(interchange(l)); } });
+    const cap = nodeLL('Hirakhand City'); if (cap) gE.add(interchange(cap, 1.35));
     // bullet train: concrete viaduct with twin tracks, pylons and a moving train
     const gT = G('rail');
     const bl = BULLET.map(nodeLL).filter(Boolean);
     if (bl.length > 1) {
-      const pts = smooth(drape(bl, 1.0, 2.0 + ex * 0.09));
+      const pts = deckPath(bl, 4.45, 2.5);
       gT.add(tagPick(roadStrip(pts, 1.25, railTex(), 6), NET_ITEMS.find(x => x.id === 'bullet')));
       gT.add(skirts(pts, 1.25, 0.32, 0xd9d4ca));
-      gT.add(piers(pts, 1.6, 0xcfcac0, 0.22, true));
+      gT.add(piers(pts, 2.6, 0xcfcac0, 0.22));
       addTrain(gT, pts);
     }
     buildNetwork(G);
+    // Nearby road samples only. Checking both feet keeps the wider frames
+    // out of neighbouring carriageways around the central ring.
+    const cells=new Map();
+    const cellKey=(x,z)=>Math.floor(x/5)*1024+Math.floor(z/5);
+    for(const {points,radius} of occupied)for(const p of points){
+      const id=cellKey(p.x,p.z);
+      if(!cells.has(id))cells.set(id,[]);
+      cells.get(id).push({p,radius,points});
+    }
+    function blocked(x,z,y,path){
+      for(const a of [-5,0,5])for(const b of [-5,0,5]){
+        const nearby=cells.get(cellKey(x+a,z+b));
+        if(nearby?.some(({p,radius,points})=>points!==path&&p.y<y-.45&&
+          (p.x-x)**2+(p.z-z)**2<radius**2))return true;
+      }
+      return false;
+    }
+    for(const build of supportJobs)build(blocked);
+    supportJobs.length=0;
+    buildCity(G('towns'));
+    addWoodland();
+    overlay.traverse(o=>{
+      if(o.isMesh&&!o.material.isMeshBasicMaterial){
+        o.castShadow=true;o.receiveShadow=true;
+      }
+    });
     applyLayers();
   }
 
@@ -456,18 +793,16 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function tagPick(mesh, it) { if (it) { mesh.userData.item = it; pickables.push(mesh); } return mesh; }
   let netLabelsDone = false;
   function buildNetwork(G) {
-    const riverSegs = RIVERS.map(r => r.map(([lo, la]) => [lonToX(lo), latToZ(la)]));
     NET_ITEMS.forEach(it => {
       if (it.grid || !it.pts || it.pts.length < 2) return;
       const S = STYLE(it), grp = G(S.group);
-      const closed = it.ring && it.pts.length > 2 && Math.hypot(it.pts[0][0] - it.pts[it.pts.length - 1][0], it.pts[0][1] - it.pts[it.pts.length - 1][1]) < 1e-6;
-      let pts = drape(it.pts, it.ring ? 0.7 : 1.0, S.lift);
-      if (pts.length >= 4 && !closed) pts = smooth(pts);
-      if (it.status !== 'now' || it.kind === 'nh' || it.kind === 'sx' || it.kind === 'rail') pts = bridgeLift(pts, riverSegs, (S.group === 'railnet' ? 0.8 : 0.9) + ex * 0.045);
+      const isRail=S.group==='railnet';
+      const level=isRail ? 3.42 : S.group==='plan' ? 1.58 : .83;
+      const pts=deckPath(it.pts,level);
       grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
-      if (!S.thin) grp.add(skirts(pts, S.w, S.group === 'railnet' ? 0.3 + ex * 0.01 : 0.45 + ex * 0.015, S.bank, S.group === 'railnet' ? 0.35 : 0.55));
-      grp.add(piers(pts, 0.9, S.group === 'railnet' ? 0xcfcac0 : 0xbdb8ad, S.group === 'railnet' ? 0.12 : 0.15));
-      if (NET_TRAFFIC.has(it.id)) addTraffic(grp, pts, S.w, 16);
+      grp.add(skirts(pts,S.w,.21,S.bank));
+      grp.add(piers(pts,2.4,0xbcbcb3,isRail ? .12 : .15));
+      if(NET_TRAFFIC.has(it.id)||it.kind==='ring')addTraffic(grp,pts,S.w,it.ring?2.5:9);
       if (NET_TRAINS[it.id]) addFreight(grp, pts, NET_TRAINS[it.id]);
       if (it.kind === 'rail' && it.status !== 'build') addCatenary(grp, pts, S.w);
     });
@@ -476,6 +811,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     NET_ITEMS.forEach(it => {
       if (!it.ll) return; const [lo, la] = it.ll, x = lonToX(lo), z = latToZ(la), y = yAt(lo, la) + lift() + 0.12;
       const obj = it.kind === 'air' ? airport(it) : it.kind === 'hub' ? logisticsPark(it) : helipad(it);
+      occupied.push({points:[{x,z}],radius:2.4});
       obj.position.set(x, y, z); obj.traverse(o => { if (o.isMesh) tagPick(o, it); }); gH.add(obj);
     });
     if (!netLabelsDone) {
@@ -545,7 +881,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const geo2 = kind === 'freight' ? new THREE.BoxGeometry(0.16, 0.13, 0.4) : new THREE.CapsuleGeometry(0.08, 0.36, 3, 8);
     const m = new THREE.InstancedMesh(geo2, new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, metalness: 0.2 }), carsN);
     const stripe = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.03, 0.41), new THREE.MeshStandardMaterial({ color: kind === 'freight' ? 0x2b2b2b : kind === 'new' ? 0xe8743b : 0xf2f2ee }), carsN);
-    group.add(m, stripe); trains.push({ curve, m, stripe, carsN, gap: 0.45 / len, v: (kind === 'freight' ? 9 : 16) / len, off: Math.random(), flat: kind === 'freight', lane: kind === 'freight' ? -0.2 : 0.2 });
+    m.frustumCulled=stripe.frustumCulled=false; group.add(m, stripe); trains.push({ curve, m, stripe, carsN, gap: 0.45 / len, v: (kind === 'freight' ? 40 : 58) / len, off: (trains.length*.347)%1, flat: kind === 'freight', lane: kind === 'freight' ? -0.2 : 0.2 });
   }
   function showItem(it) {
     if (!it) return; card.hidden = false; card.innerHTML = '';
@@ -614,89 +950,133 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for (let i = 0; i < n; i++) {
       p.set([L[i].x, L[i].y, L[i].z, R[i].x, R[i].y, R[i].z], i * 6);
       uv.set([0, len[i] / tileKm, 1, len[i] / tileKm], i * 4);
-      if (i < n - 1) { const q = i * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      if (i < n - 1) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
     return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
   }
-  function skirts(pts, width, depth, color, spread = 0) { // embankment slopes (spread > 0) or deck sides down from both edges
-    const { L, R } = stripFrame(pts, width), W2 = stripFrame(pts, width + spread * 2), n = pts.length, p = [], idx = [];
-    // over a bridge the sides become a thin deck slab instead of an earth bank
-    const clearance = pts.map(q => q.y - (yAt(xToLon(q.x), zToLat(q.z)) + lift()));
-    [[L, W2.L], [R, W2.R]].forEach(([E, F]) => {
-      const b = p.length / 3;
-      for (let i = 0; i < n; i++) {
-        const bridge = spread > 0 && clearance[i] > 0.7, dd = bridge ? 0.28 : depth, G2 = bridge ? E[i] : F[i];
-        p.push(E[i].x, E[i].y, E[i].z, G2.x, E[i].y - dd, G2.z); if (i < n - 1) { const q = b + i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+  function skirts(pts,width,depth,color){
+    const {L,R}=stripFrame(pts,width),n=pts.length,p=[],idx=[];
+    // Vertical fascias and soffit share the exact deck footprint.
+    for(const E of [L,R]){
+      const b=p.length/3;
+      for(let i=0;i<n;i++){
+        p.push(E[i].x,E[i].y,E[i].z,E[i].x,E[i].y-depth,E[i].z);
+        if(i<n-1){
+          const q=b+i*2;
+          idx.push(q,q+1,q+2,q+1,q+3,q+2);
+          if(E===R)idx.push(q+1,q+3,q+1-b,q+1-b,q+3,q+3-b);
+        }
       }
-    });
+    }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(idx); g.computeVertexNormals();
     return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
   }
-  function piers(pts, everyKm, color, radius, always = false) { // columns wherever the deck stands clear of the ground
-    const list = []; let acc = 0;
-    for (let i = 1; i < pts.length; i++) {
-      acc += pts[i].distanceTo(pts[i - 1]); if (acc < everyKm) continue; acc = 0;
-      const p = pts[i], gy = yAt(xToLon(p.x), zToLat(p.z)) + lift() * 0.5, hgt = p.y - gy;
-      if (always ? hgt > 0.15 : hgt > 0.6) list.push([p, gy, hgt]);
-    }
-    const m = new THREE.InstancedMesh(new THREE.CylinderGeometry(radius, radius * 1.3, 1, 8), new THREE.MeshStandardMaterial({ color, roughness: 0.9 }), Math.max(1, list.length));
-    const o = new THREE.Object3D();
-    list.forEach(([p, gy, hgt], i) => { o.position.set(p.x, gy + hgt / 2, p.z); o.scale.set(1, hgt, 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-    m.count = list.length; return m;
-  }
-  function segX(a, b, c, d) { // 2D segment intersection -> point or null
-    const r = [b[0] - a[0], b[1] - a[1]], q = [d[0] - c[0], d[1] - c[1]], den = r[0] * q[1] - r[1] * q[0];
-    if (Math.abs(den) < 1e-9) return null;
-    const t = ((c[0] - a[0]) * q[1] - (c[1] - a[1]) * q[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
-    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1]] : null;
-  }
-  function bridgeLift(pts, rivers, clear) { // raise the deck over river crossings, with ramps either side
-    const xs = [];
-    for (let i = 1; i < pts.length; i++) for (const r of rivers) for (let k = 1; k < r.length; k++) {
-      const hit = segX([pts[i - 1].x, pts[i - 1].z], [pts[i].x, pts[i].z], r[k - 1], r[k]); if (hit) xs.push(hit);
-    }
-    if (!xs.length) return pts;
-    return pts.map(p => {
-      let best = 1e9, deck = 0;
-      for (const [x, z] of xs) { const d = Math.hypot(p.x - x, p.z - z); if (d < best) { best = d; deck = yAt(xToLon(x), zToLat(z)) + lift() + clear; } }
-      const w = best < 2.2 ? 1 : best > 5 ? 0 : 1 - (best - 2.2) / 2.8, s = w * w * (3 - 2 * w);
-      return p.clone().setY(Math.max(p.y, p.y * (1 - s) + deck * s));
+  // Resolve supports after all the decks exist. Across a shared corridor,
+  // a portal frame straddles the lower lanes instead of a post in traffic.
+  function piers(pts,everyKm,color,radius){
+    const g=new THREE.Group();
+    supportJobs.push(blocked=>{
+      const columns=[],caps=[];
+      let acc=0;
+      for(let i=1;i<pts.length;i++){
+        const p=pts[i];
+        acc+=p.distanceTo(pts[i-1]);
+        if(acc<everyKm)continue;
+        const wet=heightAt(p.x,p.z,channel)<2.9||heightAt(p.x,p.z,canalDistance)<1.75;
+        if(wet&&acc<8)continue;
+        const lower=blocked(p.x,p.z,p.y,pts);
+        acc=0;
+        function post(x,z){
+          const base=heightAt(x,z)-.14,top=p.y-.18;
+          if(top>base)columns.push([x,(base+top)/2,z,top-base]);
+        }
+        if(!lower&&!wet){post(p.x,p.z);continue;}
+        const dir=p.clone().sub(pts[i-1]);dir.y=0;dir.normalize();
+        const clear=(x,z)=>heightAt(x,z,channel)>2.65&&heightAt(x,z,canalDistance)>1.55&&!blocked(x,z,p.y,pts);
+        for(const span of (wet?[3.6,4.6]:[1.84,2.6,3.5])){
+          const x=dir.z*span,z=-dir.x*span;
+          if(!clear(p.x+x,p.z+z)||!clear(p.x-x,p.z-z))continue;
+          post(p.x+x,p.z+z);post(p.x-x,p.z-z);
+          caps.push([p,span,Math.atan2(dir.x,dir.z)]);
+          break;
+        }
+      }
+      const o=new THREE.Object3D(),mat=new THREE.MeshStandardMaterial({color,roughness:.9});
+      if(columns.length){
+        const posts=new THREE.InstancedMesh(new THREE.CylinderGeometry(radius,radius*1.22,1,8),mat,columns.length);
+        columns.forEach(([x,y,z,h],i)=>{
+          o.position.set(x,y,z);o.scale.set(1,h,1);o.updateMatrix();posts.setMatrixAt(i,o.matrix);
+        });
+        g.add(posts);
+      }
+      if(caps.length){
+        const beams=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.2,.48),mat,caps.length);
+        caps.forEach(([p,r,yaw],i)=>{
+          o.position.copy(p);o.position.y-=.29;o.rotation.y=yaw;o.scale.set(r*2+.42,1,1);
+          o.updateMatrix();beams.setMatrixAt(i,o.matrix);
+        });
+        g.add(beams);
+      }
     });
+    return g;
   }
-  function cloverleaf([lo, la], k = 1) { // ring ramp with four loops where expressways meet
-    const g = new THREE.Group(), cx = lonToX(lo), cz = latToZ(la);
-    const ring = (ox, oz, r, n = 40) => { const pts = []; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, x = cx + ox + Math.cos(a) * r, z = cz + oz + Math.sin(a) * r; pts.push(new THREE.Vector3(x, yAt(xToLon(x), zToLat(z)) + lift() + 0.55, z)); } return pts; };
-    g.add(roadStrip(ring(0, 0, 2.3 * k), 0.75, rampTex(), 2));
-    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) g.add(roadStrip(ring(sx * 2.2 * k, sz * 2.2 * k, 1.1 * k, 24), 0.55, rampTex(), 1.5));
+  function interchange([lo,la],k=1){
+    const g=new THREE.Group(),pts=[];
+    for(let i=0;i<=72;i++){
+      const a=i*Math.PI/36,x=lonToX(lo)+Math.cos(a)*3.05*k,z=latToZ(la)+Math.sin(a)*3.05*k;
+      pts.push(new THREE.Vector3(x,deckHeight(x,z,2.5),z));
+    }
+    occupied.push({points:pts,radius:1});
+    g.add(roadStrip(pts,.92,rampTex(),2),skirts(pts,.92,.28,0xaebdb9),piers(pts,2.35,0xbdb8ad,.17));
+    addTraffic(g,pts,.92,4.2);
     return g;
   }
   const VEH_COL = [0xf2f2f2, 0xd94a3a, 0x2f5fbf, 0x1d1d1f, 0xe8c547, 0x9aa0a6, 0x2e8b57, 0xf08a24];
-  function addTraffic(group, pts, width, spacing = 6) {
+  function vehicleBatch(truck,count,width){
+    const w=Math.min(.34,width*.2);
+    const body=model((part,box)=>{
+      if(truck){
+        box(w,.32,.72,0xffffff,0,.105,-.14);
+        box(w,.21,.26,0xe6edf1,0,.055,.37);
+        box(w*.98,.085,.25,0x1a3047,0,.19,.37);
+        box(w,.035,.26,0xffffff,0,.25,.37);
+      }else{
+        box(w,.13,.64,0xffffff,0,.015,0);
+        box(w*.91,.105,.37,0x233449,0,.121,-.025);
+        box(w*.84,.031,.26,0xffffff,0,.185,-.035);
+      }
+      for(const z of (truck?[-.35,.34]:[-.2,.2]))box(w*1.02,.11,.12,0x20232b,0,-.045,z);
+    });
+    return new THREE.InstancedMesh(body.geometry,body.material,count);
+  }
+  function addTraffic(group, pts, width, spacing = 3.8) {
     const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength();
-    const per = Math.max(6, Math.round(len / spacing)), lanes = [0.22, 0.31, 0.4].map(f => f * width);
-    const cars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.17, 0.55), new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.3 }), per * 2);
-    const trucks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 0.3, 1.05), new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.ceil(per / 3) * 2);
+    const per=Math.max(4,Math.round(len/spacing));
+    const lane=width>1.6 ? .365 : .26;
+    const cars=vehicleBatch(false,per*2,width);
+    const trucks=vehicleBatch(true,width>1.6?Math.ceil(per/3)*2:0,width);
     const c = new THREE.Color(), list = [];
-    for (let i = 0; i < per * 2; i++) { cars.setColorAt(i, c.setHex(VEH_COL[i % VEH_COL.length])); list.push({ m: cars, i, dir: i % 2 ? 1 : -1, lane: lanes[i % 3 === 2 ? 1 : (i % 3)], off: Math.random(), v: (0.85 + Math.random() * 0.35) * 22 / len }); }
-    for (let i = 0; i < trucks.count; i++) { trucks.setColorAt(i, c.setHex([0xe9e4d8, 0x3b6ea5, 0xc0392b][i % 3])); list.push({ m: trucks, i, dir: i % 2 ? 1 : -1, lane: lanes[0] * 0.9, off: Math.random(), v: 0.7 * 22 / len }); }
-    group.add(cars, trucks); traffic.push({ curve, list });
+    for (let i = 0; i < per * 2; i++) { cars.setColorAt(i, c.setHex(VEH_COL[i % VEH_COL.length])); list.push({ m: cars, i, dir: i % 2 ? 1 : -1, lane: lane*width, off: (Math.floor(i/2)+.35*(i%2))/per, v: 48 / len }); }
+    for (let i = 0; i < trucks.count; i++) { trucks.setColorAt(i, c.setHex([0xe9e4d8, 0x3b6ea5, 0xc0392b][i % 3])); list.push({ m: trucks, i, dir: i % 2 ? 1 : -1, lane: width*.148, off: (Math.floor(i/2)+.55)/Math.ceil(per/3), v: 31 / len }); }
+    cars.frustumCulled=trucks.frustumCulled=false;
+    group.add(cars, trucks); traffic.push({curve,list,cars,trucks});
   }
   function addTrain(group, pts) {
     const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength(), carsN = 8;
     const m = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.19, 0.75, 4, 10), new THREE.MeshStandardMaterial({ color: 0xf5f7fa, roughness: 0.3, metalness: 0.4 }), carsN);
     const stripe = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4, 0.07, 0.8), new THREE.MeshStandardMaterial({ color: 0x2357d8, roughness: 0.5 }), carsN);
-    group.add(m, stripe); trains.push({ curve, m, stripe, carsN, gap: 1.02 / len, v: 30 / len });
+    m.frustumCulled=stripe.frustumCulled=false; group.add(m, stripe); trains.push({ curve, m, stripe, carsN, gap: 1.02 / len, v: 115 / len, off:.47, lane:.27, bullet:true });
   }
   const traffic = [], trains = [];
-  function smooth(pts) { if (pts.length < 4) return pts; const c = new THREE.CatmullRomCurve3(pts, false, 'centripetal'); return c.getSpacedPoints(Math.max(20, pts.length)); }
-  function addMovers(group, pts, color, count, speed, size = 1.1) {
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const m = new THREE.InstancedMesh(new THREE.SphereGeometry(size, 10, 8), new THREE.MeshBasicMaterial({ color, toneMapped: false }), count);
-    group.add(m); movers.push({ m, curve, count, speed: speed / curve.getLength() * 60, off: Math.random() });
-  }
   function applyLayers() {
-    Object.entries(groups).forEach(([k, g]) => { g.visible = !!layers[k]; });
+    // The river camera looks under the stacked viaducts. Keep the ship in
+    // sight without changing which layers the user selected for the map.
+    for(const [key,g] of Object.entries(groups)){
+      g.visible=!!layers[key];
+      if(active!=='map'&&key==='districts')g.visible=false;
+      if(active==='ship')g.visible=['ferry','towns','rivers'].includes(key);
+    }
     uniforms.uContour.value = layers.contours ? 1 : 0;
     labels.classList.toggle('gmNoCampuses', !layers.campuses);
     if (!layers.campuses && card.querySelector('.gmCollegeLink')) card.hidden = true;
@@ -783,7 +1163,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   let hoverRAF = 0;
   canvas.addEventListener('pointermove', (e) => {
-    if (hoverRAF) return; hoverRAF = requestAnimationFrame(() => {
+    if (active!=='map'||hoverRAF) return; hoverRAF = requestAnimationFrame(() => {
       hoverRAF = 0; const r = canvas.getBoundingClientRect();
       mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
       ray.setFromCamera(mouse, camera); const hit = ray.intersectObject(terrain)[0];
@@ -837,6 +1217,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   /* camera motion */
   let anim = null;
   function flyTo(x, y, z, distance = 200, dirOverride, shift = false) {
+    selectView('map');
     const dir = dirOverride || camera.position.clone().sub(controls.target).normalize();
     if (dir.y < 0.35) { dir.y = 0.55; dir.normalize(); }
     const toT = new THREE.Vector3(x, y, z);
@@ -854,7 +1235,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     showDistrict(i); setHi(i);
   }
   const HOME_DIR = new THREE.Vector3(0.05, 0.92, 0.72).normalize();
-  function flyHome() { card.hidden = true; const wide = canvas.clientWidth > 900; flyTo(wide ? -34 : 0, 0, 22, wide ? 560 : 640, HOME_DIR.clone()); }
+  function flyHome() { card.hidden = true; const wide = canvas.clientWidth > 900; flyTo(wide ? -48 : 3, 0, 23, wide ? 610 : Math.min(890,Math.max(675,655/camera.aspect)), HOME_DIR.clone()); }
   let touring = null;
   function tour() {
     if (touring) { clearInterval(touring); touring = null; return; }
@@ -866,9 +1247,63 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   /* exaggeration */
   let exTimer = 0;
   exInput.addEventListener('input', () => {
-    ex = +exInput.value; exVal.textContent = '×' + ex; applyHeights();
-    clearTimeout(exTimer); exTimer = setTimeout(buildOverlays, 120);
+    ex = +exInput.value; exVal.textContent = '×' + ex;
+    clearTimeout(exTimer); exTimer = setTimeout(()=>{applyHeights();buildOverlays();}, 120);
   });
+
+  // Follow a vehicle without changing the map data, layer choices or simulation clock.
+  const views=h('div',{class:'gmViews',role:'group','aria-label':T('Transport views','ଯାତାୟାତ୍')});
+  const cameras=[
+    ['map',T('Map','ନକ୍ସା')],['city',T('City','ସହର୍'),'routes'],
+    ['rail',T('Train','ରେଲ୍'),'rail'],['air',T('Flight','ଉଡ଼ାନ୍'),'flights'],
+    ['ship',T('Cruise','ଡଙ୍ଗା'),'ferry']
+  ];
+  let active='map',paused=false,simTime=0;
+  const railCenter=new THREE.Vector3();
+  function selectView(key){
+    active=key;
+    sun.castShadow=renderer.shadowMap.enabled=key!=='map';
+    if(key==='map'){sun.target.position.set(0,0,0);sun.position.copy(lightDir);}
+    applyLayers();
+    stage.classList.toggle('gmTracking',active!=='map');
+    views.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===key)));
+  }
+  function follow(key){
+    clearInterval(touring);touring=null;anim=null;controls.autoRotate=false;
+    card.hidden=true;setHi(-1);tools.children[1].setAttribute('aria-pressed','false');
+    if(key==='map'){flyHome();return;}
+    const layer=cameras.find(c=>c[0]===key)[2];
+    if(!layers[layer])layerBox.children[layerDefs.findIndex(d=>d[0]===layer)].click();
+    selectView(key);
+  }
+  for(const [key,label] of cameras){
+    views.appendChild(h('button',{type:'button','data-view':key,'aria-pressed':String(key==='map'),onclick:()=>follow(key)},label));
+  }
+  const pause=tool('M8 5v14M16 5v14',T('Pause simulation','ଥମାଅନ୍'),b=>{
+    paused=!paused;b.setAttribute('aria-pressed',String(paused));
+    const label=paused?T('Resume simulation','ଚଲାଅନ୍'):T('Pause simulation','ଥମାଅନ୍');
+    b.title=label;b.setAttribute('aria-label',label);
+    b.querySelector('path').setAttribute('d',paused?'M6 4l13 8-13 8z':'M8 5v14M16 5v14');
+  });
+  views.appendChild(pause);stage.appendChild(views);
+  controls.addEventListener('start',()=>{anim=null;selectView('map');});
+  controls.minDistance=15;
+  function track(){
+    if(active==='map')return;
+    const current=cameras.find(c=>c[0]===active);
+    if(!layers[current[2]]){flyHome();return;}
+    const city=nodeLL('Hirakhand City');
+    const target=active==='city'&&city?new THREE.Vector3(lonToX(city[0]),yAt(...city)+1.8,latToZ(city[1])):
+      active==='air'?flights[0]?.plane.position:active==='rail'?railCenter:cruises[0]?.ship.position;
+    if(!target){flyHome();return;}
+    const offset={city:[-25,23,30],rail:[-13,8,11],air:[-13,12,19],ship:[-11,10,10]}[active];
+    controls.target.copy(target);
+    camera.position.set(...offset).multiplyScalar(camera.aspect<1?1.3:1).add(target);
+    camera.position.y=Math.max(camera.position.y,heightAt(camera.position.x,camera.position.z)+3);
+    camera.lookAt(target);
+    sun.target.position.copy(target);sun.position.copy(target).add(lightDir);
+
+  }
 
   /* resize + loop */
   function resize() { const w = canvas.clientWidth, hh = canvas.clientHeight; if (!w || !hh) return; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); }
@@ -878,15 +1313,17 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   let raf = 0;
   function loop() {
     raf = requestAnimationFrame(loop);
-    if (!visible || document.hidden) return;
-    const t = clock.getElapsedTime();
+    if (!visible || document.hidden){clock.getDelta();return;}
+    const delta=clock.getDelta();
+    if(!paused)simTime+=Math.min(delta,.3);
+    const t=simTime;
     if (anim) {
       const k = Math.min(1, (performance.now() - anim.t0) / anim.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       controls.target.lerpVectors(anim.fromT, anim.toT, e); camera.position.lerpVectors(anim.fromP, anim.toP, e);
       if (k >= 1) anim = null;
     }
     controls.update();
-    for (const mv of movers) { for (let i = 0; i < mv.count; i++) { const u = (mv.off + i / mv.count + t * mv.speed * 0.01) % 1; mo.position.copy(mv.curve.getPointAt(u)); mo.position.y += 0.4; mo.updateMatrix(); mv.m.setMatrixAt(i, mo.matrix); } mv.m.instanceMatrix.needsUpdate = true; }
+    flow.value=t;moveFleet(t);
     for (const b of boats) for (let i = 0; i < b.count; i++) { const u = (b.off + i / b.count + t * b.v) % 1, p = b.curve.getPointAt(u), tg = b.curve.getTangentAt(u); mo.position.copy(p); mo.position.y += 0.05; mo.lookAt(p.x + tg.x, mo.position.y, p.z + tg.z); mo.updateMatrix(); b.m.setMatrixAt(i, mo.matrix); b.c.setMatrixAt(i, mo.matrix); b.m.instanceMatrix.needsUpdate = true; b.c.instanceMatrix.needsUpdate = true; }
     for (const tr of traffic) for (const v of tr.list) {
       let u = (v.off + t * v.v * 0.05) % 1; if (v.dir < 0) u = 1 - u;
@@ -894,22 +1331,29 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const side = new THREE.Vector3(-tg.z, 0, tg.x).normalize().multiplyScalar(v.lane);
       mo.position.copy(p).add(side); mo.position.y += 0.1; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.updateMatrix(); v.m.setMatrixAt(v.i, mo.matrix);
     }
-    for (const tr of traffic) { tr.list[0].m.instanceMatrix.needsUpdate = true; tr.list[tr.list.length - 1].m.instanceMatrix.needsUpdate = true; }
+    for(const tr of traffic){tr.cars.instanceMatrix.needsUpdate=true;tr.trucks.instanceMatrix.needsUpdate=true;}
     for (const tn of trains) {
-      const head = ((tn.off || 0) + t * tn.v * 0.05) % 1;
+      const phase=(tn.off+t*tn.v*.05)%2;
+      const tail=(tn.carsN-1)*tn.gap;
+      const head=tail+(1-tail)*(phase<1?phase:2-phase);
       for (let i = 0; i < tn.carsN; i++) {
-        const u = (head - i * tn.gap + 2) % 1, p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
+        const u = clamp(head-i*tn.gap,0,1), p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
+        if(tn.bullet&&i===3)railCenter.copy(p);
         mo.position.copy(p); if (tn.lane) { mo.position.x += -tg.z * tn.lane; mo.position.z += tg.x * tn.lane; }
         if (tn.flat) { mo.position.y += 0.08; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix); mo.position.y += 0.075; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix); continue; }
-        mo.position.y += tn.lane ? 0.1 : 0.22; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.rotateX(Math.PI / 2); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix);
+        mo.position.y += tn.bullet ? .22 : .1; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.rotateX(Math.PI / 2); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix);
         mo.rotateX(-Math.PI / 2); mo.position.y -= 0.02; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix);
       }
       tn.m.instanceMatrix.needsUpdate = true; tn.stripe.instanceMatrix.needsUpdate = true;
     }
+    track();
+    const distance=camera.position.distanceTo(controls.target);
+    scene.fog.near=Math.max(65,distance-95);
+    scene.fog.far=Math.max(200,distance+450);
     const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
     compass.style.transform = 'rotate(' + (az * 180 / Math.PI) + 'deg)';
     renderer.render(scene, camera);
-    placeLabels();
+    if(active==='map')placeLabels();
   }
 
   /* data source */
@@ -930,17 +1374,19 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const startIdx = D.findIndex(d => d.slug === startDistrict);
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
-  setTimeout(goStart, 300);
+  const initial=new URLSearchParams(location.hash.split('?')[1]).get('view');
+  if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
   let alive = true;
   if (opts.liveTerrain !== false) {
     tileSampler(8, f => { loading.querySelector('.gmProg').textContent = Math.round(f * 100) + '%'; })
-      .then(s => { if (!alive) return; sample = s; buildHeights(); buildOverlays(); setSource('srtm'); loading.remove(); goStart(); })
+      .then(s => { if (!alive) return; sample = s; buildHeights(); buildOverlays(); setSource('srtm'); loading.remove(); })
       .catch(() => { if (alive) loading.remove(); });
   } else loading.remove();
 
   return {
-    destroy() { alive = false; cancelAnimationFrame(raf); clearInterval(touring); ro.disconnect(); io.disconnect(); controls.dispose(); geo.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); root.innerHTML = ''; },
+    destroy() { alive = false; clearTimeout(exTimer); cancelAnimationFrame(raf); clearInterval(touring); ro.disconnect(); io.disconnect(); controls.dispose(); geo.dispose(); sun.shadow.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); root.innerHTML = ''; },
     focusLayer(name) {
+      layers.flights=['all','plan','flights','hubs'].includes(name);
       layers.campuses = name === 'campuses';
       if (layers.campuses) { layers.towns = false; layers.ferry = false; }
       const sets = { all: ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'], plan: ['routes', 'rail', 'plan', 'hwy', 'railnet', 'hubs'], routes: ['routes', 'hwy', 'plan'], rail: ['rail', 'railnet'] }, on = sets[name] || [name];

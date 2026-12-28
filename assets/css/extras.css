@@ -547,3 +547,36 @@
 .kxCityText p{font-size:.9rem;color:#e7efe9;line-height:1.45}
 .hrStage [hidden],.hkStage [hidden]{display:none!important}
 @media (max-width:700px){.hkCaption{top:86px;bottom:auto}.hkCaption strong{font-size:1.4rem}.hrTrack span{display:none}.hrTrack{padding:9px}.hrTeam{padding:8px}.hrMenuIn{gap:10px}.hrLogo h1{font-size:2.4rem}}
+
+/* Geomap transport cameras */
+.gmViews{position:absolute;top:18px;left:calc(50% + 100px);transform:translateX(-50%);display:flex;align-items:center;gap:2px;padding:5px;background:#06201df0;border:1px solid #ffffff38;box-shadow:0 6px 24px #00161338;border-radius:28px}
+.gmViews button{padding:9px 15px!important;border:0;border-radius:22px!important;white-space:nowrap;background:transparent!important;color:#eaf4ed;font:700 .81rem DM,Kosli,sans-serif}
+.gmViews button:hover{color:#ffcd7d}
+.gmViews button[aria-pressed=true]{background:#ffd27a!important;color:#092c26}
+.gmViews .gmTool{display:grid;place-items:center;width:34px;height:34px;padding:0!important;margin-left:4px;border:1px solid #ffffff3d}
+.gmTracking .gmLabels,.gmTracking .gmReadout,.gmTracking .gmCompass{display:none}
+.gmTracking .gmViews{left:50%}
+.gmFar .gmLabHub:not(.gmHub-air),.gmFar .gmShield,.gmFar .gmLabHub span{display:none!important}
+.gmFar .gmHub-air i{width:17px;height:17px;font-size:.68rem;border-width:1px}
+.gmFar .gmLabDist{font-size:.7rem;letter-spacing:.17em}
+.gmFar .gmHub-air{translate:-9px 4px}
+.gmPanel .gmLayers{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.gmPanel .gmLayers button{font-size:.72rem;padding:7px;justify-content:start;gap:5px}
+.gmPanel .gmLayers i{flex-shrink:0}
+.gmPanel .gmDistList{gap:4px}
+.gmPanel .gmDistList button{padding:5px 7px;font-size:.71rem}
+@media(min-width:901px){.gmTracking .gmPanel{display:none}.gmReadout{bottom:14px;font-size:.74rem}}
+@media(max-width:900px){
+ .gmViews{left:50%;top:10px;width:max-content;max-width:calc(100% - 12px);padding:3px}
+ .gmViews button{padding:8px clamp(5px,2vw,12px)!important;font-size:clamp(.64rem,2.9vw,.8rem)}
+ .gmViews .gmTool{width:28px;height:28px;margin:0}
+ .gmStage .gmTools{top:64px;right:9px}
+ .gmPanel .gmLayers{display:flex}
+}
+@media(max-width:600px){
+ .gmFar .gmLabDist{font-size:.52rem;letter-spacing:.06em}
+ .gmFar .gmHub-air i{font-size:.55rem;width:14px;height:14px}
+ .gmFar .gmCap{font-size:.66rem}
+ .gmStage .gmTools{right:5px;gap:4px}
+ .gmStage .gmTools .gmTool{width:32px;height:32px}
+}
