@@ -3967,7 +3967,7 @@ function buildTrees(city, Q) {
   });
   trunks.castShadow = false; scene.add(trunks);
   if (list.palm.length) { const pm = new THREE.InstancedMesh(palmGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, flatShading: true }), list.palm.length); list.palm.forEach(([x, z, s], i) => { q.setFromAxisAngle(up, rnd() * TAU); const k = 0.8 + rnd() * 0.5; M.compose(v.set(x, h(x, z) - 0.2, z), q, sc.set(k, k, k)); pm.setMatrixAt(i, M); }); pm.castShadow = Q.shadows; scene.add(pm); }
-  city.treeCount = totalTrunks + list.palm.length;
+  city.treeCount = totalTrunks + list.palm.length + (city.courtPalms || 0);
 }
 
 function buildLamps(city, Q) {
@@ -4747,30 +4747,68 @@ function crossCorridor(x,z,pad=0){
 function crossMetro(city){
   const h=city.ground.h,lines=city.crossLines=[];
   for(const east of [true,false]){
-    const colour=hex(east?'#057bff':'#ff6510'),navy=hex('#102a41'),pearl=hex('#fffaed'),steel=hex('#839bac');
-    const world=(d,u=0)=>east?[d,-32-u]:[-32+u,d];
+    const colour=hex(east?'#057bff':'#e71932'),navy=hex('#102a41'),pearl=hex('#fffaed'),steel=hex('#839bac');
+    const straight=(d,u=0)=>east?[d,-32-u]:[-32+u,d];
+    // Keep the straight tunnel and portal alignments. Beyond the ring each
+    // branch follows a spline sampled by distance, shared by track and vehicles.
+    const plans=east?[
+      [[-1430,-32],[-1800,-377],[-2240,-574,1],[-2520,-412],[-2860,185],[-3060,342,1],[-3440,423],[-3830,332,1],[-3990,288]],
+      [[1410,-32],[1750,174],[1950,795],[2270,1220],[2550,1410,1],[2950,1450],[3340,1110],[3580,530],[3900,114],[4380,-131,1],[4530,-207]]
+    ]:[
+      [[-32,-1390],[-360,-1600],[-995,-1650],[-1270,-1880,1],[-1180,-2110],[-650,-2230,1],[-396,-2500],[-366,-3020],[-570,-3490],[-535,-3810,1],[-510,-3980]],
+      [[-32,1460],[212,1900],[318,2520],[690,2840,1],[1100,2750],[1460,2640,1],[1770,2880],[1760,3450],[1340,3960],[1060,4410,1],[970,4560]]
+    ];
+    const routes=plans.map((nodes,i)=>{
+      const side=i?1:-1,pts=[straight(1200*side),...nodes],stops=[1140];
+      const curve=new THREE.CatmullRomCurve3(pts.map(([x,z])=>new THREE.Vector3(x,0,z)));
+      curve.arcLengthDivisions=nodes.length*100;
+      const lengths=curve.getLengths(),end=1200+curve.getLength();
+      nodes.forEach((n,j)=>{if(n[2])stops.push(1200+lengths[100*(j+1)])});
+      const samples=[];
+      for(let s=1200;s<=end;s+=4){
+        const t=(s-1200)/(end-1200),p=curve.getPointAt(t),v=curve.getTangentAt(t);
+        samples.push([p.x,p.z,v.z*side,-v.x*side,h(p.x,p.z)]);
+      }
+      // Smooth the viaduct over terrain changes, including river banks.
+      samples.forEach((p,j)=>{
+        let sum=0;for(let k=-17;k<=17;k++)sum+=samples[Math.max(0,Math.min(samples.length-1,j+k))][4];
+        p.push(lerp(p[4],sum/35,smooth(0,24,j))+25+8*smooth(0,80,j));
+      });
+      return {samples,stops,end:stops[stops.length-1]};
+    });
+    function sample(d,u,yOnly){
+      const a=routes[+(d>0)].samples,t=(Math.abs(d)-1200)/4,i=Math.min(a.length-2,Math.floor(t)),p=a[i],q=a[i+1],f=t-i;
+      if(yOnly)return lerp(p[5],q[5],f);
+      return [lerp(p[0],q[0],f)+u*lerp(p[2],q[2],f),lerp(p[1],q[1],f)+u*lerp(p[3],q[3],f)];
+    }
+    const world=(d,u=0)=>Math.abs(d)<=1200?straight(d,u):sample(d,u,false);
     const ground=d=>h(...world(d));
     // Smooth vertical curves join the stations, ramps and underground runs.
     const profile=[[0,east?-18:-30],[545,east?-17:-24],[715,-6.8],[765,2],[810,9],[895,16],[1030,25],[1190,25]];
     const levels=profile.map(([r,y],i)=>[r,y,i===0||i>=6?0:(profile[i+1][1]-profile[i-1][1])/(profile[i+1][0]-profile[i-1][0])]);
     function height(d){
+      if(Math.abs(d)>1200)return sample(d,0,true);
       const r=Math.min(1190,Math.abs(d));
       let i=1;while(levels[i][0]<r)i++;
       const [a,b,m]=levels[i-1],[x,y,n]=levels[i],L=x-a,t=(r-a)/L;
       return ground(d)+lerp(b,y,t*t*(3-2*t))+L*t*(1-t)*((1-t)*m-t*n);
     }
+    const returnLane=d=>-2.35+4.7*smooth(58,182,routes[+(d>0)].end-Math.abs(d));
     const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.55,side:THREE.DoubleSide});
-    const glow=new THREE.MeshStandardMaterial({vertexColors:true,emissive:east?0x006dff:0xff5700,side:THREE.DoubleSide});
+    const glow=new THREE.MeshStandardMaterial({vertexColors:true,emissive:east?0x006dff:0xff0822,side:THREE.DoubleSide});
     city.nightHooks.push(n=>glow.emissiveIntensity=.29+1.2*n);
     const stone=new Acc(),lit=new Acc(),glass=new Acc(),xy=[[0,0],[1,0],[1,1],[0,1]];
     function box(acc,d,u,b,w,H,length,col){
       const [x,z]=world(d,u);
-      acc.box(x,b,z,w,length,H,east?Math.PI/2:0,col,{sx:3,sy:4});
+      const [a,c]=world(d+1,u);
+      acc.box(x,b,z,w,length,H,Math.atan2(a-x,c-z),col,{sx:3,sy:4});
     }
     for(const side of [-1,1]){
       const start=side*765,deck=height(start),g=ground(start);
-      for(let s=721;s<1189;s+=4){
-        const a=s*side,b=(s+4)*side,A=height(a),B=height(b);
+      const route=routes[+(side>0)];
+      for(let s=721;s<route.end+50;){
+        const step=s<1201?4:8;
+        const a=s*side,b=(s+step)*side,A=height(a),B=height(b);
         function band(acc,u0,v0,u1,v1,col){
           const P=(d,u,y)=>{const [x,z]=world(d,u);return [x,(d===a?A:B)+y,z]};
           acc.quad(P(a,u0,v0),P(b,u0,v0),P(b,u1,v1),P(a,u1,v1),xy,col);
@@ -4782,6 +4820,10 @@ function crossMetro(city){
           band(lit,sign*5,.56,sign*4.38,.56,colour);
           for(const rail of [1.65,3.05])band(stone,sign*rail+.12,.09,sign*rail-.12,.09,navy);
         }
+        if(route.end-s>=54&&route.end-s<=190){
+          const rail=(d,u,y)=>{const [x,z]=world(d,returnLane(d)+u);return [x,y+.11,z]};
+          for(const r of [-.7,.7])stone.quad(rail(a,r-.12,A),rail(b,r-.12,B),rail(b,r+.12,B),rail(a,r+.12,A),xy,navy);
+        }
         if(s>=809&&(s-809)%32===0){
           const [x,z]=world(a);
           if(!onRoad(x,z,6)&&!inWater(x,z,-6)&&distToPolyline(x,z,BULLET())>13&&distToPolyline(x,z,AIRRAIL())>10){
@@ -4789,6 +4831,7 @@ function crossMetro(city){
             box(stone,a,0,A-3,9,1.4,3,pearl);
           }
         }
+        s+=step;
       }
       // A turf-covered cut-and-cover entrance, with a coloured lip on the
       // departing and arriving track. Cars roll below grade within the hood.
@@ -4810,15 +4853,24 @@ function crossMetro(city){
       }
       box(stone,start,0,deck+5.5,19,1.92,5,pearl);
       box(lit,start+side*2.65,0,deck+5.55,19,1.4,.42,colour);
-      // Paired terminal platforms, stair towers and matching passenger shelters.
-      const end=side*1140,Y=height(end);
-      for(const t of [-1,1]){
-        box(stone,end,t*6.7,Y-.54,5,.96,92,pearl);
-        box(glass,end,t*10,Y-26,4,32,12,pearl);
-        box(lit,end,t*6.8,Y+5.7,6,.48,92,colour);
-        for(let j=-40;j<=40;j+=10)box(stone,end+j,t*8,Y,.34,5.8,.35,steel);
+      // Short modules let platforms and shelter roofs follow the bends.
+      for(const station of route.stops){
+        const end=side*station,Y=height(end);
+        for(const t of [-1,1]){
+          for(let j=-40;j<=40;j+=8){
+            const d=end+j,y=height(d);
+            box(stone,d,t*6.95,y-.64,4.5,1.04,8.5,pearl);
+            box(lit,d,t*6.95,y+5.7,5.9,.48,8.6,colour);
+            box(stone,d,t*8,y,.34,5.8,.35,steel);
+            box(stone,d,t*9,y+.31,.23,1.25,8.6,navy);
+          }
+          const base=h(...world(end,t*11));
+          box(glass,end,t*11,base-1,4,Y-base+7,12,pearl);
+          box(lit,end,t*11,Y+6,5,.48,13,colour);
+        }
       }
-      box(stone,1188*side,0,height(1188*side),10,1,.8,navy);
+      const buffer=side*(route.end+48);
+      box(stone,buffer,0,height(buffer),10,1,.8,navy);
     }
     for(const [acc,m] of [[stone,mat],[lit,glow],[glass,city.mats.officeFacade]])addMesh(city,acc.geometry(),m);
     const car=new Acc();
@@ -4835,26 +4887,195 @@ function crossMetro(city){
         if(door)part(t*1.78,1.88,j*1.76,.06,1.32,1.2,navy);
       }
     }
-    const cars=new THREE.InstancedMesh(car.geometry(),city.mats.train,8);
+    // Stagger services in both directions. A trapezoidal speed profile gives
+    // each train a short dwell and matching acceleration and braking distances.
+    const stops=[...routes[0].stops.map(s=>-s).reverse(),...routes[1].stops];
+    let duration=0;
+    const legs=stops.slice(1).map((b,i)=>{
+      const a=stops[i],start=duration,travel=(b-a)/24+7;
+      duration+=travel+6;
+      return {a,b,start,travel};
+    });
+    function distance(time){
+      const {a,b,start,travel}=legs.find(l=>time<=l.start+l.travel+6)||legs.at(-1);
+      const t=time-start;
+      if(t>=travel)return b;
+      return t<7?a+12*t*t/7:t>travel-7?b-12*(travel-t)**2/7:a+24*(t-3.5);
+    }
+    const fleet=12,cars=new THREE.InstancedMesh(car.geometry(),city.mats.train,4*fleet);
     cars.frustumCulled=false;cars.castShadow=city.Q.shadows;city.scene.add(cars);
     const obj=new THREE.Object3D(),v=new THREE.Vector3();
-    const line={east,world,height,phase:east?.39:2.65};
+    const line={east,world,height,stops,phase:duration*(east?.28:.42)};
     function run(){
-      for(let j=0;j<2;j++)for(let i=0;i<4;i++){
-        const d=-1140*Math.cos(line.phase+j*Math.PI)+(i-1.5)*17.2;
-        const [x,z]=world(d,j?2.35:-2.35),[a,b]=world(d+4,j?2.35:-2.35);
-        obj.position.set(x,height(d)+.13,z);
-        obj.lookAt(v.set(a,height(d+4)+.13,b));obj.updateMatrix();
-        cars.setMatrixAt(4*j+i,obj.matrix);
+      for(let j=0;j<fleet;j++){
+        const clock=(line.phase+j*2*duration/fleet)%(2*duration),reverse=clock>=duration;
+        const center=distance(reverse?2*duration-clock:clock);
+        const track=d=>world(d,reverse?returnLane(d):-2.35);
+        for(let i=0;i<4;i++){
+          const d=center+(i-1.5)*17.2;
+          const [x,z]=track(d),[a,b]=track(d+4),[c,e]=track(d-4);
+          obj.position.set(x,height(d)+.13,z);
+          obj.lookAt(v.set(x+a-c,obj.position.y+height(d+4)-height(d-4),z+b-e));obj.updateMatrix();
+          cars.setMatrixAt(4*j+i,obj.matrix);
+        }
       }
       cars.instanceMatrix.needsUpdate=true;
     }
-    // During a guided crossing, advance this same shuttle in time-lapse.
-    // Free exploration picks up at the current position without a jump.
-    line.follow=t=>{line.phase=lerp(.35,Math.PI-.35,t);run();return -1140*Math.cos(line.phase)};
-    city.movers.push(dt=>{line.phase=(line.phase+dt*.021)%TAU;run()});
+    line.follow=t=>{line.phase=duration*t;run();return distance(line.phase)};
+    city.movers.push(dt=>{line.phase=(line.phase+dt)%(2*duration);run()});
     lines.push(line);run();
   }
+}
+
+// Raised garden inside the interchange. All coordinates are local to the
+// inner edge of the mall. The rail deck and street remain open below it.
+function palmCourt(city,group,inner,base){
+  const deck=new THREE.Group(),rnd=rng(7945),V=(...a)=>new THREE.Vector3(...a);
+  deck.position.y=base+2;group.add(deck);
+  const batches=new Map(),mat=(color,opts={})=>new THREE.MeshStandardMaterial({color,...opts});
+  const ivory=mat('#fff3d8'),gold=mat('#d69943',{metalness:.39,roughness:.32,emissive:0xffa539});
+  const bark=mat('#92714b'),grass=mat('#476e30'),tiles=mat('#efd5a6'),bed=mat('#214e35');
+  const branches=mat('#edf4ea',{emissive:0xb4ffeb}),pool=mat('#129caa',{metalness:.31,roughness:.12,emissive:0x08dcec});
+  const glass=mat('#84d4cb',{side:THREE.DoubleSide,transparent:true,opacity:.32,depthWrite:false,roughness:.14});
+  const foliage=mat('#ffffff',{vertexColors:true,side:THREE.DoubleSide,roughness:.85});
+  function place(g,m,x=0,y=0,z=0){
+    if(g.index)g=g.toNonIndexed();g.translate(x,y,z);
+    if(!batches.has(m))batches.set(m,[]);batches.get(m).push(g);
+  }
+  function disk(x,z,b,r,H,m,n=60){
+    place(new THREE.CylinderGeometry(r,r,H,n),m,x,b+H/2,z);
+  }
+  function rim(x,z,b,r,w,m){
+    place(new THREE.TorusGeometry(r,w,6,56).rotateX(-Math.PI/2),m,x,b,z);
+  }
+  function pipe(points,w,m,n=10){
+    place(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),n,w,6,false),m);
+  }
+  const shape=new THREE.Shape(),outline=inner.concat([inner[0]]);
+  inner.forEach(([x,z],i)=>i?shape.lineTo(x,-z):shape.moveTo(x,-z));shape.closePath();
+  place(new THREE.ExtrudeGeometry(shape,{depth:1.9,bevelEnabled:false}).rotateX(-Math.PI/2),grass,0,-1.9,0);
+  const walk=[];
+  function path(points){
+    const p=new THREE.CatmullRomCurve3(points.map(([x,z])=>V(x,0,z))).getSpacedPoints(100).map(v=>[v.x,v.z]);
+    walk.push(p);
+    place(ribbon(p,false,-2.2,2.2,()=>0,.11,5),tiles);
+    for(const side of [-1,1])place(ribbon(p,false,side*2.23,side*2.52,()=>0,.14,5),gold);
+  }
+  path([[-11,13],[16,18],[34,27],[48,44],[64,50],[82,60],[99,85],[110,111],[116,132]]);
+  path([[34,27],[52,22],[70,22],[87,29],[99,26],[123,24],[152,23],[189,28]]);
+  path([[82,60],[79,47],[80,35],[87,29]]);
+  disk(64,36,.15,15.6,.22,tiles);disk(64,36,.37,11,.53,bed);
+  disk(64,36,.91,10.7,.18,pool);rim(64,36,1,10.9,.33,ivory);
+  rim(64,36,1.11,7.4,.07,branches);rim(64,36,1.14,5.8,.12,branches);
+  // Flared columns divide into individual boughs below a scalloped glass lattice.
+  const trunks=[];
+  function canopy(x,z,H,R,central){
+    const q=central?4.8:1.8,blades=central?18:12;
+    function pt(i,t){
+      const a=i*TAU/blades,r=q+(R-q)*t;
+      return V(x+r*Math.cos(a),H+4.6*t-3.8*t*t+.82*Math.cos(a*6)*t*t,z+r*Math.sin(a));
+    }
+    const facets=[];
+    for(let i=0;i<blades;i++){
+      const spine=[];
+      for(let j=0;j<=6;j++){
+        const t=j/6,A=pt(i,t),B=pt(i+1,t);
+        spine.push(A);
+        if(j){
+          const C=pt(i,t-1/6),D=pt(i+1,t-1/6);
+          facets.push(...C.toArray(),...A.toArray(),...B.toArray(),...C.toArray(),...B.toArray(),...D.toArray());
+          pipe([C,B],.064,ivory,1);
+        }
+        pipe([A,B],j===0||j===6?.25:.11,j===0||j===6?gold:ivory,1);
+      }
+      pipe(spine,.21,branches,8);
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(facets,3));g.computeVertexNormals();place(g,glass);
+    const anchors=central?[[46,29],[75,17],[85,45]]:[[x,z]];
+    anchors.forEach(([u,v])=>{
+      trunks.push([u,v]);
+      disk(u,v,.12,2.6,.75,ivory);disk(u,v,.9,2.2,.18,gold);
+      const shaft=H*.56;
+      place(new THREE.CylinderGeometry(.69,1.34,shaft,12),ivory,u,shaft/2,v);
+      const theta=Math.atan2(v-z,u-x)*blades/TAU;
+      for(let j=0;j<6;j++){
+        const a=central?Math.round(theta)+j-2:j*2;
+        const elbow=pt(a,.47);elbow.y=H-6;
+        const joint=V(u,shaft-3,v).lerp(elbow,.46);
+        pipe([V(u,shaft-3,v),joint,elbow,pt(a,.84)],.46,branches);
+        pipe([joint,elbow.clone().lerp(pt(a,.13),.58),pt(a,.13)],.27,ivory);
+      }
+      rim(u,v,shaft-3,.85,.18,gold);
+    });
+  }
+  canopy(64,36,36,23,true);canopy(129,18,30,12,false);canopy(91,89,32,10,false);
+  // Animated rain curtain with an open core and individual streams.
+  const rainMap=canvasTex(256,512,g=>{
+    g.fillStyle='#65cdd5';g.fillRect(0,0,256,512);
+    for(let i=0;i<550;i++){
+      const x=rnd()*256,y=rnd()*512,len=6+120*rnd();
+      g.fillStyle=rnd()<.5?'#ffffff63':'#16718849';
+      g.fillRect(x,y,2,len);g.fillRect(x,y-512,2,len);
+    }
+  });
+  rainMap.repeat.set(3,1.5);
+  const water=mat('#ddffff',{map:rainMap,transparent:true,opacity:.74,side:THREE.DoubleSide,emissive:0x2c9da0});
+  place(new THREE.CylinderGeometry(4.65,3.4,35,48,1,true),water,64,18.5,36);
+  for(let i=0;i<32;i++){
+    const a=TAU*i/32;
+    pipe([V(64+4.65*Math.cos(a),36,36+4.65*Math.sin(a)),V(64+3.54*Math.cos(a),1,36+3.54*Math.sin(a))],.045,branches,1);
+    place(new THREE.IcosahedronGeometry(.48+rnd()*.65,0),branches,64+3.8*Math.cos(a),1.25,36+3.8*Math.sin(a));
+  }
+  city.movers.push(()=>{rainMap.offset.y=(city.time*.54)%1});
+  city.nightHooks.push(n=>{branches.emissiveIntensity=.06+.83*n;gold.emissiveIntensity=.07+n;water.emissiveIntensity=.48+n;pool.emissiveIntensity=.16+.52*n});
+  // Arching palm fronds, with a folded midrib and individually cut leaflets.
+  const greens=['#155531','#277d39','#589d34','#428344','#86af32','#127552'].map(hex);
+  const palms=[],leaves=new Acc(),uv=[[0,0],[1,0],[1,1],[0,1]];
+  function valid(x,z,w){
+    let ok=false;
+    for(let i=1;i<outline.length;i++){
+      const [a,b]=outline[i-1],[c,d]=outline[i];
+      if((b>z)!==(d>z)&&x<(c-a)*(z-b)/(d-b)+a)ok=!ok;
+    }
+    return ok&&distToPolyline(x,z,outline)>w&&Math.hypot(x-64,z-36)>15.6+w&&
+      trunks.every(([a,b])=>Math.hypot(a-x,b-z)>w+2.7)&&walk.every(p=>distToPolyline(x,z,p)>w+2.45);
+  }
+  for(let i=0;i<1800;i++){
+    const x=rnd()*212-18,z=rnd()*136;
+    if(!valid(x,z,2.6)||palms.some(([a,b])=>Math.hypot(a-x,b-z)<8.3))continue;
+    palms.push([x,z]);
+    const H=16+rnd()*13,u=x+rnd()*2-1,v=z+rnd()*2-1;
+    const trunk=new THREE.CylinderGeometry(.3,.64,H,8,5),p=trunk.attributes.position;
+    for(let j=0;j<p.count;j++){
+      const t=(p.getY(j)/H+.5)**2;p.setX(j,p.getX(j)+t*(u-x));p.setZ(j,p.getZ(j)+t*(v-z));
+    }
+    place(trunk,bark,x,H/2,z);disk(x,z,.03,2.5,.46,bed,14);
+    for(let j=0;j<14;j++){
+      const a=j*2.4+i,C=Math.cos(a),S=Math.sin(a),R=5+rnd()*2.6,drop=5-j*.48;
+      const point=(t,side)=>[u+R*C*t-side*S,H+10*t*(1-t)-drop*t*t-Math.abs(side)*.58,v+R*S*t+side*C];
+      const col=greens[(j+palms.length)%greens.length];
+      for(let m=0;m<9;m++){
+        const t=m/9,span=1.17*Math.sin((t+.08)*Math.PI);
+        for(const side of [-1,1])leaves.quad(point(t,0),point(t+.118,0),point(t+.184,side*span*.85),point(t+.087,side*span),uv,col);
+      }
+    }
+  }
+  place(leaves.geometry().deleteAttribute('uv'),foliage);
+  const flowers=['#ed5475','#ffb336','#f2b3e3'].map(c=>new THREE.Color(c).toArray());
+  for(let i=0;i<2600;i++){
+    const x=rnd()*216-21,z=rnd()*140;
+    if(!valid(x,z,1.35))continue;
+    const scale=.96+rnd()*1.57;
+    place(colorize(new THREE.IcosahedronGeometry(scale,0),greens[i%6]),foliage,x,.47,z);
+    if(i%3===0)place(colorize(new THREE.IcosahedronGeometry(.75,0),flowers[Math.floor(x/12+10)%3]),foliage,x,scale+.24,z);
+  }
+  for(const [m,geos] of batches){
+    const mesh=new THREE.Mesh(mergeGeometries(geos),m);
+    mesh.receiveShadow=mesh.castShadow=city.Q.shadows&&!m.transparent;
+    deck.add(mesh);
+  }
+  city.courtPalms=palms.length;
 }
 
 // Local +u follows increasing bearing, +v points inward from the southeast
@@ -4945,6 +5166,7 @@ function metroGallery(city){
     if(!acc.count)continue;
     const mesh=new THREE.Mesh(acc.geometry(),m);mesh.castShadow=mesh.receiveShadow=city.Q.shadows;group.add(mesh);
   }
+  palmCourt(city,group,inner,base);
   city.galleryView=(u,b,v)=>{const [x,z]=at(u,v);return new THREE.Vector3(x,roof+b,z)};
 }
 
@@ -4971,7 +5193,7 @@ function buildMetro(city, Q) {
   city.movers.push((dt) => { const a = im.instanceMatrix.array; trains.forEach((t, i) => { const th = t.s / t.rr * t.dir, bd = ((th / D2R) % 360 + 360) % 360, near = Math.min(...[45, 135, 225, 315].map((b) => Math.abs(angDiff(bd, b)))) * D2R * t.rr; const target = near < 60 ? Math.max(3, near * 0.3) : 19; t.v += clamp(target - t.v, -2 * dt, 1.2 * dt); t.s += t.v * dt; const [x,z,yaw]=ringPose(r,bd,t.rr-r); setYaw(a, i, x, h(x, z) + H + 0.2, z, yaw + (t.dir < 0 ? Math.PI : 0)); }); im.instanceMatrix.needsUpdate = true; });
   city.trackers.metro = () => { const t = trains[0], th = t.s / t.rr * t.dir, [x,z,yaw]=ringPose(r,th/D2R,t.rr-r),v=new THREE.Vector3(x,h(x,z)+H,z);v.userData={yaw}; return v; };
   const [lx, lz] = polar(r, 135);
-  city.labels.push({ id: 'metro', name: 'City metro', or: 'ମେଟ୍ରୋ', p: [lx, h(lx, lz) + 40, lz], cam: [lx + 140, 60, lz - 120], text: 'A driverless elevated metro circles the city on the third ring road, with four glass stations between the boulevards. With the tram on the inner ring and the bullet train, no home is far from a station.' });
+  city.labels.push({ id: 'metro', name: 'City metro', or: 'ମେଟ୍ରୋ', p: [lx, h(lx, lz) + 40, lz], cam: [lx + 140, 60, lz - 120], text: 'A driverless elevated metro circles the city on the third ring road, with four glass stations between the boulevards. The blue line runs east to west and the red line runs north to south. Both pass under the Assembly and wind through the colonies to the farming villages.' });
 }
 
 /* ---------------------------------------------------------------- cable-stayed bridges where roads cross the corridor */
@@ -5264,6 +5486,10 @@ function tourShots(city,L) {
       const k=clamp(1.28/city.camera.aspect,1,2.65);
       return {p:pos(99-320*q,lerp(450,167,q)*k,65+lerp(8,277,q)*k),l:pos(99,0,lerp(65,25,q))};
     }},
+    {id:'atrium',name:L?'ତାଲ୍ ବଗିଚା':'Palm garden',sub:'',dur:19,fn:t=>{
+      const q=ease(t),pos=city.galleryView;
+      return {p:pos(lerp(102,77,q),lerp(47,-18,q),lerp(94,56,q)),l:pos(64,lerp(-15,-8,q),36)};
+    }},
     { name: 'City metro', sub: 'A driverless elevated loop on the third ring road', dur: 11, fn: (t) => { const p = city.trackers.metro(), yaw = p.userData.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw); return { p: V(p.x - fx * 70 - fz * 40, p.y + 22, p.z - fz * 70 + fx * 40), l: V(p.x + fx * 30, p.y, p.z + fz * 30) }; } },
     { name: 'The blue-green corridor', sub: 'Ponds, a lake and a planted channel hold monsoon water on the lowest ground', dur: 13, fn: (t) => { const s = lerp(0.22, 0.6, t) * CP.len; CP.at(s, tmp); const x = tmp[0], z = tmp[1], fx = tmp[2], fz = tmp[3]; CP.at(s + 160, tmp); return { p: V(x - fz * 30, h(x, z) + 26, z + fx * 30), l: V(tmp[0], h(tmp[0], tmp[1]) + 4, tmp[1]) }; } },
     { name: 'Hirakhand Eye and the ferry ghat', sub: 'An observation wheel on the riverfront, and catamarans for Sambalpur and Sonepur', dur: 13, fn: (t) => { const w = city.wheelPos || [0, 0, 0], F = city.labels.find((q) => q.id === 'ferry'), g = F ? F.p : w, c = [(w[0] + g[0]) / 2, (w[2] + g[2]) / 2], gy = h(c[0], c[1]), a = lerp(140, 200, t) * D2R, r = lerp(470, 400, t); return { p: V(c[0] + Math.sin(a) * r, gy + lerp(95, 120, t), c[1] - Math.cos(a) * r), l: V(c[0], gy + 35, c[1]) }; } },
@@ -5450,11 +5676,13 @@ function tourShots(city,L) {
   shots.splice(metroIndex+1,0,...city.crossLines.map(line=>({
     id:line.east?'eastwest':'northsouth',
     name:line.east?(L?'ପୂର୍ବ ପଶ୍ଚିମ ମେଟ୍ରୋ':'East–west metro'):(L?'ଉତ୍ତର ଦକ୍ଷିଣ ମେଟ୍ରୋ':'North–south metro'),
-    sub:L?'ବିଧାନସଭା ତଲେ ସୁଡ଼ଙ୍ଗ୍':(line.east?'Blue line':'Orange line')+' · Time-lapse through the tunnel beneath the Assembly',
-    dur:22,fn:t=>{
+    sub:L?'ବିଧାନସଭା ତଲେ ସୁଡ଼ଙ୍ଗ୍':(line.east?'Blue line':'Red line')+' · Farms, residential colonies and the Assembly tunnel',
+    dur:55,fn:t=>{
       const d=line.follow(t),f=1-smooth(480,820,Math.abs(d)),k=Math.sqrt(framing());
-      const [x,z]=line.world(d),[a,b]=line.world(d-lerp(93,190,f)*k,lerp(28,258,f)*k);
-      return {p:V(a,h(x,z)+lerp(86,430,f)*k,b),l:V(x,h(x,z)+lerp(14,42,f),z)};
+      const [x,z]=line.world(d),[u,v]=line.world(d-8),[m,n]=line.world(d+8);
+      const dx=(m-u)/16,dz=(n-v)/16,back=lerp(155,190,f)*k,offset=lerp(66,258,f)*k;
+      const a=x-back*dx+offset*dz,b=z-back*dz-offset*dx;
+      return {p:V(a,h(x,z)+lerp(126,430,f)*k,b),l:V(x,h(x,z)+lerp(14,42,f),z)};
     }
   })));
   const pavilion=city.pavilionShot?[city.pavilionShot(L)]:[];
