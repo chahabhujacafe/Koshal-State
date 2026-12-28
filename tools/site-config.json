@@ -17,6 +17,9 @@
     "/story/original",
     "/search"
   ],
+  "staticPages": [
+    "videos/central-institutes/"
+  ],
   "descriptions": {
     "/campuses": "Proposed universities and research centres for Koshal: twelve campus plans with 3D models, campus maps by district, and photographs of existing colleges and medical colleges.",
     "/capital": "Hirakhand City, the proposed capital of Koshal where Balangir, Bargarh and Subarnapur meet: the master plan, ring roads, civic centre, station and airport, with a 3D city tour."

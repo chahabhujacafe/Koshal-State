@@ -240,7 +240,9 @@ function notFound(tpl) {
   const byRoute = new Map(pages.map(p => [p.route, p]));
   for (const p of pages) writePage(tpl, p, cleanHtml(p.node, routes, origin), byRoute);
   notFound(tpl);
-  const urls = pages.map(p => '  <url><loc>' + esc(routeUrl(p.route)) + '</loc><lastmod>' + TODAY + '</lastmod></url>').join('\n');
+  // staticPages in site-config.json: hand-written pages outside the portal, listed for search engines only
+  const urls = pages.map(p => routeUrl(p.route)).concat((cfg.staticPages || []).map(p => SITE + p))
+    .map(u => '  <url><loc>' + esc(u) + '</loc><lastmod>' + TODAY + '</lastmod></url>').join('\n');
   fs.writeFileSync(path.join(ROOT, 'sitemap.xml'), '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + '\n</urlset>\n');
   fs.writeFileSync(path.join(ROOT, 'robots.txt'), 'User-agent: *\nAllow: /\n\nSitemap: ' + SITE + 'sitemap.xml\n');
   fs.writeFileSync(MANIFEST, JSON.stringify({ site: SITE, generated: TODAY, routes: pages.map(p => p.route) }, null, 1) + '\n');

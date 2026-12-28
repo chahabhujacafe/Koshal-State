@@ -20,7 +20,7 @@ It is a static site. Open `index.html` through any web server, or publish the re
 - **Lakeside woodland** (`#/hirakhand?stop=woodland`) follows the wooded north shore opposite the skyline, with clear access to the gym and beach.
 - **Lakefront skyline** (`#/hirakhand?stop=waterfront`) adds three rows of glass towers, a public promenade and an observation wheel on the enlarged bay. Nearby skyline reflections are available above Low quality outside races. Aerial views use a distance-adjusted near plane and the five project sites share the graded terrain to reduce flicker.
 - **Hirakhand International Circuit** follows the airport on the city tour at `#/hirakhand?stop=circuit`. Select **Open circuit** or go to `#/hirakhand?project=circuit` to follow the six simulated cars, change camera and session lighting, inspect sectors and export a 4K still. The shared geometry in `assets/js/hirakhand-circuit.js` comes from the supplied `f1-circuit-3d.html`. The northwest site, road link and Grade 1 designation are conceptual. The viewer uses local Three.js and embedded styles and works in the single-file edition.
-
+- **Film: central institutes in Odisha** (`videos/central-institutes/`): a 71-second vertical film with voice and music, and a sourced list of the 36 central teaching, research and training institutes in Odisha. By this count 21 are in Bhubaneswar and Khordha district, 12 in the rest of the state and 3 in the ten western districts. The page explains what was counted and left out, gives the source for each figure in the film, and sets out the other side of the argument. The Education plan page links to it.
 - **Hirakhand City: Koshal Wildlife Haven, township shapes, a new ferry station.** South of the botanical garden and zoo, a rescue and conservation park about ten times its size (about 1.2 km²): elephant care with pools, four big-cat habitats with moats, a savanna with deer, blackbuck, gaur, giraffes and rhinos, a wetland lake with islands, flamingos and crocodiles, a wildlife hospital, three aviaries, viewing towers and electric safari buses. Leafy trees use cut-out leaf cards with soft shadows; the lake reflects the scene on High and Ultra; ground mist drifts on Medium and up; lanterns and fireflies glow at night. Each of the six townships now has its own plan (plus, ring, H, three rows, sunflower spiral, chevron terraces). The ferry ghat sits under one sweeping white canopy whose panels show seven stepped diamonds round an Ikat diamond, with a palm-lined approach. The university, sports complex, gardens, research centre and malls no longer flash dark and light during the tour.
 - **Apartment townships**: six residential townships just outside the outer ring (Sal Vihar, Ikat Nagar, Tel Gardens, Hirakud Heights, Mahanadi Residency, Kosala Park), with six distinct arrangements of apartment buildings, parks, paved courts, a loop road with tree lines, a school with a playing field, a shopping arcade and a link road to the ring. Sites are picked clear of the projects, the lake, the airport, highways and rail lines. The tour row now has one Overview tile, with the other stops listed by name under the 3D view.
 - **Lake sailing and West Canal** (`#/hirakhand?stop=boats`) shows the five rings bending around an open sailing basin. Ring 2 curves toward 1, and rings 3 and 4 curve toward 5. The city tour opens the middle of the radial crossing to boats. Hira Rush restores the through road for its race routes. The sailboats and launches are original procedural models.
@@ -88,6 +88,9 @@ assets/data/hirakhand-dem.js  terrain of the capital site (SRTM via Terrain Tile
 assets/data/terrain-etopo.js  built-in ETOPO1 elevation grid and river lines
 assets/vendor/three/       three.js r170 (MIT licence); addons/postfx.js merges its post-processing passes
 assets/img, assets/fonts   images and fonts
+assets/video/              the central institutes film, its poster and English captions
+assets/data/central-institutes.csv  the list behind the film, with a source for each entry
+videos/central-institutes/ the film page, a hand-written page outside the portal
 dist/Koshal.html           the whole site in one file, for sharing offline
 tools/                     scripts to rebuild app.js, dist/Koshal.html and the search-engine pages
 tools/site-config.json     the site's public address and search settings
@@ -98,6 +101,10 @@ sitemap.xml, robots.txt    for search engines (written by tools/prerender.cjs)
 ## Editing places
 
 Each entry in `assets/js/places-data.js` has a name, an Odia-script name, district, theme, latitude and longitude, a short description, the best season, a tip and, where available, an official source. Entries marked `approx: true` have an approximate position. The map position is computed from latitude and longitude, so a corrected coordinate moves the pin.
+
+## Correcting the central institutes list
+
+Change the entry in `assets/data/central-institutes.csv` and the same row in `videos/central-institutes/index.html`. If a total changes, correct the counts at the top of the page as well, and note there that the film still shows the older number. Pages like this one are listed under `staticPages` in `tools/site-config.json`, so that `tools/prerender.cjs` keeps them in `sitemap.xml`.
 
 ## Rebuilding
 
