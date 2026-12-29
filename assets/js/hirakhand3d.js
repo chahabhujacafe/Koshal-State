@@ -322,7 +322,13 @@ class Acc {
     let nx, ny, nz;
     if (nrm) [nx, ny, nz] = nrm; else {
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
-      nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      nx = uy * vz - uz * vy; ny = uz * vx - ux * vz; nz = ux * vy - uy * vx;
+      if (Math.hypot(nx, ny, nz) < 1e-9) { // a quad with a collapsed edge: take the normal from its diagonals instead
+        const px = c[0] - a[0], py = c[1] - a[1], pz = c[2] - a[2], qx = d[0] - b[0], qy = d[1] - b[1], qz = d[2] - b[2];
+        nx = py * qz - pz * qy; ny = pz * qx - px * qz; nz = px * qy - py * qx;
+      }
+      const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return; // no area at all: draw nothing, a zero normal breaks the lighting
+      nx /= l; ny /= l; nz /= l;
     }
     [a, b, c, d].forEach((q, j) => { this.p.push(q[0], q[1], q[2]); this.n.push(nx, ny, nz); this.u.push(uvs[j][0], uvs[j][1]); this.c.push(col[0], col[1], col[2]); });
     this.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
@@ -4162,6 +4168,10 @@ function createCity(canvas, opts = {}) {
   buildLamps(city, Q);
   buildMovers(city, Q, opts);
   buildWaterMetro(city, Q);
+  // A zero-length normal turns into NaN in the lighting and can black out large parts of the view on some GPUs.
+  // Give any left in finished geometry an upward normal; it only affects faces with no area.
+  scene.traverse((o) => { const nm = o.geometry && o.geometry.attributes && o.geometry.attributes.normal; if (!nm || o.isLine || o.isPoints) return; const a = nm.array; let fixed = false;
+    for (let i = 0; i < a.length; i += 3) if (a[i] * a[i] + a[i + 1] * a[i + 1] + a[i + 2] * a[i + 2] < 1e-12) { a[i] = 0; a[i + 1] = 1; a[i + 2] = 0; fixed = true; } if (fixed) nm.needsUpdate = true; });
 
   city.setHour = (hr) => { city.hour = ((hr % 24) + 24) % 24; applyLight(true); };
   function applyLight(force) {
