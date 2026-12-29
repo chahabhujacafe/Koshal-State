@@ -100,8 +100,7 @@ function makeGround() {
   // the airport is graded flat: runways, aprons and terminals need level ground
   { const ci = Math.round((AIRPORT.cta[1] + half) / step) * n + Math.round((AIRPORT.cta[0] + half) / step), lvl = g[ci];
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-      const x = -half + c * step - AIRPORT.c[0], z = -half + r * step - AIRPORT.c[1], a = Math.abs(x * AIRPORT.u[0] + z * AIRPORT.u[1]) - AIRPORT.halfU, b = Math.abs(x * AIRPORT.v[0] + z * AIRPORT.v[1]) - AIRPORT.halfV;
-      const d = Math.max(a, b), w = 1 - smooth(0, 320, d); if (w > 0) g[r * n + c] = lerp(g[r * n + c], lvl, w);
+      const d = airD(-half + c * step, -half + r * step), w = 1 - smooth(0, 320, d); if (w > 0) g[r * n + c] = lerp(g[r * n + c], lvl, w);
     } }
   const sample = (arr, x, z) => {
     const fx = clamp((x + half) / step, 0, n - 1.001), fz = clamp((z + half) / step, 0, n - 1.001);
@@ -207,7 +206,7 @@ function groundTextures(ground, seed) {
     g.strokeStyle = '#6e9a4c'; g.lineWidth = 280 * px; g.lineCap = 'round'; g.lineJoin = 'round';
     g.beginPath(); CORRIDOR().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
     // airport grass
-    g.fillStyle = '#93a96b'; g.beginPath(); [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], i) => { const q = toPx(AIRPORT.c[0] + AIRPORT.u[0] * a * (AIRPORT.halfU + 150) + AIRPORT.v[0] * b * (AIRPORT.halfV + 150), AIRPORT.c[1] + AIRPORT.u[1] * a * (AIRPORT.halfU + 150) + AIRPORT.v[1] * b * (AIRPORT.halfV + 150)); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.fill();
+    g.fillStyle = '#93a96b'; g.beginPath(); airOutline(150).forEach(([x, z], i) => { const q = toPx(x, z); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.fill();
     // the canal to the Mahanadi
     g.strokeStyle = '#6e9a4c'; g.lineWidth = 120 * px; g.beginPath(); CANAL().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
   });
@@ -465,6 +464,14 @@ const RIVER_HALF = 47.5, WATER_DROP = 1.5;
 // u points northeast (away from the city), v southeast. cta = centre of the terminal area.
 const AIRPORT = (() => { const u = [Math.SQRT1_2, -Math.SQRT1_2], v = [Math.SQRT1_2, Math.SQRT1_2], cta = polar(2500, 45), at = (a, b) => [cta[0] + u[0] * a + v[0] * b, cta[1] + u[1] * a + v[1] * b];
   return { u, v, cta, at, term: cta, c: at(300, 0), halfU: 900, halfV: 1700, rw: [at(720, 0), at(1100, 0)], len: 3000 }; })();
+// The airport grounds are a half-round: straight along the far side of the runways, curved towards the city, so the
+// corners nearest the city are free for homes. airD is roughly the distance outside that boundary (negative inside).
+const AIR_D = { back: 900, sb: 1700, sa: 1880 };
+function airD(x, z) { const dx = x - AIRPORT.c[0], dz = z - AIRPORT.c[1], a = dx * AIRPORT.u[0] + dz * AIRPORT.u[1], b = dx * AIRPORT.v[0] + dz * AIRPORT.v[1];
+  return Math.max(a - AIR_D.back, (Math.hypot(b / AIR_D.sb, (AIR_D.back - a) / AIR_D.sa) - 1) * 1790); }
+function airOutline(m = 0, n = 90) { const o = [], C = AIRPORT.c, U = AIRPORT.u, V = AIRPORT.v, P = (a, b) => [C[0] + U[0] * a + V[0] * b, C[1] + U[1] * a + V[1] * b];
+  for (let i = 0; i <= n; i++) { const t = i / n * Math.PI; o.push(P(AIR_D.back - (AIR_D.sa + m) * Math.sin(t), (AIR_D.sb + m) * Math.cos(t))); }
+  o.push(P(AIR_D.back + m, -(AIR_D.sb + m)), P(AIR_D.back + m, AIR_D.sb + m)); return o; }
 // canal from the east end of the blue-green corridor towards the Mahanadi, for the ferry to Sambalpur and Sonepur
 const CANAL = (() => { let cache = null; return () => cache || (cache = (() => { const o = []; qbez(PLAN(840, 529), [3300, 520], [4300, 560], 20, o); o.push([6300, 600]); return resample(o, 10, false); })()); })();
 const canalDist = (x, z) => (x < 2300 || z < 300 || z > 1000) ? 1e9 : distToPolyline(x, z, CANAL());
@@ -2839,7 +2846,7 @@ function buildVegetation(city, Q) {
     if (r < R.garden + 40) return false; // the civic centre keeps its own planting
     if (Math.abs(r - R.inner) < 45) return false; // keep the tram's view along the inner ring clear
     if (inLake(x, z, 74)) return false;
-    { const dx = x - AIRPORT.c[0], dz = z - AIRPORT.c[1], a = dx * AIRPORT.u[0] + dz * AIRPORT.u[1], b = dx * AIRPORT.v[0] + dz * AIRPORT.v[1]; if (Math.abs(a) < 930 && Math.abs(b) < 1730) return false; }
+    if (airD(x, z) < 30) return false;
     if (Math.hypot((x - STADIUM.c[0]) / (STADIUM.rx + 30), (z - STADIUM.c[1]) / (STADIUM.rz + 30)) < 1) return false;
     if (stationInfo().inFoot(x, z, 8)) return false;
     if (Math.hypot(x - HIRA_TOWER[0], z - HIRA_TOWER[1]) < 60) return false;
@@ -3719,7 +3726,7 @@ function buildColonies(city, Q) {
   // ring segments, dartboard fashion: two rings of colonies in each quadrant, cut by straight radial avenues
   const QUADS = [{ id: 'north-west', a0: 274, a1: 356, rb: 1930 }, { id: 'south-east', a0: 112, a1: 174, rb: 2620 }, { id: 'north-east', a0: 3, a1: 87, rb: 1480, nr: 3, air: true, school: true }], RW = 320, RGAP = 44, AGAP = 26, PL = RW;
   // the north-east quadrant, once fields, stops short of the airport's grass
-  const nearAir = (x, z, m = 0) => { const dx = x - AIRPORT.c[0], dz = z - AIRPORT.c[1], a = dx * AIRPORT.u[0] + dz * AIRPORT.u[1], b = dx * AIRPORT.v[0] + dz * AIRPORT.v[1]; return Math.abs(a) < 1065 + m && Math.abs(b) < 1865 + m; };
+  const nearAir = (x, z, m = 0) => airD(x, z) < 45 + m;
   const sites = [], inSeg = (s, x, z, m = 0) => { const r = Math.hypot(x, z); if (r < s.r0 + m || r > s.r1 - m) return false; if (s.air && nearAir(x, z, m)) return false; const b = bearingOf(x, z); return angDiff(b, s.b0) * D2R * r >= m && angDiff(s.b1, b) * D2R * r >= m; };
   const inPetal = inSeg, shapeIn = inSeg, RCIRC = RW / 2;
   QUADS.forEach((q) => { const n = lvl === 'low' ? 4 : 6, step = (q.a1 - q.a0) / n; q.rows = [];
@@ -4106,7 +4113,7 @@ function createCity(canvas, opts = {}) {
     if (Math.hypot(x - HIRA_TOWER[0], z - HIRA_TOWER[1]) < 52 + rad) return true;
     if (!o.campus && !o.trees && r > CAMPUS.r0 - 12 && r < CAMPUS.r1 + 12) { const a = bearingOf(x, z); if (a > CAMPUS.a0 && a < CAMPUS.a1) return true; }
     if (Math.hypot((x - STADIUM.c[0]) / (STADIUM.rx + 25 + rad), (z - STADIUM.c[1]) / (STADIUM.rz + 25 + rad)) < 1) return true;
-    { const dx = x - AIRPORT.c[0], dz = z - AIRPORT.c[1], a = dx * AIRPORT.u[0] + dz * AIRPORT.u[1], b = dx * AIRPORT.v[0] + dz * AIRPORT.v[1]; if (Math.abs(a) < 900 + rad && Math.abs(b) < 1700 + rad) return true; }
+    if (airD(x, z) < rad) return true;
     if (o.country && r < R.outer + 260) return true;
     if (o.trees && r < R.podium + 4) return true;
     if (o.trees && r < R.plaza && r > R.podium) { const a = bearingOf(x, z) - 15; if (Math.abs(angDiff(a, Math.round(a / 30) * 30)) * D2R * r < 62) return true; }
@@ -4147,6 +4154,7 @@ function createCity(canvas, opts = {}) {
   buildSkyline(city);
   buildFields(city);
   buildVillages(city, Q);
+  buildAirportFarms(city, Q);
   buildCinema(city);
   city.neighbourhoods.finish();
   buildTrees(city, Q);
@@ -4447,8 +4455,160 @@ function prepareInfraMaterials(city) {
 }
 function buildInfra(city, Q) {
   prepareInfraMaterials(city);
-  buildAirport(city, Q); buildStation(city, Q); buildMetro(city, Q); buildCableStays(city, Q); buildLakeBridgeAndCableCar(city, Q);
+  buildAirport(city, Q); buildAirportPlus(city, Q); buildStation(city, Q); buildMetro(city, Q); buildCableStays(city, Q); buildLakeBridgeAndCableCar(city, Q);
   buildWheel(city, Q); buildFerry(city, Q); buildSmartHighway(city, Q); buildRenewables(city, Q);
+}
+
+/* ================================================================ the airport, grown: a wire fence round its edge, a second passenger
+   terminal with a pier, a cargo terminal with freighters and a container yard, solar arrays on the empty ground,
+   and buses between the terminals and the city. Local frame as in buildAirport: x along v, z towards the city. */
+function buildAirportPlus(city, Q) {
+  const { scene, ground, mats: M } = city, A = AIRPORT, h = ground.h, lvl = h(A.cta[0], A.cta[1]), rnd = rng(5150), lowQ = Q.level === 'low' || Q.low;
+  const W = (x, z) => A.at(-z, x);
+  const grp = new THREE.Group(); grp.position.set(A.cta[0], lvl, A.cta[1]); grp.rotation.y = -Math.PI / 4; scene.add(grp);
+  const put = (geo, mat, x = 0, y = 0, z = 0, cast = false) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast && Q.shadows; m.receiveShadow = Q.shadows; grp.add(m); return m; };
+  const off = (c, f) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f });
+  const apronM = off(0x80868b, -2), asphalt = off(0x3b3e43, -3), lineM = off(0xf3efe2, -5), yellowM = off(0xe7b43a, -5);
+  const vc = [], acc = new Acc(), roofAcc = new Acc();
+  const box = (w, hh, d, x, y, z, col) => { const g = new THREE.BoxGeometry(w, hh, d); g.translate(x, y + hh / 2, z); vc.push(colorize(g.toNonIndexed(), col)); };
+  /* --- Terminal 2: a long hall under six shallow vaults and a glazed pier with gates on both sides */
+  put(flatStrip(480, 800), apronM, 860, 0.2, -200);
+  for (let z = -560; z <= 180; z += 50) for (const s of [-1, 1]) put(flatStrip(0.6, 30), yellowM, 860 + s * 58, 0.24, z + 25);
+  put(new THREE.BoxGeometry(320, 20, 70), M.glassHall, 860, 10, 235, true);
+  for (let i = 0; i < 6; i++) { const g = new THREE.CylinderGeometry(27, 27, 74, 24, 1, false, 0, Math.PI); g.rotateZ(Math.PI / 2); g.scale(1, 0.3, 1); g.rotateY(Math.PI / 2); put(g, M.cream, 860 + (i - 2.5) * 53.3, 20, 235, true); }
+  put(new THREE.BoxGeometry(324, 1.6, 74), M.goldMatte, 860, 20.3, 235);
+  put(new THREE.BoxGeometry(40, 12, 580), M.glassHall, 860, 6, -90, true); put(new THREE.BoxGeometry(44, 1.2, 584), M.greenRoof, 860, 12.6, -90);
+  { const gates = [], jb = []; for (let z = -355; z <= 170; z += 52.5) for (const s of [-1, 1]) gates.push([860 + s * 60, z, s > 0 ? -Math.PI / 2 : Math.PI / 2]);
+    const im = new THREE.InstancedMesh(planeGeometry(), M.plane, gates.length); gates.forEach(([x, z, yaw], i) => { setYaw(im.instanceMatrix.array, i, x, 3.4, z, yaw); const fx = Math.sin(yaw); beamGeo([x + fx * 18, 4.6, z + 3], [x + fx * 40, 4.6, z + 3], 3.2, jb); });
+    im.castShadow = Q.shadows; grp.add(im); put(mergeGeometries(jb), M.concrete); city.t2Gates = gates.length; }
+  // landside: kerb road and a multi-storey car park, inside the curve of the fence
+  const zmax = (x) => 1900 * Math.sqrt(Math.max(0, 1 - (x / 1720) ** 2)) - 1220; // the fence line on the city side
+  put(flatStrip(370, 16), asphalt, 825, 0.26, 290);
+  { const garTex = canvasTex(128, 128, (g) => { g.fillStyle = '#cfcac0'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#3c4248'; for (let y = 0; y < 4; y++) g.fillRect(0, y * 32 + 12, 128, 14); }); garTex.wrapS = garTex.wrapT = THREE.RepeatWrapping; garTex.repeat.set(5, 1);
+    put(new THREE.BoxGeometry(120, 14, 100), new THREE.MeshStandardMaterial({ map: garTex, roughness: 0.8 }), 760, 7, 362, true);
+    for (let z = 320; z <= 404; z += 6) for (let x = 706; x <= 814; x += 3.4) if (rnd() < 0.55) box(1.8, 1.45, 4.3, x, 14, z, [[0.85, 0.86, 0.88], [0.15, 0.16, 0.18], [0.7, 0.15, 0.12], [0.3, 0.42, 0.62]][(rnd() * 4) | 0]); }
+  // service roads from the first terminal round the apron to Terminal 2 and to the cargo terminal
+  const roadPts = (sg) => [[18 * sg, 190], [18 * sg, 612], [420 * sg, 612], [600 * sg, 470], [640 * sg, 300], [(sg > 0 ? 1010 : 1010) * sg, 300]].map(([x, z]) => W(x, z));
+  for (const sg of [-1, 1]) { const rp = resample(roadPts(sg), 5, false); scene.add(new THREE.Mesh(ribbon(rp, false, -7, 7, (x, z) => h(x, z), 0.3, 20, { across: 1 }), asphalt)); }
+  /* --- cargo terminal: two sheds, truck docks, a container yard and freighters on their own apron */
+  put(flatStrip(480, 680), apronM, -860, 0.2, -260);
+  [[120, '#c7d0d6'], [222, '#d5d9dc']].forEach(([z, col]) => { acc.box(-860, 0, z, 300, 78, 20, 0, hex(col), { sx: 6, sy: 5, topAcc: roofAcc, topCol: [0.92, 0.93, 0.94] }); box(300, 2.2, 0.4, -860, 15, z - 39.3, [0.16, 0.32, 0.6]); });
+  for (let x = -1000; x <= -720; x += 13) { box(2.6, 3.4, 3, x, 0, 272, [0.85, 0.85, 0.86]); box(2.6, 3.8, 12, x, 0.6, 280, [0.92, 0.92, 0.9]); box(3.6, 0.2, 4, x, 0, 266, [0.2, 0.2, 0.22]); }
+  for (let x = -1000; x <= -720; x += 26) box(8, 4.2, 0.4, x, 0, 262.6, [0.35, 0.37, 0.4]);
+  const CONT = [[0.7, 0.18, 0.14], [0.15, 0.32, 0.62], [0.2, 0.5, 0.3], [0.88, 0.5, 0.12], [0.55, 0.56, 0.58], [0.82, 0.78, 0.7]];
+  for (let bx = 0; bx < 4; bx++) for (let bz = 0; bz < 3; bz++) for (let i = 0; i < 6; i++) for (let j = 0; j < 9; j++) { const x = -1050 + bx * 100 + i * 13.2, z = -565 + bz * 72 + j * 6.4, n = 1 + ((rnd() * 4) | 0); for (let k = 0; k < n; k++) box(12.2, 2.6, 2.45, x, 0.25 + k * 2.62, z, CONT[(rnd() * CONT.length) | 0]); }
+  { const fr = []; for (let i = 0; i < 8; i++) fr.push([-1055 + i * 54, -110, 0]); for (let i = 0; i < 4; i++) fr.push([-1028 + i * 108, -270, 0]);
+    const im = new THREE.InstancedMesh(planeGeometry(), M.plane, fr.length); fr.forEach(([x, z, yaw], i) => setYaw(im.instanceMatrix.array, i, x, 3.4, z, yaw, 1.15)); im.castShadow = Q.shadows; grp.add(im);
+    fr.forEach(([x, z]) => { for (let k = 0; k < 4; k++) box(2.2, 1.6, 3, x + 8, 0.25, z + 30 + k * 4, [0.75, 0.76, 0.78]); box(2.2, 2, 4, x + 8, 0.25, z + 47, [0.95, 0.75, 0.15]); }); }
+  /* --- solar arrays on the empty ground either side, panels tilted south */
+  const pan = [];
+  for (const sg of [-1, 1]) for (let z = -585; z <= 560; z += 8.5) { const x0 = 1135, x1 = Math.min(1690, 1720 * Math.sqrt(Math.max(0, 1 - ((z + 1250) / 1900) ** 2))); if (x1 - x0 < 30) continue;
+    const L = x1 - x0, xc = sg * (x0 + x1) / 2, g = new THREE.BoxGeometry(L, 0.12, 4.4); g.rotateX(0.33); g.translate(xc, 1.9, z); pan.push(g.toNonIndexed()); if (!lowQ) for (let k = x0 + 10; k < x1; k += 40) box(0.25, 1.6, 0.25, sg * k, 0, z, [0.55, 0.56, 0.58]); }
+  for (const s of [-1, 1]) for (const z of [-420, -120]) box(8, 3, 5, s * 1400, 0, z, [0.85, 0.86, 0.84]);
+  { const t = canvasTex(64, 64, (g) => { g.fillStyle = '#1d2c52'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#7d8fb3'; g.lineWidth = 1; for (let i = 0; i <= 64; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 64); g.moveTo(0, i); g.lineTo(64, i); g.stroke(); } }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(50, 1);
+    put(mergeGeometries(pan), new THREE.MeshStandardMaterial({ map: t, roughness: 0.28, metalness: 0.5 }), 0, 0, 0, false); }
+  if (acc.count) put(acc.geometry(), M.house, 0, 0, 0, true); if (roofAcc.count) put(roofAcc.geometry(), M.house);
+  if (vc.length) put(mergeGeometries(vc), M.vehicle, 0, 0, 0, !lowQ);
+  /* --- the fence: chain-link on steel posts with three strands of barbed wire, gaps for the road and the rail */
+  { const tex = canvasTex(64, 64, (g) => { g.clearRect(0, 0, 64, 64); g.strokeStyle = '#d7dbe0'; g.lineWidth = 3; for (let i = -64; i <= 64; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 64, 64); g.moveTo(i + 64, 0); g.lineTo(i, 64); g.stroke(); } }); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    let carry = null; const corners = [[-1720, -1220]], pos = [], uv = [], wire = [], posts = []; for (let i = 0; i <= 140; i++) { const t = i / 140 * Math.PI; corners.push([1720 * Math.cos(t), 1900 * Math.sin(t) - 1220]); }
+    const gap = (x, z) => distToPolyline(x, z, AIRRAIL()) < 22 || distToPolyline(x, z, BULLET()) < 22 || HIGHWAYS.some((hw) => distToPolyline(x, z, hw.pts) < HWY_W / 2 + 8) || inWater(x, z, 2);
+    for (let c = 0; c < corners.length - 1; c++) { const [ax, az] = corners[c], [bx, bz] = corners[c + 1], L = Math.hypot(bx - ax, bz - az), n = Math.ceil(L / 3.5); let prev = c > 0 ? carry : null;
+      const ox = (bz - az) / L, oz = -(bx - ax) / L, HW = [2.62, 2.78, 2.94]; // outward in the local frame
+      for (let i = c > 0 ? 1 : 0; i <= n; i++) { const lx = ax + (bx - ax) * i / n, lz = az + (bz - az) * i / n, [x, z] = W(lx, lz), y = h(x, z), s = i * L / n;
+        if (gap(x, z)) { prev = null; continue; } posts.push([x, y, z]);
+        const ks = [0.12, 0.24, 0.36].map((k) => W(lx + ox * k, lz + oz * k));
+        if (prev) { const { x: px, y: py, z: pz, s: ps } = prev; pos.push(px, py, pz, x, y, z, x, y + 2.5, z, px, py, pz, x, y + 2.5, z, px, py + 2.5, pz); uv.push(ps / 1.6, 0, s / 1.6, 0, s / 1.6, 1.56, ps / 1.6, 0, s / 1.6, 1.56, ps / 1.6, 1.56);
+          ks.forEach((q, k) => wire.push(prev.ks[k][0], py + HW[k], prev.ks[k][1], q[0], y + HW[k], q[1])); }
+        prev = { x, y, z, s, ks }; } carry = prev ? Object.assign({}, prev, { s: 0 }) : null; }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); fg.computeVertexNormals();
+    const fm = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: tex, color: 0xaab2b9, metalness: 0.55, roughness: 0.45, alphaTest: 0.35, side: THREE.DoubleSide })); scene.add(fm);
+    const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); scene.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x4c5056 })));
+    const pg = new THREE.CylinderGeometry(0.06, 0.06, 3.1, 5); pg.translate(0, 1.55, 0); const pim = new THREE.InstancedMesh(pg, M.metal || M.concrete, posts.length); posts.forEach(([x, y, z], i) => setYaw(pim.instanceMatrix.array, i, x, y, z, 0)); scene.add(pim);
+    city.airportFence = { posts: posts.length }; }
+  /* --- buses: the city route from Terminal 1 to the civic centre, and a shuttle between the two terminals */
+  { const busParts = [colorize(new THREE.BoxGeometry(2.55, 2.3, 12).translate(0, 1.75, 0).toNonIndexed(), [0.1, 0.52, 0.44]), colorize(new THREE.BoxGeometry(2.62, 0.9, 10.6).translate(0, 2.3, 0.2).toNonIndexed(), [0.1, 0.12, 0.16]), colorize(new THREE.BoxGeometry(2.5, 0.35, 11.4).translate(0, 3.05, 0).toNonIndexed(), [0.95, 0.95, 0.93]), colorize(new THREE.BoxGeometry(2.6, 0.5, 12.05).translate(0, 0.85, 0).toNonIndexed(), [0.93, 0.68, 0.12])];
+    const bus = mergeGeometries(busParts), arc = (r, a0, a1) => { const o = [], n = Math.ceil(Math.abs(a1 - a0) * D2R * r / 8); for (let i = 0; i <= n; i++) o.push(polar(r, a0 + (a1 - a0) * i / n)); return o; };
+    const cityRoute = [A.at(-200, 0), polar(R.outer + 4, 45), ...arc(R.outer + 4, 45, 30).slice(1), ...[R.outer - 40, R.l3, R.l2, R.l1, R.inner + 18].map((r) => polar(r, 30))];
+    const shuttle = roadPts(1).slice(0, 5).concat([W(860, 300)]);
+    const routes = [{ P: pathLookup(resample(cityRoute, 6, false)), n: 10, v: 13 }, { P: pathLookup(resample(shuttle, 6, false)), n: 4, v: 9 }], all = [];
+    routes.forEach((rt) => { for (let i = 0; i < rt.n; i++) all.push({ P: rt.P, s: rt.P.len * (i + 0.5) / rt.n, dir: i % 2 ? -1 : 1, v: rt.v, wait: 0 }); });
+    const im = new THREE.InstancedMesh(bus, M.vehicle, all.length); im.frustumCulled = false; im.castShadow = Q.shadows && !lowQ; scene.add(im); const t = [0, 0, 0, 0];
+    city.movers.push((dt) => { const a = im.instanceMatrix.array; all.forEach((b, i) => { if (b.wait > 0) b.wait -= dt; else { b.s += b.v * dt * b.dir; if (b.s > b.P.len - 4) { b.s = b.P.len - 4; b.dir = -1; b.wait = 8; } if (b.s < 4) { b.s = 4; b.dir = 1; b.wait = 8; } }
+      b.P.at(b.s, t); const o = 3.3 * b.dir, x = t[0] + t[3] * o, z = t[1] - t[2] * o; setYaw(a, i, x, h(x, z) + 0.45, z, Math.atan2(t[2], t[3]) + (b.dir < 0 ? Math.PI : 0)); }); im.instanceMatrix.needsUpdate = true; });
+    // shelters at both ends of the city route and at Terminal 2
+    const sh = []; for (const [x, z] of [polar(R.inner + 30, 32), A.at(-215, 22), W(860, 306)]) { const y = h(x, z); const r = new THREE.BoxGeometry(14, 0.4, 4); r.translate(x, y + 3, z); sh.push(colorize(r.toNonIndexed(), [0.1, 0.52, 0.44])); for (const d of [-6, 6]) { const p = new THREE.BoxGeometry(0.3, 3, 0.3); p.translate(x + d, y + 1.5, z); sh.push(colorize(p.toNonIndexed(), [0.7, 0.7, 0.72])); } }
+    scene.add(new THREE.Mesh(mergeGeometries(sh), M.vehicle)); city.airportBuses = all.length; }
+  const lp = W(860, 120), cp = W(-860, 180), [cx, cz] = A.cta;
+  city.labels.push({ id: 'terminal2', name: 'Airport Terminal 2', p: [lp[0], lvl + 70, lp[1]], cam: [W(1300, 700)[0], lvl + 380, W(1300, 700)[1]], text: 'A long hall under six shallow cream vaults, with a glazed pier and 22 gates on its two sides, a kerbside road and a multi-storey car park. A shuttle bus links it with the first terminal.', minor: true });
+  city.labels.push({ id: 'cargo', name: 'Air cargo terminal', p: [cp[0], lvl + 60, cp[1]], cam: [W(-1300, 700)[0], lvl + 380, W(-1300, 700)[1]], text: 'Two cargo sheds with truck docks, a yard of shipping containers and freighters on their own apron. Solar arrays fill the empty ground at both ends of the terminals, and a wire fence runs round the whole airport.', minor: true });
+  city.labels.push({ id: 'airportbus', name: 'Airport buses', p: [A.at(-260, 0)[0], h(...A.at(-260, 0)) + 40, A.at(-260, 0)[1]], cam: [A.at(-520, 160)[0], lvl + 160, A.at(-520, 160)[1]], text: 'Ten buses run between the first terminal and the civic centre along the airport road, the outer ring and the 30-degree boulevard; four more shuttle between the two terminals.', minor: true });
+  void cx; void cz;
+}
+
+/* ================================================================ paddy behind the airport
+   Behind the runways: paddy fields in small bunded plots, three ponds ringed with trees, and a canal from the main
+   canal that runs up the east side of the airport and along the back of the fields, with feeder channels and a boat
+   stop by the fence. Built after the villages so it never displaces one. */
+function buildAirportFarms(city, Q) {
+  if (city.raceTrack) return;
+  const { scene, ground, mats: M } = city, A = AIRPORT, h = ground.h, rnd = rng(7311), lowQ = Q.level === 'low' || Q.low;
+  const W = (x, z) => A.at(-z, x), YAW = -Math.PI / 4, vill = city.villages || [];
+  const nearVillage = (x, z, m) => vill.some(([vx, vz]) => Math.hypot(x - vx, z - vz) < 100 + m);
+  const trees = [], plots = [], bunds = [], water = [];
+  // the canal: up from the main canal, along the east side of the airport, then along the back of the fields
+  const Cn = CANAL(); let start = Cn[0]; for (const p of Cn) if (Math.abs(p[0] - 3360) < Math.abs(start[0] - 3360)) start = p;
+  const main = resample([[start[0], start[1] - 22], [3360, start[1] - 200], W(1950, -300), W(1950, -1450), W(-1650, -1450)], 6, false);
+  const spur = resample([W(0, -1450), W(0, -1290)], 6, false);
+  const wet = (x, z) => h(x, z) + 0.32;
+  const runs = (pts, test) => { const out = []; let run = []; pts.forEach((p) => { if (test(p[0], p[1])) run.push(p); else { if (run.length > 1) out.push(run); run = []; } }); if (run.length > 1) out.push(run); return out; };
+  const clear = (x, z) => !HIGHWAYS.some((hw) => distToPolyline(x, z, hw.pts) < HWY_W / 2 + 6) && canalDist(x, z) > 24 && distToPolyline(x, z, BULLET()) > 14 && !nearVillage(x, z, 0);
+  const bankM = new THREE.MeshStandardMaterial({ color: 0x9c8462, roughness: 1 });
+  for (const C of [main, spur]) runs(C, clear).forEach((r) => { scene.add(new THREE.Mesh(ribbon(r, false, -11, 11, (x, z) => h(x, z) + 0.2, 0, 20, { across: 1 }), bankM)); const wm = new THREE.Mesh(ribbon(r, false, -8, 8, wet, 0.05, 30, { across: 1 }), M.water); wm.receiveShadow = false; scene.add(wm);
+    for (let i = 0; i < r.length; i += 3) for (const sd of [-1, 1]) { const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, x = r[i][0] - dz / L * 15 * sd, z = r[i][1] + dx / L * 15 * sd; if (rnd() < 0.7 && clear(x, z)) trees.push([x, z, 3.2 + rnd() * 1.6]); }
+    for (let i = 0; i < r.length; i += 6) city.reserve(r[i][0], r[i][1], 16); });
+  // the boat stop by the fence: a basin, a jetty with a shelter and a launch tied up
+  { const [sx, sz] = W(0, -1300), y = wet(sx, sz), parts = [], g = new THREE.PlaneGeometry(46, 30); g.rotateX(-Math.PI / 2); g.rotateY(YAW); g.translate(sx, y + 0.02, sz); const bm = new THREE.Mesh(g, M.water); scene.add(bm);
+    const add = (geo, x, yy, z, col) => { geo.rotateY(YAW); const [wx, wz] = W(x, z); geo.translate(wx, y + yy, wz); parts.push(colorize(geo.toNonIndexed(), col)); };
+    add(new THREE.BoxGeometry(30, 0.6, 5), 0, 0.5, -1285, [0.72, 0.66, 0.56]); add(new THREE.BoxGeometry(14, 0.35, 5), 0, 3.6, -1283, [0.1, 0.52, 0.44]); for (const d of [-6, 6]) add(new THREE.BoxGeometry(0.3, 3.2, 0.3), d, 0.6, -1283, [0.6, 0.6, 0.62]);
+    add(new THREE.BoxGeometry(11, 1, 3.2), 4, 0.1, -1292, [0.92, 0.9, 0.86]); add(new THREE.BoxGeometry(5, 1.4, 2.6), 3, 1.1, -1292, [0.12, 0.5, 0.62]);
+    scene.add(new THREE.Mesh(mergeGeometries(parts), M.vehicle)); city.reserve(sx, sz, 30);
+    city.labels.push({ id: 'paddystop', name: 'Paddy canal stop', p: [sx, y + 30, sz], cam: [W(160, -1520)[0], y + 140, W(160, -1520)[1]], minor: true, text: 'A canal from the main canal runs up the east side of the airport and along the back of the paddy fields, with feeder channels between the plots. The boat stop sits just outside the airport fence.' }); }
+  // three ponds ringed with trees
+  const ponds = [[-1100, -1800, 46], [320, -1960, 60], [1250, -1760, 40]].map(([lx, lz, r]) => { const [x, z] = W(lx, lz); return [x, z, r]; }).filter(([x, z, r]) => clear(x, z) && !nearVillage(x, z, r));
+  ponds.forEach(([x, z, r]) => { let top = -1e9; for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; top = Math.max(top, h(x + Math.cos(a) * r, z + Math.sin(a) * r)); } top = Math.max(top, h(x, z)) + 0.15;
+    const sh = new THREE.Shape(); for (let k = 0; k <= 32; k++) { const a = k / 32 * TAU, rr = r * (0.86 + 0.14 * Math.sin(3 * a + x)); k ? sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    const g = new THREE.ShapeGeometry(sh, 4); g.rotateX(-Math.PI / 2); g.translate(x, top, z); const wm = new THREE.Mesh(g, M.water); wm.receiveShadow = false; scene.add(wm);
+    const rg = new THREE.RingGeometry(r * 0.84, r + 9, 40, 1); rg.rotateX(-Math.PI / 2); { const p = rg.attributes.position; for (let i = 0; i < p.count; i++) { const px = p.getX(i) + x, pz = p.getZ(i) + z, d = Math.hypot(p.getX(i), p.getZ(i)); p.setXYZ(i, px, d < r ? top - 0.05 : h(px, pz) + 0.15, pz); } } rg.computeVertexNormals(); bunds.push(colorize(rg.toNonIndexed(), [0.42, 0.52, 0.3]));
+    for (let k = 0; k < 22; k++) { const a = k / 22 * TAU + rnd() * 0.1, d = r + 14 + rnd() * 10; trees.push([x + Math.cos(a) * d, z + Math.sin(a) * d, 3.6 + rnd() * 2]); }
+    city.reserve(x, z, r + 26); });
+  // plots: 40 m by 30 m behind low earth bunds, in the greens of growing rice, a few freshly flooded or ripening
+  const GREENS = [[0.27, 0.5, 0.1], [0.33, 0.56, 0.12], [0.23, 0.44, 0.1], [0.38, 0.58, 0.15]], WET = [0.22, 0.34, 0.3], GOLD = [0.62, 0.56, 0.2];
+  const inPond = (x, z, m) => ponds.some(([px, pz, r]) => Math.hypot(x - px, z - pz) < r + 22 + m);
+  const nearCanal = (x, z) => distToPolyline(x, z, main) < 30 || distToPolyline(x, z, spur) < 26;
+  let nPlots = 0; const later = [];
+  for (let lx = -1700; lx <= 1700; lx += 42) for (let lz = -1305; lz >= -2180; lz -= 32) { const [x, z] = W(lx, lz);
+    if (lz > -1460 && Math.abs(lx) < 30) continue; if (nearCanal(x, z) || inPond(x, z, 0) || !clear(x, z) || nearVillage(x, z, 30) || airD(x, z) < 40 || city.blocked(x, z, 20)) continue;
+    const g = new THREE.PlaneGeometry(40, 30, 2, 2); g.rotateX(-Math.PI / 2); g.rotateY(YAW); g.translate(x, 0, z); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, h(p.getX(i), p.getZ(i)) + 0.34); g.computeVertexNormals();
+    const k = rnd(), col = k < 0.1 ? WET : k < 0.18 ? GOLD : GREENS[(rnd() * GREENS.length) | 0]; plots.push(colorize(g.toNonIndexed(), col, true));
+    const b = new THREE.PlaneGeometry(42, 32, 2, 2); b.rotateX(-Math.PI / 2); b.rotateY(YAW); b.translate(x, 0, z); const q = b.attributes.position; for (let i = 0; i < q.count; i++) q.setY(i, h(q.getX(i), q.getZ(i)) + 0.24); b.computeVertexNormals(); bunds.push(colorize(b.toNonIndexed(), [0.55, 0.47, 0.33]));
+    if (rnd() < 0.025) trees.push([x + 19, z + 14, 3.4 + rnd() * 1.6]); nPlots++;
+    if (((lx + 1700) / 42 | 0) % 4 === 0 && (((-1305 - lz) / 32) | 0) % 4 === 0) later.push([x, z]); }
+  later.forEach(([x, z]) => city.reserve(x, z, 95));
+  // feeder channels across the fields every five plots
+  for (let lx = -1658; lx <= 1700; lx += 210) { const pts = resample([W(lx - 21, -1470), W(lx - 21, -2170)], 8, false); runs(pts, (x, z) => clear(x, z) && !inPond(x, z, 4) && airD(x, z) > 40).forEach((r) => water.push(ribbon(r, false, -1.6, 1.6, (x, z) => h(x, z) + 0.36, 0, 20, { across: 1 }))); }
+  const tex = canvasTex(64, 64, (g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#8fa47a'; for (let i = 0; i < 64; i += 4) g.fillRect(i, 0, 2, 64); }); tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  if (plots.length) { const m = new THREE.Mesh(mergeGeometries(plots), new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = Q.shadows; scene.add(m); }
+  if (bunds.length) { const m = new THREE.Mesh(mergeGeometries(bunds.map((g) => { g.deleteAttribute('uv'); return g; })), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.receiveShadow = Q.shadows; scene.add(m); }
+  if (water.length) { const m = new THREE.Mesh(mergeGeometries(water.map((g) => g.index ? g.toNonIndexed() : g)), M.water); scene.add(m); }
+  // scattered shade trees in clumps between the plots
+  for (let i = 0; i < 40; i++) { const [cx, cz] = W(-1650 + rnd() * 3300, -1320 - rnd() * 860); if (!clear(cx, cz) || inPond(cx, cz, 0) || airD(cx, cz) < 30) continue; for (let k = 0; k < 5; k++) trees.push([cx + (rnd() - 0.5) * 30, cz + (rnd() - 0.5) * 30, 3.4 + rnd() * 2]); }
+  if (trees.length) { const g = canopyGeometry('round'), im = new THREE.InstancedMesh(g, M.tree, trees.length), tg = new THREE.CylinderGeometry(0.16, 0.24, 1, 5); tg.translate(0, 0.5, 0); const tr = new THREE.InstancedMesh(tg, M.trunk, trees.length), m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+    trees.forEach(([x, z, s], i) => { const y = h(x, z); m4.compose(v.set(x, y + s * 1.3, z), qq, sc.setScalar(s)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHSL(0.24 + rnd() * 0.08, 0.45, 0.27 + rnd() * 0.1)); m4.compose(v.set(x, y - 0.2, z), qq, sc.set(s * 0.6, s * 1.2, s * 0.6)); tr.setMatrixAt(i, m4); });
+    im.castShadow = Q.shadows && !lowQ; scene.add(im, tr); city.treeCount = (city.treeCount || 0) + trees.length; }
+  city.paddy = { plots: nPlots, ponds: ponds.length, trees: trees.length };
+  const [lx, lz] = W(0, -1800);
+  city.labels.push({ id: 'paddy', name: 'Paddy fields behind the airport', p: [lx, h(lx, lz) + 40, lz], cam: [W(600, -2500)[0], h(lx, lz) + 320, W(600, -2500)[1]], text: `About ${nPlots} paddy plots behind low earth bunds, three ponds ringed with trees and feeder channels from a new canal that runs from the main canal to a boat stop by the airport fence.` });
 }
 
 /* ---------------------------------------------------------------- airport */
