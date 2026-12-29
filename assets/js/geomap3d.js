@@ -414,6 +414,21 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const mesh=new THREE.Mesh(g,original.material);
     mesh.userData.shared=true;mesh.castShadow=true;mesh.receiveShadow=true;
     models.set(id,mesh);
+    if(id==='bullet'){
+      // Preserve the cab texture's panel shading on the blue and silver service.
+      const blue=mesh.clone();
+      blue.material=mesh.material.clone();
+      blue.material.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+          #include <map_fragment>
+          vec3 paint=diffuseColor.rgb;
+          float lightness=dot(paint,vec3(.299,.587,.114));
+          vec3 enamel=mix(vec3(.012,.16,.57),vec3(.40,.82,1.),smoothstep(.005,.18,lightness));
+          diffuseColor.rgb=paint.r>paint.b*1.45 ? vec3(.8,.93,1.) : enamel;
+        `);
+      };
+      models.set('blueBullet',blue);
+    }
     if(released)releaseModels();
   }
   const loaded=Promise.all(['bullet','passenger','indralath',...sites.map(p=>p.model)].map(id=>
@@ -435,7 +450,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         }
       }
       for(const tn of trains){
-        const id=tn.bullet?'bullet':'passenger';
+        const id=tn.blue?'blueBullet':tn.bullet?'bullet':'passenger';
         if(tn.flat||!models.has(id))continue;
         const size=models.get(id).geometry.boundingBox.getSize(new THREE.Vector3());
         const scale=tn.bullet?new THREE.Vector3(.39,.44,1.01):new THREE.Vector3(.17,.2,.44);
@@ -443,7 +458,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
           const cab=models.get(id).clone();
           cab.scale.copy(scale).divide(size);tn.m.parent.add(cab);return cab;
         });
-        tn.body=coaches(tn.bullet,tn.carsN-2);
+        tn.body=coaches(tn.bullet,tn.carsN-2,tn.blue);
         tn.m.parent.add(tn.body);tn.scale=scale;
         tn.m.visible=tn.stripe.visible=false;
       }
@@ -818,7 +833,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       gT.add(skirts(pts, 1.25, 0.32, 0xd9d4ca));
       gT.add(piers(pts, 2.6, 0xcfcac0, 0.22));
       addTrain(gT, pts);
-      centralStation(gT,trains.at(-1),station);
+      const express=trains.at(-1);
+      centralStation(gT,express,station);
+      addTrain(gT,pts);
+      const opposite=trains.at(-1);
+      Object.assign(opposite,{blue:true,curve:express.curve,stop:express.stop,lane:-express.lane});
     }
     buildNetwork(G);
     // Nearby road samples only. Checking both feet keeps the wider frames
@@ -1215,11 +1234,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   // Both uploads are driving cabs. Build a continuous window band and matching
   // livery on the intermediate cars, using one instanced mesh per service.
-  function coaches(fast,count){
-    const map=canvasTex(fast?'expressCoach':'localCoach',512,160,g=>{
-      g.fillStyle=fast?'#263341':'#e7e3dc';g.fillRect(0,0,512,160);
+  function coaches(fast,count,blue){
+    const map=canvasTex(blue?'blueCoach':fast?'expressCoach':'localCoach',512,160,g=>{
+      g.fillStyle=blue?'#2784d8':fast?'#263341':'#e7e3dc';g.fillRect(0,0,512,160);
       g.fillStyle=fast?'#101925':'#ac2833';g.fillRect(0,36,512,60);
-      g.fillStyle=fast?'#ff642f':'#bb2630';g.fillRect(0,102,512,fast?6:13);
+      g.fillStyle=blue?'#f1faff':fast?'#ff642f':'#bb2630';g.fillRect(0,102,512,fast?6:13);
       g.fillStyle='#15202a';g.fillRect(0,135,512,25);
       for(let x=63;x<450;x+=43){
         const glass=g.createLinearGradient(0,42,0,86);
@@ -1227,7 +1246,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         g.fillStyle=glass;g.beginPath();g.roundRect(x,43,34,40,6);g.fill();
       }
       for(const x of [12,462]){
-        g.fillStyle=fast?'#475563':'#a52330';g.fillRect(x,26,38,106);
+        g.fillStyle=blue?'#bbdaef':fast?'#475563':'#a52330';g.fillRect(x,26,38,106);
         g.fillStyle='#102332';g.fillRect(x+5,41,28,44);
       }
     },false);
@@ -1291,6 +1310,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for(let j=-4;j<=4;j++){
       const z=j*1.01;
       for(const x of [-.99,.98,1.99]){
+        if(fast&&x<0&&Math.abs(j)<4)continue;
         const h=x>1?.52:.26,base=x>1?.9:.88;
         const roof=piece(new THREE.ConeGeometry(.72,h,4),ivory,x,base+h/2,z);
         roof.rotation.y=Math.PI/4;
@@ -1334,7 +1354,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const speed=tn.v*.05,stop=tn.stop-tail/2,run=1-tail;
     const ramp=Math.min(2,stop/speed,(run-stop)/speed);
     const half=run/speed+ramp+4;
-    let time=(t+stop/speed+ramp/2-3)% (2*half);
+    // Reflect the second timetable around 5.5s for an opposing arrival at 4s.
+    const elapsed=tn.blue?11-t:t;
+    let time=THREE.MathUtils.euclideanModulo(elapsed+stop/speed+ramp/2-3,2*half);
     if(time>half)time=2*half-time;
     const relative=time-stop/speed-ramp/2;
     const d=relative<0?relative:Math.max(0,relative-4);
@@ -1567,8 +1589,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const layer=cameras.find(c=>c[0]===key)[2];
     if(!layers[layer])layerBox.children[layerDefs.findIndex(d=>d[0]===layer)].click();
     if(key==='rail'||key==='local'){
-      const service=trains.find(t=>key==='rail'?t.bullet:t.regional);
-      if(service&&!paused)service.started=simTime;
+      if(!paused)for(const service of trains){
+        if(key==='rail'?service.bullet:service.regional)service.started=simTime;
+      }
     }
     selectView(key);
   }
@@ -1597,7 +1620,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     let offset={city:[-25,23,30],air:[-13,12,19],ship:[-11,10,10],tel:[-10,9,12],dam:[14,15,22]}[active];
     if(active==='rail'||active==='local'){
       const scale=active==='rail'?1:.57;
-      offset=[(-railAxis.z*10-railAxis.x*4)*scale,4.3*scale,(railAxis.x*10-railAxis.z*4)*scale];
+      offset=[(-railAxis.z*10-railAxis.x*4)*scale,(active==='rail'?7.6:4.3)*scale,(railAxis.x*10-railAxis.z*4)*scale];
     }
     controls.target.copy(target);
     const zoom=active==='air'?clamp(flights[0].plane.scale.x,.36,1):1;
@@ -1641,7 +1664,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const head=tn.stop!=null?scheduledHead(tn,t-(tn.started||0),tail):tail+(1-tail)*(phase<1?phase:2-phase);
       for (let i = 0; i < tn.carsN; i++) {
         const u = clamp(head-i*tn.gap,0,1), p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
-        if((active==='local'?tn.regional:tn.bullet)&&i===Math.floor(tn.carsN/2)){
+        if((active==='local'?tn.regional:tn.bullet&&!tn.blue)&&i===Math.floor(tn.carsN/2)){
           railCenter.copy(p);railAxis.copy(tg);
         }
         mo.position.copy(p); if (tn.lane) { mo.position.x += -tg.z * tn.lane; mo.position.z += tg.x * tn.lane; }
