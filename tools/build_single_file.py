@@ -29,6 +29,7 @@ geomap = data_uri('assets/js/geomap3d.js', 'text/javascript')
 postfx = data_uri('assets/vendor/three/addons/postfx.js', 'text/javascript')
 hk = data_uri('assets/js/hirakhand3d.js', 'text/javascript')
 hkdem = data_uri('assets/data/hirakhand-dem.js', 'text/javascript')
+gis = {name[:-4]: data_uri('assets/models/gis/' + name, 'model/gltf-binary') for name in sorted(os.listdir(os.path.join(ROOT, 'assets/models/gis'))) if name.endswith('.glb')}
 marina = {name[:-4]: data_uri('assets/models/marina/' + name, 'model/gltf-binary')
           for name in sorted(os.listdir(os.path.join(ROOT, 'assets/models/marina'))) if name.endswith('.glb')}
 models = {name[:-4]: data_uri('assets/models/' + kind + '/' + name, 'model/gltf-binary')
@@ -44,7 +45,7 @@ out = (head + '<style>' + css + '</style>\n<script type="importmap">' + importma
        '<noscript>Open Koshal in your browser with JavaScript enabled.</noscript>\n'
        '<script>window.KoshalFiles=' + json.dumps(files) + ';window.KoshalOriginal=' + js_string(rd('story-original.html')) +
        ';window.KoshalModels=' + json.dumps(models) + ';window.KoshalNature=' + json.dumps(nature) +
-       ';window.KoshalMarina=' + json.dumps(marina) + ';window.KoshalPavilionURL=' + json.dumps(data_uri('assets/js/shell-pavilion-3d.js', 'text/javascript')) +
+       ';window.KoshalGIS=' + json.dumps(gis) + ';window.KoshalMarina=' + json.dumps(marina) + ';window.KoshalPavilionURL=' + json.dumps(data_uri('assets/js/shell-pavilion-3d.js', 'text/javascript')) +
        ';window.KoshalCircuitURL=' + json.dumps(data_uri('assets/js/hirakhand-circuit.js', 'text/javascript')) + ';window.KoshalProjectsURL=' + json.dumps(data_uri('assets/js/hirakhand-projects.js', 'text/javascript')) + ';window.KoshalCampusURL=' + json.dumps(data_uri('assets/js/campus3d.js', 'text/javascript')) + ';window.KoshalLandmarksURL=' + json.dumps(land) + ';window.KoshalGeomapURL=' + json.dumps(geomap) + ';window.KoshalHirakhandURL=' + json.dumps(hk) + ';window.KoshalHirakhandDEMURL=' + json.dumps(hkdem) + ';</script>\n'
        '<script>' + rd('assets/js/places-data.js') + '</script>\n<script>' + rd('assets/js/network-data.js') + '</script>\n<script>' + rd('assets/js/network.js') + '</script>\n<script>' + rd('assets/data/terrain-etopo.js') + '</script>\n<script>' + rd('assets/js/campuses.js') + '</script>\n<script>' + rd('assets/js/extras.js') + '</script>\n'
        '<script>' + app + '</script>\n</body>\n</html>\n')

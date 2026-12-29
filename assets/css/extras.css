@@ -580,3 +580,7 @@
  .gmStage .gmTools{right:5px;gap:4px}
  .gmStage .gmTools .gmTool{width:32px;height:32px}
 }
+@media(max-width:600px){
+ .gmViews button[data-view]{padding:8px 5px!important;font-size:.65rem}
+ .gmViews{gap:0}
+}

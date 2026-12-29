@@ -5,6 +5,7 @@
  * District shapes, rivers, towns and proposed routes come from the portal's own data.
  */
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 
@@ -20,6 +21,32 @@ const latToZ = lat => (LAT_C - lat) * KZ;
 const xToLon = x => x / KX + LON_C;
 const zToLat = z => LAT_C - z / KZ;
 
+// Hirakud shoreline, Natural Earth 1:10m lakes, generalized to ~200 m.
+const HIRAKUD=[
+  [83.99107,21.65678],[84.01785,21.62793],[84.03463,21.61615],[83.97664,21.56582],[83.94014,21.54668],
+  [83.91129,21.55463],[83.88981,21.54639],[83.86979,21.53432],[83.85537,21.51754],[83.84271,21.48192],
+  [83.82563,21.48134],[83.78825,21.49929],[83.74704,21.57200],[83.72055,21.60615],[83.68522,21.60291],
+  [83.67786,21.62175],[83.68611,21.62763],[83.69906,21.63058],[83.70583,21.64029],[83.69935,21.65619],
+  [83.67109,21.67885],[83.66491,21.69504],[83.57543,21.72595],[83.54010,21.70888],[83.53098,21.69652],
+  [83.52744,21.67473],[83.52008,21.66031],[83.48447,21.62528],[83.47299,21.60909],[83.45621,21.62999],
+  [83.39056,21.68150],[83.37702,21.68386],[83.34641,21.68121],[83.31432,21.68298],[83.29549,21.69858],
+  [83.39675,21.70093],[83.41088,21.69858],[83.42707,21.68916],[83.45856,21.66296],[83.47622,21.65766],
+  [83.48947,21.66325],[83.49919,21.67650],[83.50713,21.70211],[83.50566,21.73361],[83.47917,21.75392],
+  [83.49241,21.75951],[83.50684,21.75892],[83.51950,21.75392],[83.52744,21.74656],[83.54746,21.78129],
+  [83.55835,21.76834],[83.61104,21.76893],[83.63047,21.76010],[83.63695,21.76010],[83.64401,21.78100],
+  [83.65343,21.77629],[83.66432,21.76216],[83.67521,21.75392],[83.69464,21.75156],[83.71937,21.72595],
+  [83.73026,21.73184],[83.76765,21.72242],[83.76529,21.71506],[83.75352,21.70211],[83.75852,21.68415],
+  [83.77059,21.66090],[83.78442,21.64883],[83.79532,21.66443],[83.82946,21.63647],[83.83623,21.64382],
+  [83.81209,21.66355],[83.80886,21.67120],[83.81504,21.67679],[83.84977,21.69181],[83.85213,21.67444],
+  [83.86302,21.67267],[83.87214,21.68239],[83.87097,21.69858],[83.89834,21.68945],[83.90511,21.68504],
+  [83.90070,21.67444],[83.89746,21.63647],[83.88627,21.62852],[83.88186,21.61998],[83.88745,21.61615],
+  [83.90129,21.61468],[83.90511,21.60291],[83.92660,21.61380],[83.93514,21.61174],[83.93838,21.59938],
+  [83.94161,21.59820],[83.94691,21.60350],[83.94986,21.61468],[83.94485,21.63028],[83.95839,21.64589],
+  [83.95133,21.68150],[83.92542,21.74656],[83.90865,21.76481],[83.90511,21.77423],[83.91836,21.77717],
+  [83.93396,21.77511],[83.94691,21.76834],[83.95780,21.74008],[83.98430,21.72566],[83.99313,21.71271],
+  [84.01285,21.71712],[84.01933,21.70535],[84.01521,21.69298],[84.00343,21.69504],[83.98724,21.70623],
+  [83.98312,21.69740],[83.98018,21.66443],[83.99107,21.65678],
+].map(([lo,la])=>new THREE.Vector2(lonToX(lo),latToZ(la)));
 const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 
 /* ------------------------------------------------------------- elevation sources */
@@ -122,12 +149,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const source = h('div', { class: 'gmSource' });
   const card = h('div', { class: 'gmCard', hidden: true });
 
-  const layers = { districts: true, routes: true, rail: true, hwy: true, flights: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, campuses: false, contours: true };
+  const layers = { districts: true, monuments:true, routes: true, rail: true, hwy: true, flights: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, campuses: false, contours: true };
   const layerDefs = [
     ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'],
     ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['plan', T('Planned roads', 'ପ୍ରସ୍ତାବିତ୍ ରାସ୍ତା'), '#ffb25a'],
     ['hwy', T('Highways today', 'ଆଏଜ୍‌ର୍ ରାଜପଥ୍'), '#f2d36b'], ['railnet', T('Railways', 'ରେଲ୍ ଲାଇନ୍'), '#b9c2cc'],
     ['flights', T('Flights', 'ଉଡ଼ାନ୍'), '#ffdb92'], ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'], ['ferry', T('River cruises', 'ଡଙ୍ଗା ସେବା'), '#2fe3c8'],
+    ['monuments',T('Landmarks','କୀର୍ତ୍ତି') ,'#ffc672'],
     ['campuses', T('Campuses', 'କ୍ୟାମ୍ପସ୍'), '#69eadc'],
     ['towns', T('Towns', 'ସହର୍'), '#ffe3a0'], ['places', T('Places to visit', 'ଦେଖିବାର୍ ଜାଗା'), '#f2b84b'], ['contours', T('Contours', 'ଉଚ୍ଚତା ରେଖା'), '#cfd8d3']
   ];
@@ -303,6 +331,18 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     applyHeights();paint();
   }
+  const basin=new Float32Array(N);
+  const outline=new Path2D();
+  HIRAKUD.forEach(({x,y},i)=>i?outline.lineTo(x,y):outline.moveTo(x,y));
+  outline.closePath();
+  const maskCanvas=document.createElement('canvas');
+  maskCanvas.width=maskCanvas.height=stride;
+  const mask=maskCanvas.getContext('2d');
+  mask.translate(stride/2,stride/2);mask.scale(1/dx,1/dz);
+  mask.lineWidth=3.4;mask.lineJoin='round';mask.fill(outline);mask.stroke(outline);
+  const pixels=mask.getImageData(0,0,stride,stride).data;
+  for(let i=0;i<N;i++)basin[i]=pixels[i*4+3]>0?1:0;
+  const apron=blur(basin,5);
   let corridorReady=false;
   function applyHeights(){
     const soft=blur(elev,1), plain=blur(blur(soft,5),5);
@@ -319,7 +359,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     grade.set(blur(grade,3));
     for(let i=0;i<N;i++){
       const terrainY=Math.max(0,elev[i]*.38+soft[i]*.62)*KM*ex;
-      pos.setY(i,THREE.MathUtils.lerp(terrainY,grade[i],corridor[i]));
+      const bed=.19*ex;
+      const flat=Math.max(basin[i],apron[i]);
+      const y=THREE.MathUtils.lerp(terrainY,grade[i],corridor[i]);
+      grade[i]=THREE.MathUtils.lerp(grade[i],bed,flat);
+      pos.setY(i,THREE.MathUtils.lerp(y,bed,flat));
     }
     pos.needsUpdate=true;geo.attributes.elev.needsUpdate=true;
     geo.computeVertexNormals();geo.computeBoundingSphere();
@@ -339,6 +383,68 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   const sides=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:0x37635a,side:THREE.DoubleSide}));
   scene.add(sides);
+  const sites=PLACES.filter(p=>p.model);
+  const models=new Map(),loader=new GLTFLoader();
+  let released=false;
+  function releaseModels(){
+    released=true;
+    for(const mesh of models.values()){
+      mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose();
+    }
+  }
+  async function loadMini(id){
+    const src=window.KoshalGIS?.[id]||new URL('../models/gis/'+id+'.glb',import.meta.url).href;
+    const {scene}=await loader.loadAsync(src);
+    scene.updateMatrixWorld();
+    const original=scene.getObjectByProperty('isMesh',true),g=original.geometry;
+    // Expand normalized integer coordinates before applying the glTF node transform.
+    const a=g.attributes.position,xyz=new Float32Array(a.count*3);
+    for(let i=0;i<a.count;i++)new THREE.Vector3().fromBufferAttribute(a,i).toArray(xyz,i*3);
+    g.setAttribute('position',new THREE.BufferAttribute(xyz,3));
+    g.deleteAttribute('normal');g.applyMatrix4(original.matrixWorld);g.computeVertexNormals();
+    g.computeBoundingBox();
+    const center=g.boundingBox.getCenter(new THREE.Vector3());
+    g.translate(-center.x,-g.boundingBox.min.y,-center.z);
+    original.material.metalness=.06;original.material.roughness=.68;
+    const mesh=new THREE.Mesh(g,original.material);
+    mesh.userData.shared=true;mesh.castShadow=true;mesh.receiveShadow=true;
+    models.set(id,mesh);
+    if(released)releaseModels();
+  }
+  const loaded=Promise.all(['bullet','passenger','indralath',...sites.map(p=>p.model)].map(id=>
+    loadMini(id).catch(e=>console.warn('Map model unavailable',id,e))));
+  function installModels(group){
+    loaded.then(()=>{
+      if(released||groups.monuments!==group)return;
+      for(const p of sites){
+        const x=lonToX(p.lon),z=latToZ(p.lat),dam=p.model==='hirakud';
+        const ids=p.model==='yogini'?['yogini','indralath']:[p.model];
+        for(const id of ids){
+          if(!models.has(id))continue;
+          const m=models.get(id).clone(),size=m.geometry.boundingBox.getSize(new THREE.Vector3());
+          m.name=id;m.scale.setScalar((dam?6:ids.length>1?1.85:3.4)/Math.max(size.x,size.y,size.z));
+          m.position.set(x+(ids.length>1?(id==='yogini'?-1:1):0),dam ? .19*ex+.30 : yAt(p.lon,p.lat),z);
+          if(dam)m.rotation.y=.86;
+          m.userData.place=id==='indralath'?{...p,model:id,name:'Indralath brick temple'}:p;
+          pickables.push(m);group.add(m);
+        }
+      }
+      for(const tn of trains){
+        if(tn.flat||!models.has('passenger')||!models.has('bullet'))continue;
+        tn.models=[];
+        for(let i=0;i<tn.carsN;i++){
+          const cab=tn.bullet&&(i===0||i===tn.carsN-1);
+          const m=models.get(cab?'bullet':'passenger').clone();
+          const size=m.geometry.boundingBox.getSize(new THREE.Vector3());
+          m.scale.set((tn.bullet?.39:.17)/size.x,(tn.bullet?.44:.2)/size.y,(tn.bullet?1.01:.44)/size.z);
+          m.name=cab?'Bullet cab':'Passenger carriage';
+          tn.m.parent.add(m);tn.models.push(m);
+        }
+        tn.m.visible=tn.stripe.visible=false;
+      }
+    });
+  }
+
   const occupied=[];
   const supportJobs=[];
   // Shared bridge approaches preserve separation between all five deck levels.
@@ -432,7 +538,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   const FERRY = ferryRoutes();
   if(FERRY){
-    distanceField(RIVERS[0],channel,28);
+    for(const river of RIVERS)distanceField(river,channel,28);
     distanceField(FERRY.canal,canalDistance,12);
   }
   const flights=[],cruises=[],flow={value:0};
@@ -471,23 +577,30 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   function buildFlights(group){
     const ports=new Map(NET_ITEMS.filter(it=>it.kind==='air'&&it.ll).map(it=>[it.id.slice(2),it]));
-    const point=it=>new THREE.Vector3(lonToX(it.ll[0]),yAt(...it.ll)+lift()+.25,latToZ(it.ll[1]));
+    const point=it=>new THREE.Vector3(lonToX(it.ll[0]),yAt(...it.ll)+lift()+.12+.13,latToZ(it.ll[1]));
+    function runway(it,direction){
+      const angle=(it.hdg??(30+(it.id.charCodeAt(2)%5)*25))*Math.PI/180;
+      const axis=new THREE.Vector3(Math.sin(angle),0,-Math.cos(angle));
+      return axis.multiplyScalar(axis.dot(direction)<0?-1:1);
+    }
     for(const [from,to,phase] of [['hk','jrg',.26],['jrg','rkl',.59],['utk','hk',.72],['gtm','jmd',.42],['rkl','utk',.16]]){
       if(!ports.has(from)||!ports.has(to))continue;
       const a=point(ports.get(from)),b=point(ports.get(to)),length=a.distanceTo(b);
-      const side=new THREE.Vector3(a.z-b.z,0,b.x-a.x).normalize();
-      const route=[];
-      for(let i=0;i<=100;i++){
-        const t=i/100,w=Math.sin(Math.PI*t);
-        const p=a.clone().lerp(b,t).addScaledVector(side,length*.11*w);
-        p.y+=w*(14+ex*.6+length*.035);
+      const dir=b.clone().sub(a),start=runway(ports.get(from),dir),end=runway(ports.get(to),dir);
+      const route=[a.clone().addScaledVector(start,-.8),a.clone(),a.clone().addScaledVector(start,.8)];
+      const path=new THREE.CubicBezierCurve3(route[2],a.clone().addScaledVector(start,length*.29),
+        b.clone().addScaledVector(end,-length*.29),b.clone().addScaledVector(end,-.8));
+      for(let i=1;i<=100;i++){
+        const u=i/100,p=path.getPoint(u);
+        p.y+=Math.sin(Math.PI*u)*(14+ex*.6+length*.035)*Math.min(1,Math.min(u,1-u)*14);
         route.push(p);
       }
+      route.push(b.clone(),b.clone().addScaledVector(end,.8));
       const plane=airliner();plane.name=from+' – '+to;group.add(plane);
       const guide=new THREE.Line(new THREE.BufferGeometry().setFromPoints(route),
         new THREE.LineDashedMaterial({color:0xffebbd,dashSize:1.3,gapSize:1.1,opacity:.56,transparent:true,depthWrite:false}));
       guide.computeLineDistances();group.add(guide);
-      flights.push({plane,route:new THREE.CatmullRomCurve3(route),phase,duration:10+length/7});
+      flights.push({plane,route:new THREE.CatmullRomCurve3(route),phase,duration:16+length/7});
     }
   }
   function cruiseShip(){
@@ -518,7 +631,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       if(districtAt(xToLon(x),zToLat(z))<0)continue;
       for(let j=0;j<25&&i<m.count;j++){
         const a=x+(random()-.5)*7,b=z+(random()-.5)*7;
-        if(heightAt(a,b,corridor)>.93)continue;
+        if(heightAt(a,b,basin)>.02||heightAt(a,b,corridor)>.93)continue;
         const r=.16+.39*random();
         o.position.set(a,heightAt(a,b)+r*.48,b);o.scale.set(r,r*(1+random()),r);
         o.rotation.y=random()*6;o.updateMatrix();m.setMatrixAt(i,o.matrix);
@@ -539,7 +652,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
         const d=Math.hypot(i,j)/r;if(d>1||random()>.9)continue;
         const x=cx+i*.94,z=cz+j*.94;
-        if(occupied.some(({points,radius})=>points.some(p=>Math.abs(p.x-x)<radius&&Math.abs(p.z-z)<radius)))continue;
+        if(heightAt(x,z,basin)>.02||occupied.some(({points,radius})=>points.some(p=>Math.abs(p.x-x)<radius&&Math.abs(p.z-z)<radius)))continue;
         const H=.52+(1.24-d)*random()**1.5*(r===11?7:3.3),y=heightAt(x,z);
         const w=.43+random()*.28,l=.43+random()*.26;
         o.position.set(x,y+H/2-.16,z);o.scale.set(w,H+.32,l);o.updateMatrix();
@@ -561,10 +674,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
 
   function buildWater(G){
     const rivers=G('rivers');
+    const lake=new THREE.ExtrudeGeometry(new THREE.Shape(HIRAKUD),{depth:.45,bevelEnabled:false}).rotateX(Math.PI/2);
+    const reservoir=new THREE.Mesh(lake,new THREE.MeshStandardMaterial({color:0x158ca9,roughness:.48,side:THREE.DoubleSide}));
+    reservoir.position.y=.19*ex+.31;
+    reservoir.name='Hirakud Reservoir';
+    rivers.add(reservoir);
     RIVERS.forEach((ll,i)=>{
       const pts=deckPath(ll,.2);
-      rivers.add(ribbon(pts,i?1.8:4.6,0x18668a));
-      const water=ribbon(pts.map(p=>p.clone().add(new THREE.Vector3(0,.025,0))),i?1.25:3.85,0x2397ad);
+      rivers.add(ribbon(pts,i?3.8:4.6,0x18668a));
+      const water=ribbon(pts.map(p=>p.clone().add(new THREE.Vector3(0,.025,0))),i?3.32:3.85,0x2397ad);
       water.material.onBeforeCompile=shader=>{
         shader.uniforms.flow=flow;
         shader.vertexShader='varying vec2 riverXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',
@@ -578,6 +696,16 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         `);
       };
       rivers.add(water);
+      if(i===1){
+        const ferry=G('ferry'),river=new THREE.CatmullRomCurve3(pts);
+        river.arcLengthDivisions=pts.length*2;
+        for(const phase of [.18,1.22]){
+          const ship=cruiseShip();ship.scale.setScalar(.64);ferry.add(ship);
+          cruises.push({ship,river,phase,tel:true});
+        }
+        // The Sonepur jetty is shared with the Mahanadi service.
+        for(const stop of [ll[0],ll[2]])ferry.add(jetty(stop));
+      }
       if(i||!FERRY)return;
       const g=G('ferry');
       const canal=deckPath(FERRY.canal,.22);
@@ -595,11 +723,17 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function moveFleet(time){
     const far=active==='map'?clamp(camera.position.distanceTo(controls.target)/150,1,2.95):1;
     for(const {plane,route,phase,duration} of flights){
-      const cycle=time/duration+phase,k=cycle%2,dir=k<1?1:-1,u=Math.min(1,k<1?k:2-k);
+      const k=(time/duration+phase)%2,dir=k<1?1:-1,f=k%1;
+      // Slow runway rolls, followed by a stop and turn before the return flight.
+      const roll=1.6/route.getLength(),leg=f<.1?roll*f/.1:f<.8?roll+(1-2*roll)*(f-.1)/.7:
+        1-roll+roll*(1-(1-clamp((f-.8)/.12,0,1))**2);
+      const u=dir>0?leg:1-leg;
       const p=route.getPointAt(u),tangent=route.getTangentAt(u).multiplyScalar(dir);
       plane.position.copy(p);plane.lookAt(p.clone().add(tangent));
-      plane.rotateZ(.16*Math.sin(Math.PI*u)*dir);
-      plane.scale.setScalar(.34+(far-.34)*Math.min(1,Math.min(u,1-u)*9));
+      plane.rotateY(Math.PI*THREE.MathUtils.smoothstep(f,.92,1));
+      const air=THREE.MathUtils.smoothstep(Math.min(leg,1-leg),roll,.12);
+      plane.rotateZ(.12*Math.sin(Math.PI*u)*dir*air);
+      plane.scale.setScalar(.32+(far-.32)*air);
     }
     for(const {ship,river,phase} of cruises){
       const k=(time*2.6/river.getLength()+phase)%2,dir=k<1?1:-1;
@@ -627,6 +761,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   function buildOverlays() {
     overlay.traverse(o=>{
+      if(o.userData.shared)return;
       o.geometry?.dispose();
       if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());
       else o.material?.dispose();
@@ -698,6 +833,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     for(const build of supportJobs)build(blocked);
     supportJobs.length=0;
+    const landmarks=G('monuments');
+    for(const p of sites)occupied.push({points:[{x:lonToX(p.lon),z:latToZ(p.lat)}],radius:2.4});
+    installModels(landmarks);
     buildCity(G('towns'));
     addWoodland();
     overlay.traverse(o=>{
@@ -1075,7 +1213,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for(const [key,g] of Object.entries(groups)){
       g.visible=!!layers[key];
       if(active!=='map'&&key==='districts')g.visible=false;
-      if(active==='ship')g.visible=['ferry','towns','rivers'].includes(key);
+      if(active==='ship'||active==='tel')g.visible=['ferry','towns','rivers','monuments'].includes(key);
+      if(active==='dam')g.visible=['monuments','rivers','ferry'].includes(key);
     }
     uniforms.uContour.value = layers.contours ? 1 : 0;
     labels.classList.toggle('gmNoCampuses', !layers.campuses);
@@ -1095,14 +1234,18 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const ll = nodeLL(name); if (!ll) return; const cap = name === 'Hirakhand City';
     addLabel(ll[0], ll[1], h('div', { class: 'gmLab gmLabTown' + (cap ? ' gmCap' : '') }, h('i'), name + (AIR.includes(name) ? ' ✈' : '')), 1.5);
   });
+  addLabel(83.74,21.64,h('button',{type:'button',class:'gmLab gmLabHub gmLabFerry',onclick:()=>follow('dam')},
+    h('i',{text:'≈'}),h('span',{text:T('Hirakud Reservoir','ହୀରାକୁଦ୍ ଜଳଭଣ୍ଡାର୍')})),2);
   if (FERRY) {
     const info = [
+      { ll: RIVERS[1][0], name:T('Kalahandi to Sonepur via the Tel','କଳାହାଣ୍ଡି ନୁ ସୋନପୁର୍'), short:'Tel · Kalahandi',tel:true },
       { ll: FERRY.HK, name: T('Hirakhand ferry ghat', 'ହୀରାଖଣ୍ଡ ଡଙ୍ଗା ଘାଟ୍'), short: T('Ferry ghat', 'ଡଙ୍ଗା ଘାଟ୍') },
       { ll: FERRY.SB.ll, name: T('Sambalpur ferry jetty', 'ସମ୍ବଲପୁର୍ ଡଙ୍ଗା ଘାଟ୍'), short: T('Sambalpur ferry', 'ସମ୍ବଲପୁର୍ ଡଙ୍ଗା') },
       { ll: FERRY.SN.ll, name: T('Sonepur ferry jetty', 'ସୋନପୁର୍ ଡଙ୍ଗା ଘାଟ୍'), short: T('Sonepur ferry', 'ସୋନପୁର୍ ଡଙ୍ଗା') }];
     info.forEach(f => addLabel(f.ll[0], f.ll[1], h('button', { type: 'button', class: 'gmLab gmLabHub gmLabFerry', onclick: () => showFerry(f) }, h('i', { text: '⛴' }), h('span', { text: f.short })), 2.4));
   }
   function showFerry(f) {
+    if(f.tel){follow("tel");return;}
     card.hidden = false; card.innerHTML = '';
     card.append(h('button', { type: 'button', class: 'gmClose', 'aria-label': 'Close', onclick: () => { card.hidden = true; } }, '×'),
       h('small', { text: T('River ferry', 'ଡଙ୍ଗା ସେବା') }), h('h3', { text: f.name }),
@@ -1183,6 +1326,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     ray.setFromCamera(mouse, camera);
     const vis = pickables.filter(m => { for (let o = m; o; o = o.parent) if (!o.visible) return false; return true; });
     const pick = ray.intersectObjects(vis, false)[0], hit = ray.intersectObject(terrain)[0];
+    if(pick?.object.userData.place){showPlace(pick.object.userData.place);return;}
     if (pick && (!hit || pick.distance < hit.distance + 2)) { showItem(pick.object.userData.item); return; }
     if (!hit) return;
     const d = districtAt(xToLon(hit.point.x), zToLat(hit.point.z)); if (d >= 0) focusDistrict(d);
@@ -1209,9 +1353,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       h('small', { text: ((CATS[p.cat] || {}).en || '') }), h('h3', { text: p.name }), h('p', { class: 'gmOr', lang: 'spv', text: p.or }),
       h('p', { text: p.blurb.split('. ').slice(0, 2).join('. ').replace(/\.?$/, '.') }),
       h('dl', null, h('div', null, h('dt', { text: T('Elevation', 'ଉଚ୍ଚତା') }), h('dd', { text: '≈ ' + fmt(Math.max(0, sample(p.lon, p.lat))) + ' m' })), h('div', null, h('dt', { text: T('Best time', 'ଭଲ୍ ସମିଆ') }), h('dd', { text: p.best || '—' }))),
+      p.approx&&p.id==='ranipur-jharial'?h('p', {text:T('Approximate atlas location shared by the Ranipur-Jharial temples.','ଆନୁମାନିକ ଠିକଣା') }):null,
       h('a', { class: 'gmLink', href: '#/places?place=' + p.id }, T('Open in the places atlas →', 'ନକ୍ସାନେ ଦେଖୁନ୍ →')),
       p.model ? h('a', { class: 'gmLink', href: '#/landmarks?model=' + p.model }, T('See the 3D model →', '3D ନେ ଦେଖୁନ୍ →')) : null);
-    flyTo(lonToX(p.lon), yAt(p.lon, p.lat), latToZ(p.lat), 120, null, true);
+    flyTo(lonToX(p.lon), yAt(p.lon, p.lat), latToZ(p.lat), p.model?21:120, null, true);
   }
 
   /* camera motion */
@@ -1256,7 +1401,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const cameras=[
     ['map',T('Map','ନକ୍ସା')],['city',T('City','ସହର୍'),'routes'],
     ['rail',T('Train','ରେଲ୍'),'rail'],['air',T('Flight','ଉଡ଼ାନ୍'),'flights'],
-    ['ship',T('Cruise','ଡଙ୍ଗା'),'ferry']
+    ['ship',T('Cruise','ଡଙ୍ଗା'),'ferry'],['tel','Tel','ferry'],['dam',T('Dam','ବନ୍ଧ'),'monuments']
   ];
   let active='map',paused=false,simTime=0;
   const railCenter=new THREE.Vector3();
@@ -1293,12 +1438,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const current=cameras.find(c=>c[0]===active);
     if(!layers[current[2]]){flyHome();return;}
     const city=nodeLL('Hirakhand City');
-    const target=active==='city'&&city?new THREE.Vector3(lonToX(city[0]),yAt(...city)+1.8,latToZ(city[1])):
+    const dam=sites.find(p=>p.model==='hirakud');
+    const target=active==='dam'&&dam?new THREE.Vector3(lonToX(dam.lon),.19*ex,latToZ(dam.lat)):
+      active==='tel'?cruises.find(c=>c.tel)?.ship.position:active==='city'&&city?new THREE.Vector3(lonToX(city[0]),yAt(...city)+1.8,latToZ(city[1])):
       active==='air'?flights[0]?.plane.position:active==='rail'?railCenter:cruises[0]?.ship.position;
     if(!target){flyHome();return;}
-    const offset={city:[-25,23,30],rail:[-13,8,11],air:[-13,12,19],ship:[-11,10,10]}[active];
+    const offset={city:[-25,23,30],rail:[-13,8,11],air:[-13,12,19],ship:[-11,10,10],tel:[-10,9,12],dam:[14,15,22]}[active];
     controls.target.copy(target);
-    camera.position.set(...offset).multiplyScalar(camera.aspect<1?1.3:1).add(target);
+    const zoom=active==='air'?clamp(flights[0].plane.scale.x,.36,1):1;
+    camera.position.set(...offset).multiplyScalar(zoom*(camera.aspect<1?1.3:1)).add(target);
     camera.position.y=Math.max(camera.position.y,heightAt(camera.position.x,camera.position.z)+3);
     camera.lookAt(target);
     sun.target.position.copy(target);sun.position.copy(target).add(lightDir);
@@ -1340,6 +1488,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         const u = clamp(head-i*tn.gap,0,1), p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
         if(tn.bullet&&i===3)railCenter.copy(p);
         mo.position.copy(p); if (tn.lane) { mo.position.x += -tg.z * tn.lane; mo.position.z += tg.x * tn.lane; }
+        if(tn.models){
+          const car=tn.models[i];
+          car.position.copy(mo.position);
+          car.lookAt(car.position.clone().add(tg));
+          if(i===tn.carsN-1&&tn.bullet)car.rotateY(Math.PI);
+          continue;
+        }
         if (tn.flat) { mo.position.y += 0.08; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix); mo.position.y += 0.075; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix); continue; }
         mo.position.y += tn.bullet ? .22 : .1; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.rotateX(Math.PI / 2); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix);
         mo.rotateX(-Math.PI / 2); mo.position.y -= 0.02; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix);
@@ -1384,7 +1539,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   } else loading.remove();
 
   return {
-    destroy() { alive = false; clearTimeout(exTimer); cancelAnimationFrame(raf); clearInterval(touring); ro.disconnect(); io.disconnect(); controls.dispose(); geo.dispose(); sun.shadow.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); root.innerHTML = ''; },
+    destroy() { alive = false;releaseModels(); clearTimeout(exTimer); cancelAnimationFrame(raf); clearInterval(touring); ro.disconnect(); io.disconnect(); controls.dispose(); geo.dispose(); sun.shadow.dispose(); renderer.dispose(); renderer.forceContextLoss && renderer.forceContextLoss(); root.innerHTML = ''; },
     focusLayer(name) {
       layers.flights=['all','plan','flights','hubs'].includes(name);
       layers.campuses = name === 'campuses';
