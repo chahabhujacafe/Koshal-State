@@ -882,7 +882,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const list = window.KoshalNetResolve(NODES);
     EXP.forEach(([name, stops, note]) => list.push({ id: 'grid-' + name, kind: 'xway', status: 'plan', lanes: 6, name: name + ' expressway', note, grid: true, phase: (window.KoshalNet.gridPhase || {})[name] }));
     if (BULLET.length) list.push({ id: 'bullet', kind: 'bullet', status: 'plan', name: 'Koshal bullet train', grid: true, phase: window.KoshalNet.bulletPhase, note: 'High-speed line from Bhawanipatna to Sundargarh through Hirakhand City, on a viaduct.' });
-    list.push({id:'western',kind:'bullet',status:'plan',name:'Nuapada–Sundargarh bullet train',grid:true,note:'Proposed corridor via Padampur, Hirakhand Central, Sonepur, Boudh and Athmallik.'});
+    list.push({id:'western',kind:'bullet',status:'plan',name:'Nuapada–Rourkela bullet train',grid:true,note:'Proposed corridor via Padampur, Hirakhand Central, Sonepur, Boudh, Athmallik and Deogarh.'});
     return list;
   })();
   const NET_TRAFFIC = new Set(['biju', 'nh53', 'nh26', 'nh55', 'nh49', 'nh57', 'tel-valley', 'hirakud-bridge', 'east-spine', 'south-lateral', 'hk-ring', 'sbp-ring']);
@@ -1276,9 +1276,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     Sambalpur:[83.96033,21.48305],Jharsuguda:[84.018,21.863],
     Nuapada:[82.562564,20.809717],Padampur:[83.067,20.998],
     Sonepur:[83.915,20.833],Boudh:[84.32,20.84],Athmallik:[84.54,20.72],
-    Sundargarh:[84.033,22.116]
+    Sundargarh:[84.033,22.116],Deogarh:[84.735,21.54],Rourkela:[84.863132,22.22844]
   };
-  const western=['Nuapada','Padampur','Hirakhand City','Sonepur','Boudh','Athmallik','Sundargarh'];
+  const western=['Nuapada','Padampur','Hirakhand City','Sonepur','Boudh','Athmallik','Deogarh','Rourkela'];
   function linePlan(names,second,hub){
     const points=names.map(name=>{
       const [lo,la]=stationCoords[name]||nodeLL(name);
@@ -1373,7 +1373,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const d=dt<ramp?dt*dt/(2*ramp):dt<duration-ramp?dt-ramp/2:
       duration-ramp-(duration-dt)**2/(2*ramp);
     if(tn.view===active&&!tn.blue&&!stops.hidden){
-      const name=dt>duration/2?sequence[(sequence.indexOf(call)+1)%sequence.length].name:call.name;
+      const name=dt>duration/2||duration-dt<=4.01?sequence[(sequence.indexOf(call)+1)%sequence.length].name:call.name;
       if(stops.value!==name)stops.value=name;
     }
     return (s+Math.sign(next-s)*speed*d)/length+tail/2;
@@ -1431,7 +1431,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const width=hub?2.35:1.22;
     box(0,-.18,0,width*2,.3,hub?16:9.65,steel);
     const platforms=hub?[-2.14,-.78,.78,2.14]:[-.9,.9];
-    const large=['Titlagarh','Jharsuguda','Sambalpur','Sundargarh'].includes(site.name);
+    const large=['Titlagarh','Jharsuguda','Sambalpur','Sundargarh','Rourkela'].includes(site.name);
     for(const x of platforms){
       box(x,.02,0,.39,.12,hub?15.75:9.5,0xd4c9b2);
       for(const s of [-1,1])box(x+s*.17,.087,0,.024,.014,hub?15.75:9.5,gold);
