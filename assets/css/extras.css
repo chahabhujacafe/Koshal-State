@@ -584,3 +584,11 @@
  .gmViews button[data-view]{padding:8px 5px!important;font-size:.65rem}
  .gmViews{gap:0}
 }
+/* Keep the map clear until the layers control is opened. */
+.gmStage:not(.gmExpanded) .gmPanel,.gmTracking .gmPanel,.gmTracking .gmTools button:last-child{display:none}
+.gmStage:not(.gmExpanded) .gmViews{left:50%}
+.gmStage .gmViews{overflow-x:auto;scrollbar-width:thin}
+@media(max-width:900px){
+ .gmExpanded .gmPanel{position:absolute;top:60px;left:8px;width:min(280px,calc(100% - 64px));max-height:calc(100% - 76px);border-radius:16px;z-index:2}
+ .gmStage .gmViews button[data-view]{padding-inline:4px!important}
+}

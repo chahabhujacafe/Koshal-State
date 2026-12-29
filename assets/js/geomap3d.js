@@ -186,6 +186,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   const compass = h('div', { class: 'gmCompass', title: 'North' }); compass.innerHTML = '<svg viewBox="0 0 40 40" width="40" height="40"><circle cx="20" cy="20" r="18" fill="rgba(6,30,28,.65)" stroke="rgba(255,255,255,.35)"/><path d="M20 6l5 14h-10z" fill="#ff7a45"/><path d="M20 34l-5-14h10z" fill="#e9efe9"/><text x="20" y="5" font-size="0" /></svg>';
   const stage = h('div', { class: 'gmStage' }, canvas, labels, panel, tools, compass, card, readout, source, loading);
+  const legend=tool('M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',T('Layers and labels','ସ୍ତର'),b=>{
+    const expanded=stage.classList.toggle('gmExpanded');
+    b.setAttribute('aria-expanded',String(expanded));
+  });
+  legend.setAttribute('aria-expanded','false');tools.appendChild(legend);
   root.appendChild(stage);
   root.appendChild(h('p', { class: 'gmNote' }, T('Simulated traffic, flights and river cruises illustrate the network. Heights, vehicles and route widths are exaggerated. Elevation readings use the original terrain data. Today’s highways, railways and airports are drawn between the towns they pass, so positions are approximate. Proposed roads, rail lines, airports and hubs come from the portal’s roads and rail plan; alignments are illustrative. Tap a road or line for its details.',
     'ଉଚ୍ଚତା ବଢ଼ାଇ ଦେଖାହେଇଛେ। ରାସ୍ତା ଆର୍ ରେଲ୍ ପ୍ରସ୍ତାବ୍ ଲାଗି।')));
@@ -430,16 +435,16 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         }
       }
       for(const tn of trains){
-        if(tn.flat||!models.has('passenger')||!models.has('bullet'))continue;
-        tn.models=[];
-        for(let i=0;i<tn.carsN;i++){
-          const cab=tn.bullet&&(i===0||i===tn.carsN-1);
-          const m=models.get(cab?'bullet':'passenger').clone();
-          const size=m.geometry.boundingBox.getSize(new THREE.Vector3());
-          m.scale.set((tn.bullet?.39:.17)/size.x,(tn.bullet?.44:.2)/size.y,(tn.bullet?1.01:.44)/size.z);
-          m.name=cab?'Bullet cab':'Passenger carriage';
-          tn.m.parent.add(m);tn.models.push(m);
-        }
+        const id=tn.bullet?'bullet':'passenger';
+        if(tn.flat||!models.has(id))continue;
+        const size=models.get(id).geometry.boundingBox.getSize(new THREE.Vector3());
+        const scale=tn.bullet?new THREE.Vector3(.39,.44,1.01):new THREE.Vector3(.17,.2,.44);
+        tn.models=[0,1].map(()=>{
+          const cab=models.get(id).clone();
+          cab.scale.copy(scale).divide(size);tn.m.parent.add(cab);return cab;
+        });
+        tn.body=coaches(tn.bullet,tn.carsN-2);
+        tn.m.parent.add(tn.body);tn.scale=scale;
         tn.m.visible=tn.stripe.visible=false;
       }
     });
@@ -808,10 +813,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const bl = BULLET.map(nodeLL).filter(Boolean);
     if (bl.length > 1) {
       const pts = deckPath(bl, 4.45, 2.5);
+      const station=stationSite(pts,true);
       gT.add(tagPick(roadStrip(pts, 1.25, railTex(), 6), NET_ITEMS.find(x => x.id === 'bullet')));
       gT.add(skirts(pts, 1.25, 0.32, 0xd9d4ca));
       gT.add(piers(pts, 2.6, 0xcfcac0, 0.22));
       addTrain(gT, pts);
+      centralStation(gT,trains.at(-1),station);
     }
     buildNetwork(G);
     // Nearby road samples only. Checking both feet keeps the wider frames
@@ -937,11 +944,17 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const isRail=S.group==='railnet';
       const level=isRail ? 3.42 : S.group==='plan' ? 1.58 : .83;
       const pts=deckPath(it.pts,level);
+      const station=it.id==='rp-hk'?stationSite(pts,false):null;
       grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
       grp.add(skirts(pts,S.w,.21,S.bank));
       grp.add(piers(pts,2.4,0xbcbcb3,isRail ? .12 : .15));
       if(NET_TRAFFIC.has(it.id)||it.kind==='ring')addTraffic(grp,pts,S.w,it.ring?2.5:9);
-      if (NET_TRAINS[it.id]) addFreight(grp, pts, NET_TRAINS[it.id]);
+      if (NET_TRAINS[it.id]){
+        addFreight(grp,pts,NET_TRAINS[it.id]);
+        const train=trains.at(-1);
+        train.lane=it.tracks>=2?(train.flat?-1:1)*S.w/4:0;
+        if(station){train.regional=true;centralStation(grp,train,station);}
+      }
       if (it.kind === 'rail' && it.status !== 'build') addCatenary(grp, pts, S.w);
     });
     // airports, logistics parks, helipads
@@ -1200,6 +1213,135 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     cars.frustumCulled=trucks.frustumCulled=false;
     group.add(cars, trucks); traffic.push({curve,list,cars,trucks});
   }
+  // Both uploads are driving cabs. Build a continuous window band and matching
+  // livery on the intermediate cars, using one instanced mesh per service.
+  function coaches(fast,count){
+    const map=canvasTex(fast?'expressCoach':'localCoach',512,160,g=>{
+      g.fillStyle=fast?'#263341':'#e7e3dc';g.fillRect(0,0,512,160);
+      g.fillStyle=fast?'#101925':'#ac2833';g.fillRect(0,36,512,60);
+      g.fillStyle=fast?'#ff642f':'#bb2630';g.fillRect(0,102,512,fast?6:13);
+      g.fillStyle='#15202a';g.fillRect(0,135,512,25);
+      for(let x=63;x<450;x+=43){
+        const glass=g.createLinearGradient(0,42,0,86);
+        glass.addColorStop(0,fast?'#a1c5db':'#476378');glass.addColorStop(1,'#162536');
+        g.fillStyle=glass;g.beginPath();g.roundRect(x,43,34,40,6);g.fill();
+      }
+      for(const x of [12,462]){
+        g.fillStyle=fast?'#475563':'#a52330';g.fillRect(x,26,38,106);
+        g.fillStyle='#102332';g.fillRect(x+5,41,28,44);
+      }
+    },false);
+    const body=new THREE.BoxGeometry(.96,.93,.97,1,10,1);
+    const {position,uv}=body.attributes;
+    for(let i=0;i<position.count;i++){
+      const y=position.getY(i);
+      position.setX(i,position.getX(i)*(1-Math.max(0,Math.abs(y)-.31)**2*7));
+      if(i>=44)uv.setXY(i,.5,y>0?.95:.03);
+    }
+    body.translate(0,.5,0);body.computeVertexNormals();
+    const cars=new THREE.InstancedMesh(body,new THREE.MeshStandardMaterial({map,roughness:.42,metalness:.18}),count);
+    cars.castShadow=cars.receiveShadow=true;cars.frustumCulled=false;
+    return cars;
+  }
+
+  // Reserve a level, straight platform through the nearest part of the city link.
+  function stationSite(pts,fast){
+    const [lo,la]=nodeLL('Hirakhand City'),x=lonToX(lo),z=latToZ(la);
+    const dist=p=>Math.hypot(p.x-x,p.z-z);
+    let i=pts.reduce((a,p,k)=>dist(p)<dist(pts[a])?k:a,0);
+    // Place the lower platforms on the approach, clear of the crossing viaduct.
+    if(!fast)i=Math.max(6,i-11);
+    const center=pts[i].clone(),half=fast?4.8:2.8;
+    const axis=pts[Math.min(i+5,pts.length-1)].clone().sub(pts[Math.max(i-5,0)]);
+    axis.y=0;axis.normalize();
+    for(const p of pts){
+      const delta=p.clone().sub(center),d=delta.length();
+      if(d<half+4)p.lerp(center.clone().addScaledVector(axis,delta.dot(axis)),1-THREE.MathUtils.smoothstep(d,half,half+4));
+    }
+    occupied.push({points:pts.filter(p=>p.distanceTo(center)<half+1),radius:fast?3.3:2});
+    return {center,axis};
+  }
+
+  function centralStation(group,tn,site){
+    const fast=!!tn.bullet,root=new THREE.Group();
+    root.position.copy(site.center);root.rotation.y=Math.atan2(site.axis.x,site.axis.z);
+    if(!fast)root.scale.set(.63,.59,.56);
+    root.name=fast?'Hirakhand Central':'Hirakhand City · regional platforms';
+    group.add(root);
+    const mats=new Map();
+    function piece(geo,color,x,y,z){
+      if(!mats.has(color))mats.set(color,new THREE.MeshStandardMaterial({color,roughness:.52}));
+      const m=new THREE.Mesh(geo,mats.get(color));
+      m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;root.add(m);return m;
+    }
+    const box=(x,y,z,w,h,l,c)=>piece(new THREE.BoxGeometry(w,h,l),c,x,y,z);
+    const ivory=0xfff5db,steel=0x244352,glass=0x36829b,gold=0xffae42;
+    // Local -X is the occupied track. Keep the platform edge and train visible.
+    box(.72,-.16,0,3.98,.27,9.25,steel);
+    for(const s of [-1,1]){
+      box(s*.94,.025,0,.72,.13,9.2,ivory);
+      box(s*.635,.098,0,.045,.016,9.1,gold);
+      box(s*1.13,.86,0,.06,.08,9.14,steel);
+      for(let j=-4;j<=4;j++)box(s*1.13,.47,j,.045,.76,.045,steel);
+    }
+    box(1.94,.04,0,1.52,.12,9.2,ivory);
+    box(1.94,.5,0,1.27,.81,7.96,glass);
+    for(let j=-8;j<=8;j++)box(1.28,.5,j*.49,.06,.83,.045,ivory);
+    // Folded white roofs with turquoise lanterns, echoing the city concourse.
+    for(let j=-4;j<=4;j++){
+      const z=j*1.01;
+      for(const x of [-.99,.98,1.99]){
+        const h=x>1?.52:.26,base=x>1?.9:.88;
+        const roof=piece(new THREE.ConeGeometry(.72,h,4),ivory,x,base+h/2,z);
+        roof.rotation.y=Math.PI/4;
+        const light=piece(new THREE.ConeGeometry(.35,h*.55,4),0x37a7bc,x,base+h*.82,z);
+        light.rotation.y=Math.PI/4;
+      }
+    }
+    const sign=canvasTex('stationSign',1024,112,g=>{
+      g.fillStyle='#092837';g.fillRect(0,0,1024,112);
+      g.fillStyle='#ffcb68';g.fillRect(0,101,1024,8);
+      g.fillStyle='white';g.font='bold 78px sans-serif';g.textAlign='center';
+      g.fillText('HIRAKHAND CENTRAL',512,83);
+    },false);
+    const name=new THREE.Mesh(new THREE.PlaneGeometry(4.6,.5),new THREE.MeshBasicMaterial({map:sign}));
+    name.rotation.y=-Math.PI/2;name.position.set(1.03,1.43,0);root.add(name);
+    for(const z of [-2,2])box(1.07,1.28,z,.055,.72,.055,steel);
+    // Batch the repeated roof tiles, columns and platform sections by finish.
+    for(const material of mats.values()){
+      const parts=root.children.filter(m=>m.material===material);
+      const merged=mergeGeometries(parts.map(m=>{
+        m.updateMatrix();return m.geometry.applyMatrix4(m.matrix);
+      }));
+      root.remove(...parts);
+      parts.forEach(m=>m.geometry.dispose());
+      const batch=new THREE.Mesh(merged,material);
+      batch.castShadow=batch.receiveShadow=true;root.add(batch);
+    }
+    // Locate the stop by arc length so the entire consist is centered.
+    tn.curve.arcLengthDivisions=tn.curve.points.length-1;
+    tn.curve.updateArcLengths();
+    let best=Infinity;
+    tn.curve.getLengths().forEach((d,i,lengths)=>{
+      const delta=tn.curve.getPoint(i/(lengths.length-1)).distanceToSquared(site.center);
+      if(delta<best){best=delta;tn.stop=d/lengths[lengths.length-1];}
+    });
+  }
+
+  // Symmetric shuttle timetable. Each leg includes braking, a four second
+  // platform dwell and acceleration, including the return trip.
+  function scheduledHead(tn,t,tail){
+    const speed=tn.v*.05,stop=tn.stop-tail/2,run=1-tail;
+    const ramp=Math.min(2,stop/speed,(run-stop)/speed);
+    const half=run/speed+ramp+4;
+    let time=(t+stop/speed+ramp/2-3)% (2*half);
+    if(time>half)time=2*half-time;
+    const relative=time-stop/speed-ramp/2;
+    const d=relative<0?relative:Math.max(0,relative-4);
+    const travel=Math.abs(d)<ramp?d*Math.abs(d)/(2*ramp):d-Math.sign(d)*ramp/2;
+    return tail+stop+speed*travel;
+  }
+
   function addTrain(group, pts) {
     const curve = new THREE.CatmullRomCurve3(pts), len = curve.getLength(), carsN = 8;
     const m = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.19, 0.75, 4, 10), new THREE.MeshStandardMaterial({ color: 0xf5f7fa, roughness: 0.3, metalness: 0.4 }), carsN);
@@ -1294,7 +1436,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function placeLabels() {
     const w = canvas.clientWidth, hgt = canvas.clientHeight, camDist = camera.position.distanceTo(controls.target);
     labels.classList.toggle('gmFar', camDist > 470); labels.classList.toggle('gmNear', camDist < 230);
+    const compact=!stage.classList.contains('gmExpanded');
     for (const it of labelItems) {
+      if(compact&&!it.el.matches('.gmCap,.gmLabPlace,.gmCampus')&&
+         !(camDist>230?it.el.matches('.gmLabDist'):it.el.matches('.gmLabTown'))){
+        it.el.style.display='none';continue;
+      }
       v3.set(lonToX(it.lon), yAt(it.lon, it.lat) + it.lift + lift(), latToZ(it.lat)).project(camera);
       const vis = v3.z < 1 && v3.x > -1.1 && v3.x < 1.1 && v3.y > -1.1 && v3.y < 1.1;
       it.el.style.display = vis ? '' : 'none';
@@ -1380,7 +1527,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     showDistrict(i); setHi(i);
   }
   const HOME_DIR = new THREE.Vector3(0.05, 0.92, 0.72).normalize();
-  function flyHome() { card.hidden = true; const wide = canvas.clientWidth > 900; flyTo(wide ? -48 : 3, 0, 23, wide ? 610 : Math.min(890,Math.max(675,655/camera.aspect)), HOME_DIR.clone()); }
+  function flyHome() { card.hidden = true; const wide = canvas.clientWidth > 900; flyTo(wide && stage.classList.contains('gmExpanded') ? -48 : 3, 0, 23, wide ? 610 : Math.min(890,Math.max(675,655/camera.aspect)), HOME_DIR.clone()); }
   let touring = null;
   function tour() {
     if (touring) { clearInterval(touring); touring = null; return; }
@@ -1400,11 +1547,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const views=h('div',{class:'gmViews',role:'group','aria-label':T('Transport views','ଯାତାୟାତ୍')});
   const cameras=[
     ['map',T('Map','ନକ୍ସା')],['city',T('City','ସହର୍'),'routes'],
-    ['rail',T('Train','ରେଲ୍'),'rail'],['air',T('Flight','ଉଡ଼ାନ୍'),'flights'],
+    ['rail',T('Bullet','ବୁଲେଟ୍'),'rail'],['local',T('Local','ରେଲ୍'),'railnet'],['air',T('Flight','ଉଡ଼ାନ୍'),'flights'],
     ['ship',T('Cruise','ଡଙ୍ଗା'),'ferry'],['tel','Tel','ferry'],['dam',T('Dam','ବନ୍ଧ'),'monuments']
   ];
   let active='map',paused=false,simTime=0;
-  const railCenter=new THREE.Vector3();
+  const railCenter=new THREE.Vector3(),railAxis=new THREE.Vector3();
   function selectView(key){
     active=key;
     sun.castShadow=renderer.shadowMap.enabled=key!=='map';
@@ -1419,6 +1566,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     if(key==='map'){flyHome();return;}
     const layer=cameras.find(c=>c[0]===key)[2];
     if(!layers[layer])layerBox.children[layerDefs.findIndex(d=>d[0]===layer)].click();
+    if(key==='rail'||key==='local'){
+      const service=trains.find(t=>key==='rail'?t.bullet:t.regional);
+      if(service&&!paused)service.started=simTime;
+    }
     selectView(key);
   }
   for(const [key,label] of cameras){
@@ -1441,9 +1592,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const dam=sites.find(p=>p.model==='hirakud');
     const target=active==='dam'&&dam?new THREE.Vector3(lonToX(dam.lon),.19*ex,latToZ(dam.lat)):
       active==='tel'?cruises.find(c=>c.tel)?.ship.position:active==='city'&&city?new THREE.Vector3(lonToX(city[0]),yAt(...city)+1.8,latToZ(city[1])):
-      active==='air'?flights[0]?.plane.position:active==='rail'?railCenter:cruises[0]?.ship.position;
+      active==='air'?flights[0]?.plane.position:(active==='rail'||active==='local')?railCenter:cruises[0]?.ship.position;
     if(!target){flyHome();return;}
-    const offset={city:[-25,23,30],rail:[-13,8,11],air:[-13,12,19],ship:[-11,10,10],tel:[-10,9,12],dam:[14,15,22]}[active];
+    let offset={city:[-25,23,30],air:[-13,12,19],ship:[-11,10,10],tel:[-10,9,12],dam:[14,15,22]}[active];
+    if(active==='rail'||active==='local'){
+      const scale=active==='rail'?1:.57;
+      offset=[(-railAxis.z*10-railAxis.x*4)*scale,4.3*scale,(railAxis.x*10-railAxis.z*4)*scale];
+    }
     controls.target.copy(target);
     const zoom=active==='air'?clamp(flights[0].plane.scale.x,.36,1):1;
     camera.position.set(...offset).multiplyScalar(zoom*(camera.aspect<1?1.3:1)).add(target);
@@ -1463,7 +1618,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     raf = requestAnimationFrame(loop);
     if (!visible || document.hidden){clock.getDelta();return;}
     const delta=clock.getDelta();
-    if(!paused)simTime+=Math.min(delta,.3);
+    if(!paused&&!loading.isConnected)simTime+=Math.min(delta,.3);
     const t=simTime;
     if (anim) {
       const k = Math.min(1, (performance.now() - anim.t0) / anim.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -1483,22 +1638,29 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for (const tn of trains) {
       const phase=(tn.off+t*tn.v*.05)%2;
       const tail=(tn.carsN-1)*tn.gap;
-      const head=tail+(1-tail)*(phase<1?phase:2-phase);
+      const head=tn.stop!=null?scheduledHead(tn,t-(tn.started||0),tail):tail+(1-tail)*(phase<1?phase:2-phase);
       for (let i = 0; i < tn.carsN; i++) {
         const u = clamp(head-i*tn.gap,0,1), p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
-        if(tn.bullet&&i===3)railCenter.copy(p);
+        if((active==='local'?tn.regional:tn.bullet)&&i===Math.floor(tn.carsN/2)){
+          railCenter.copy(p);railAxis.copy(tg);
+        }
         mo.position.copy(p); if (tn.lane) { mo.position.x += -tg.z * tn.lane; mo.position.z += tg.x * tn.lane; }
         if(tn.models){
-          const car=tn.models[i];
-          car.position.copy(mo.position);
-          car.lookAt(car.position.clone().add(tg));
-          if(i===tn.carsN-1&&tn.bullet)car.rotateY(Math.PI);
+          mo.lookAt(mo.position.clone().add(tg));
+          if(i===0||i===tn.carsN-1){
+            const cab=tn.models[i===0?0:1];
+            cab.position.copy(mo.position);cab.quaternion.copy(mo.quaternion);
+            if(i!==0)cab.rotateY(Math.PI);
+          }else{
+            tn.body.setMatrixAt(i-1,mo.matrix.compose(mo.position,mo.quaternion,tn.scale));
+          }
           continue;
         }
         if (tn.flat) { mo.position.y += 0.08; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix); mo.position.y += 0.075; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix); continue; }
         mo.position.y += tn.bullet ? .22 : .1; mo.lookAt(mo.position.x + tg.x, mo.position.y + tg.y, mo.position.z + tg.z); mo.rotateX(Math.PI / 2); mo.updateMatrix(); tn.m.setMatrixAt(i, mo.matrix);
         mo.rotateX(-Math.PI / 2); mo.position.y -= 0.02; mo.updateMatrix(); tn.stripe.setMatrixAt(i, mo.matrix);
       }
+      if(tn.body)tn.body.instanceMatrix.needsUpdate=true;
       tn.m.instanceMatrix.needsUpdate = true; tn.stripe.instanceMatrix.needsUpdate = true;
     }
     track();
