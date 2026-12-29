@@ -592,3 +592,9 @@
  .gmExpanded .gmPanel{position:absolute;top:60px;left:8px;width:min(280px,calc(100% - 64px));max-height:calc(100% - 76px);border-radius:16px;z-index:2}
  .gmStage .gmViews button[data-view]{padding-inline:4px!important}
 }
+.gmRailMenu{position:absolute;bottom:16px;left:16px;background:#092b29ed;padding:5px;display:flex;gap:6px;border-radius:22px}
+.gmRailMenu[hidden],.gmRailMenu select[hidden]{display:none}
+.gmRailMenu select,.gmRailMenu button{background:#143d39;color:white;border:none;border-radius:18px;font:600 .8rem DM,Kosli,sans-serif;padding:8px 12px}
+.gmRailMenu button[aria-pressed=true]{background:#ffd27a;color:#132c29}
+.gmStage .gmViews{width:max-content;max-width:calc(100% - 126px)}
+@media(max-width:900px){.gmStage .gmViews{max-width:calc(100% - 14px)}.gmRailMenu{left:6px;bottom:30px}}
