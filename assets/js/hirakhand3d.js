@@ -2867,6 +2867,7 @@ function buildVegetation(city, Q) {
   const stampLine = (pts, r, closed) => { const n = pts.length; for (let i = 0; i < n - (closed ? 0 : 1); i++) { const a = pts[i], b = pts[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]), steps = Math.max(1, Math.ceil(L / (r * 0.6 + 2))); for (let s = 0; s <= steps; s++) stampDisk(a[0] + (b[0] - a[0]) * s / steps, a[1] + (b[1] - a[1]) * s / steps, r); } };
   HIGHWAYS.forEach((hw) => stampLine(hw.pts, HWY_W / 2 + 7));
   city.access.forEach(points=>stampLine(points,17));
+  city.courtLinks?.forEach(path=>stampLine(path,8));
   stampLine(BULLET(), 13); stampLine(AIRRAIL(), 9);
   stampLine(CORRIDOR(), RIVER_HALF + 7); stampLine(CANAL(), 36);
   if (city.raceTrack) stampLine(city.raceTrack.pts.filter((p, i) => i % 3 === 0), 17, true);
@@ -4192,9 +4193,11 @@ function createCity(canvas, opts = {}) {
   buildVillages(city, Q);
   buildAirportFarms(city, Q);
   buildCinema(city);
+  gardenCourts(city,Q);
   city.neighbourhoods.finish();
   buildTrees(city, Q);
   buildVegetation(city, Q);
+  avenuePlanting(city,Q);
   buildLamps(city, Q);
   buildMovers(city, Q, opts);
   buildWaterMetro(city, Q);
@@ -4577,6 +4580,12 @@ function buildAirportPlus(city, Q) {
     const fm = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ map: tex, color: 0xaab2b9, metalness: 0.55, roughness: 0.45, alphaTest: 0.35, side: THREE.DoubleSide })); scene.add(fm);
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); scene.add(new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x4c5056 })));
     const pg = new THREE.CylinderGeometry(0.06, 0.06, 3.1, 5); pg.translate(0, 1.55, 0); const pim = new THREE.InstancedMesh(pg, M.metal || M.concrete, posts.length); posts.forEach(([x, y, z], i) => setYaw(pim.instanceMatrix.array, i, x, y, z, 0)); scene.add(pim);
+    // Reflective post caps follow the airfield perimeter, including the curved apron.
+    const markers=posts.filter((_,i)=>i%12===0);
+    const amber=new THREE.MeshStandardMaterial({color:0xffcb72,emissive:0xff9b34});
+    const caps=new THREE.InstancedMesh(new THREE.BoxGeometry(.74,.48,.74),amber,markers.length);
+    markers.forEach(([x,y,z],i)=>caps.setMatrixAt(i,new THREE.Matrix4().makeTranslation(x,y+3.24,z)));
+    city.scene.add(caps);city.nightHooks.push(n=>amber.emissiveIntensity=.15+n*1.8);
     city.airportFence = { posts: posts.length }; }
   /* --- the terminal gardens in 3D: flame-of-the-forest (palash) along the entrance parterres, sal round the side
      parterres, mahua at the corners, and fountain jets in the reflecting pools */
@@ -4685,6 +4694,156 @@ function buildAirportFarms(city, Q) {
 }
 
 /* ---------------------------------------------------------------- airport */
+// Compact garden courts along the water and in the gaps around the ring.
+// Use both actual train paths (including turnbacks) when testing a parcel.
+function gardenCourts(city,Q){
+  if(city.raceTrack)return;
+  const {ground:{h},mats,scene}=city,rnd=rng(8841),sites=city.courts=[],tracks=[];
+  for(const l of city.crossLines)for(let d=l.stops[0]-52;d<=l.stops.at(-1)+52;d+=12)tracks.push(l.world(d));
+  const banks=[...CORRIDOR(),...CANAL()],F=frames(banks,false);
+  function trySite(x,z,r,bank,face){
+    const d=Math.hypot(x,z);
+    if(d<1245+r||sites.some(c=>Math.hypot(x-c.x,z-c.z)<c.r+r+14))return;
+    if(tracks.some(([u,v])=>Math.abs(x-u)<r+26&&Math.hypot(x-u,z-v)<r+26))return;
+    if(city.blocked(x,z,r)||onRoad(x,z,r+4)||inLake(x,z,r+25)||distToPolyline(x,z,banks)<r+108)return;
+    if(city.buildings.some(([u,v,b])=>Math.abs(u-x)<r+b&&Math.hypot(x-u,z-v)<r+b+4))return;
+    if(city.colonies?.sites.some(s=>d>=s.r0-r&&d<=s.r1+r&&Math.abs(angDiff(bearingOf(x,z),s.b))*D2R*d<(s.b1-s.b0)*D2R*d/2+r))return;
+    for(let i=0;i<12;i++){
+      const u=x+r*Math.cos(i*TAU/12),v=z+r*Math.sin(i*TAU/12);
+      if(Math.abs(h(u,v)-h(x,z))>6||inWater(u,v,-35))return;
+    }
+    sites.push({x,z,r,bank,face,key:'court'+sites.length});
+  }
+  for(const r of [118,86])for(let i=80;i<banks.length-16;i+=4){
+    const [u,v]=banks[i],[a,b]=F.N[i];
+    for(const side of [1,-1]){
+      const offset=(r+151)*side;
+      trySite(u+a*offset,v+b*offset,r,true,Math.atan2(-a*side,-b*side));
+    }
+  }
+  for(const r of [116,82,61])for(let D=1260+r;D<=2750&&sites.length<68;D+=86)
+    for(let j=0;j<TAU*D&&sites.length<68;j+=92){
+      const t=j/D;
+      trySite(Math.sin(t)*D,Math.cos(t)*D,r,false,t+Math.PI);
+    }
+  const walls=new Acc(),trim=new Acc(),roads=[],walks=[],greens=[],ponds=[],trees=[];
+  const cream=hex('#fff2db'),glass=hex('#54757a'),clay=hex('#b76641'),solar=hex('#304c65');
+  const ring=(x,z,r)=>Array.from({length:64},(_,i)=>[x+r*Math.sin(i*TAU/64),z+r*Math.cos(i*TAU/64)]);
+  const bands=(list,pts,half,y,closed=true)=>list.push(ribbon(pts,closed,-half,half,h,y,8));
+  const lawn=(list,x,z,r,y)=>{
+    const g=new THREE.CircleGeometry(r,48).rotateX(-Math.PI/2).translate(x,0,z),p=g.attributes.position;
+    for(let i=0;i<p.count;i++)p.setY(i,h(p.getX(i),p.getZ(i))+y);
+    list.push(g);
+  };
+  // Join neighbouring courts and the nearest public road where there is
+  // a clear route. Stop at the edge of the carriageway.
+  const destinations=[];
+  for(const hw of HIGHWAYS)destinations.push(...resample(hw.pts,34,false));
+  for(let a=0;a<360;a+=1.5)destinations.push(polar(R.outer,a));
+  const links=[];
+  for(const s of sites){
+    const choices=[...sites.filter(t=>t!==s),...destinations.map(([x,z])=>({x,z,r:0}))]
+      .map(t=>({t,d:Math.hypot(t.x-s.x,t.z-s.z)-s.r-t.r}))
+      .filter(c=>c.d>0&&c.d<465).sort((a,b)=>a.d-b.d);
+    let count=0,connected=false;
+    for(const {t,d} of choices){
+      if(count===3||(!t.r&&connected))continue;
+      const L=d+s.r+t.r,u=(t.x-s.x)/L,v=(t.z-s.z)/L;
+      const end=t.r?L-t.r+9:L-5;
+      const pts=resample([[s.x+u*(s.r-9),s.z+v*(s.r-9)],[s.x+u*end,s.z+v*end]],7,false);
+      if(pts.some(([x,z])=>inWater(x,z,-10)||city.inCircuit?.(x,z,8)||
+          sites.some(o=>o!==s&&o!==t&&Math.hypot(x-o.x,z-o.z)<o.r+3)||
+          city.reserved.some(([a,b,r])=>Math.abs(a-x)<r+3&&Math.hypot(a-x,b-z)<r+3)))continue;
+      count++;if(!t.r)connected=true;
+      if(t.r&&s.key>t.key)continue;
+      bands(roads,pts,3.4,.32,false);links.push(pts);
+      for(let i=3;i<pts.length-3;i+=2){
+        const [x,z]=pts[i];
+        if(!onRoad(x,z,12))trees.push([x+v*6,z-u*6,5+rnd()*2],[x-v*6,z+u*6,5+rnd()*2]);
+      }
+    }
+  }
+  city.courtLinks=links;
+  let blocks=0;
+  sites.forEach(({x,z,r,face,bank},idx)=>{
+    const at=(a,t)=>[x+t*Math.sin(a),z+t*Math.cos(a)];
+    const park=r*.34,colour=hex(['#f7e6c7','#f6f2e8','#e6c5a6','#efe3cd'][idx%4]);
+    lawn(greens,x,z,r,.19);
+    bands(walks,ring(x,z,park),1.7,.37);
+    bands(roads,ring(x,z,r-9),4,.36);
+    if(idx%3!==1)lawn(ponds,x,z,park*.38,.41);
+    for(let j=0;j<4;j++){
+      const a=face+j*Math.PI/2;
+      bands(walks,resample([at(a,park*.41),at(a,r-13)],5,false),1.8,.39,false);
+      bands(roads,[at(a,r-9),at(a,r+1)],3.6,.37,false);
+    }
+    for(let j=0;j<48;j++){
+      const a=face+(j+.5)*TAU/48;
+      trees.push([...at(a,r-2),4+rnd()*3]);
+      if(j%2===0)trees.push([...at(a,park-5),5+rnd()*3]);
+    }
+    const rows=r>100?[r*.49,r*.76]:[r*.60];
+    rows.forEach((R,k)=>{
+      const n=Math.max(1,Math.floor((Math.PI*.5*R-8)/25)),w=Math.min(29,(R-8)*Math.PI*.5/n-6);
+      for(let j=0;j<4;j++)for(let m=0;m<n;m++){
+        const a=face+(j+(m+.5)/n)*Math.PI/2,[u,v]=at(a,R),y=h(u,v),D=r<72?12:15;
+        const floors=(bank?4:3)+(idx+j+k)%3,top=y+floors*3.22;
+        const box=(offset,b,W,H,depth,c)=>trim.box(u+offset*Math.sin(a),b,v+offset*Math.cos(a),W,depth,H,a,c);
+        walls.box(u,y-1.4,v,w,D,top-y+1.4,a,colour,{sx:3.2,sy:3.22,top:false});
+        box(0,top,w+1.5,.65,D+1.3,cream);
+        box(0,top+.62,w-1,.18,D-1,idx%3?clay:glass);
+        box(0,top+.77,w*.42,1.6,5,cream);box(0,top+2.4,w*.44,.25,5.3,solar);
+        for(let f=1;f<floors;f++){
+          box(D/2+.6,y+f*3.22,w*.76,.36,1.8,cream);
+          box(D/2+1.4,y+f*3.22+.36,w*.76,.75,.22,glass);
+        }
+        city.buildings.push([u,v,Math.hypot(w,D)/2,top+2.7]);blocks++;
+        if(m>0)trees.push([...at(a-Math.PI/4/n,R),5+rnd()*3]);
+      }
+    });
+    city.reserve(x,z,r+2);
+  });
+  if(!blocks)return;
+  addMesh(city,walls.geometry(),mats.resFacade);
+  addMesh(city,trim.geometry(),new THREE.MeshStandardMaterial({vertexColors:true,roughness:.78}));
+  for(const [arr,color] of [[roads,0x67706e],[walks,0xe6c59b],[greens,0x84ad5b],[ponds,0x279793]])
+    if(arr.length)addMesh(city,mergeGeometries(arr),new THREE.MeshStandardMaterial({color,side:THREE.DoubleSide}),false);
+  city.courtBlocks=blocks;
+  city.avenueTrees=trees;
+}
+
+// Fine leaf clusters along streets, beside the water and in the gardens.
+function avenuePlanting(city,Q){
+  if(!city.avenueTrees)return;
+  const h=city.ground.h,rng2=rng(3544),T={umbrella:[],round:[],tall:[]};
+  const leaf=leafCardTexture(),mat=swayStandard(city,{map:leaf,alphaTest:.37,side:THREE.DoubleSide,roughness:.94,vertexColors:true},.055);
+  const add=(x,z,s,i)=>T[i%7===0?'tall':i%3?'round':'umbrella'].push([x,z,s]);
+  city.avenueTrees.forEach(([x,z,s],i)=>add(x,z,s,i));
+  for(const g of RINGS)for(let i=0;i<TAU*g.r;i+=10)for(const side of [-1,1]){
+    const [x,z]=polar(g.r+side*(g.w/2+6),i/g.r/D2R);
+    if(!inWater(x,z,-6)&&!city.blocked(x,z,3,{trees:true})&&!city.inGallery(x,z,4)&&!crossCorridor(x,z,4))add(x,z,4.4+rng2()*3,i);
+  }
+  for(const path of [CANAL(),CORRIDOR()]){
+    const F=frames(path,false);
+    path.forEach(([u,v],i)=>{
+      for(const sign of [-1,1])for(const r of [96,111,126]){
+        const d=sign*(r+rng2()*8),x=u+F.N[i][0]*d,z=v+F.N[i][1]*d;
+        if(!city.blocked(x,z,5,{trees:true})&&!inWater(x,z,-12)&&!city.inBlueCorridor(x,z,6))add(x,z,5+rng2()*5,i+r);
+      }
+    });
+  }
+  const m=new THREE.Object3D(),c=new THREE.Color();
+  for(const [kind,group] of Object.entries(T)){
+    const mesh=new THREE.InstancedMesh(cardTreeGeometry(kind),mat,group.length);
+    group.forEach(([x,z,s],i)=>{
+      m.position.set(x,h(x,z)-.12,z);m.rotation.y=rng2()*TAU;m.scale.set(s,s*(1+rng2()*.28),s);m.updateMatrix();
+      mesh.setMatrixAt(i,m.matrix);
+      mesh.setColorAt(i,c.setHex(i%29===0?0xffbf84:[0xe2efaf,0xb4d59e,0xf9ef9e,0x9bccac,0xdbe7c2][i%5]).multiplyScalar(1.24));
+    });
+    mesh.receiveShadow=Q.shadows;city.scene.add(mesh);city.treeCount+=group.length;
+  }
+}
+
 function buildAirport(city, Q) {
   const { scene, ground, mats: M } = city, A = AIRPORT, lvl = ground.h(A.cta[0], A.cta[1]);
   // local frame: x = along v (southeast), z = -u (towards the city); helper from (p along v, q along u)
@@ -4930,7 +5089,7 @@ export function airportStudy(){
   const pivot=new THREE.Group(), group=new THREE.Group();
   scene.position.set(-AIRPORT.cta[0],0,-AIRPORT.cta[1]);
   pivot.add(scene);pivot.rotation.y=Math.PI/4;pivot.position.z=22;pivot.scale.setScalar(.098);group.add(pivot);
-  const base=new THREE.Mesh(new THREE.BoxGeometry(303,4,200),new THREE.MeshLambertMaterial({color:0x88a361}));
+  const base=new THREE.Mesh(new THREE.BoxGeometry(308,4,200),new THREE.MeshLambertMaterial({color:0x88a361}));
   base.position.y=-2.05;base.receiveShadow=true;group.add(base);
   const road=new THREE.Mesh(new THREE.BoxGeometry(4.6,.08,61.8),new THREE.MeshLambertMaterial({color:0x777c77}));
   road.position.set(0,.002,69);group.add(road);
@@ -5901,6 +6060,12 @@ function tourShots(city,L) {
     return shot;
   }
   const neighbours=[];
+  if(city.courts?.length)neighbours.push(series('riverside',L?'ବଗିଚା ପଡ଼ା':'Garden societies',L?'ଆଗର୍ ପଡ଼ା':'Next society',city.courts,
+    s=>L?(s.bank?'ନଏଦ୍ କୂଲର୍ ପଡ଼ା':'ବଗିଚା ଚାରିକୁତି ଘର୍'):(s.bank?'Waterfront gardens':'Ring road gardens'),
+    ({x,z,r,face},t)=>{
+      const k=Math.sqrt(framing()),a=face+lerp(-.56,.7,t),d=lerp(2.45,1.12,ease(t))*r*k;
+      return {p:V(x+Math.sin(a)*d,h(x,z)+lerp(2.8,.74,ease(t))*r*k,z+Math.cos(a)*d),l:V(x,h(x,z)+6,z)};
+    },15));
   if(city.cinema){
     const pos=(...a)=>V(...city.cinema(...a));
     const cinemas=[
