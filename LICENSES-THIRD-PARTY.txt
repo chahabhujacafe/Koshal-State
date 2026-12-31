@@ -756,3 +756,7 @@ college-srmmch.webp · Kalinga TV · https://kalingatv.com/odisha/govt-medical-c
 college-gmch.webp · Edufever · https://www.edufever.com/government-medical-college-sundargarh/
 
 college-hi-tech.webp · Edufever · https://www.edufever.com/hi-tech-medical-college-and-hospital-rourkela/
+
+
+Hirakhand City rendering upgrade (2026-12-31)
+The sky environment, water waves, stone/wood/leaf textures, normal maps, ambient occlusion, sun shafts, particles and colour grade are all generated in code in assets/js/hirakhand3d.js. No third-party HDRI or texture files were added.

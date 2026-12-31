@@ -10,7 +10,7 @@ import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
-import { EffectComposer, RenderPass, UnrealBloomPass, OutputPass } from 'three/addons/postfx.js';
+import { EffectComposer, RenderPass, UnrealBloomPass, OutputPass, Pass, FullScreenQuad } from 'three/addons/postfx.js';
 
 /* ================================================================ basics */
 const TAU = Math.PI * 2, D2R = Math.PI / 180;
@@ -184,31 +184,43 @@ function facadeTextures(kind, seed) {
 function groundTextures(ground, seed) {
   const rnd = rng(seed), S = 2048, size = ground.size, px = S / size;
   const toPx = (x, z) => [(x + size / 2) * px, (z + size / 2) * px];
+  // Natural ground: one palette of grass, dry grass and soil blended by smooth noise, so no area reads as a
+  // pasted-on patch. Farm plots appear only out in the countryside, in muted tones and soft-edged.
   const land = canvasTex(S, S, (g) => {
-    g.fillStyle = '#9a9a62'; g.fillRect(0, 0, S, S);
-    // paddy and rabi fields: rotated plots with bunds (December: harvested gold, a few green plots)
-    const cols = ['#b9a66a', '#c4ae6e', '#a9a060', '#8fa25a', '#7f9a4f', '#b49d5e', '#c8b47a', '#9caa66', '#a38a58'];
-    for (let i = 0; i < 9000; i++) {
-      const cx = rnd() * S, cy = rnd() * S, w = 6 + rnd() * 26, hgt = 5 + rnd() * 20, a = (rnd() - 0.5) * 0.5 + (cx > S / 2 ? 0.2 : -0.1);
-      g.save(); g.translate(cx, cy); g.rotate(a); g.fillStyle = cols[(rnd() * cols.length) | 0]; g.fillRect(-w / 2, -hgt / 2, w, hgt);
-      g.strokeStyle = 'rgba(95,85,50,.35)'; g.lineWidth = 0.7; g.strokeRect(-w / 2, -hgt / 2, w, hgt); g.restore();
+    const N = 512, img = g.createImageData(N, N), hsh = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7 + seed * 17.3) * 43758.5453; return v - Math.floor(v); };
+    const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      return (hsh(xi, yi) * (1 - u) + hsh(xi + 1, yi) * u) * (1 - v) + (hsh(xi, yi + 1) * (1 - u) + hsh(xi + 1, yi + 1) * u) * v; };
+    const fbm = (x, y) => { let a = 0, f = 1, w = 0.5; for (let o = 0; o < 5; o++) { a += w * vn(x * f, y * f); f *= 2.03; w *= 0.5; } return a; };
+    const GR = [126, 152, 82], DRY = [160, 160, 100], SOIL = [158, 138, 102], DK = [104, 132, 70];
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = fbm(x / 46, y / 46), b = fbm(x / 13 + 40, y / 13 + 9), c = fbm(x / 90 + 7, y / 90 + 3);
+      const t1 = Math.min(1, Math.max(0, (a - 0.38) * 2.4)), t2 = Math.min(1, Math.max(0, (c - 0.5) * 3)), t3 = Math.min(1, Math.max(0, (0.42 - b) * 3));
+      const k = (y * N + x) * 4; for (let ch = 0; ch < 3; ch++) { let v = GR[ch] + (DRY[ch] - GR[ch]) * t1; v += (SOIL[ch] - v) * t2 * 0.55; v += (DK[ch] - v) * t3 * 0.5; img.data[k + ch] = v + (b - 0.5) * 10; } img.data[k + 3] = 255; }
+    const cv = document.createElement('canvas'); cv.width = cv.height = N; cv.getContext('2d').putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = true; g.drawImage(cv, 0, 0, S, S);
+    // farm plots out in the countryside only, soft and in the same family of colours
+    const cols = ['rgba(176,160,104,.32)', 'rgba(150,158,92,.3)', 'rgba(128,150,82,.3)', 'rgba(168,146,104,.28)', 'rgba(140,156,90,.3)'];
+    const [ox, oy] = toPx(0, 0);
+    for (let i = 0; i < 7000; i++) {
+      const cx = rnd() * S, cy = rnd() * S, d = Math.hypot(cx - ox, cy - oy) / px; if (d < R.outer + 1500) continue;
+      const w = 8 + rnd() * 22, hgt = 6 + rnd() * 16, a = (rnd() - 0.5) * 0.4 + (cx > S / 2 ? 0.2 : -0.1);
+      g.save(); g.translate(cx, cy); g.rotate(a); g.globalAlpha = Math.min(1, (d - R.outer - 1500) / 900); g.fillStyle = cols[(rnd() * cols.length) | 0]; g.fillRect(-w / 2, -hgt / 2, w, hgt); g.restore();
     }
+    g.globalAlpha = 1;
     // tree groves and villages
     for (let i = 0; i < 900; i++) { const cx = rnd() * S, cy = rnd() * S; g.fillStyle = 'rgba(70,95,45,.55)'; g.beginPath(); g.arc(cx, cy, 2 + rnd() * 7, 0, TAU); g.fill(); }
     // the city's graded ground
     const [cx, cy] = toPx(0, 0);
-    let gr = g.createRadialGradient(cx, cy, (R.outer + 120) * px, cx, cy, (R.outer + 320) * px);
-    gr.addColorStop(0, '#8ea865'); gr.addColorStop(1, 'rgba(142,168,101,0)');
-    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, (R.outer + 320) * px, 0, TAU); g.fill();
-    g.fillStyle = '#86a35c'; g.beginPath(); g.arc(cx, cy, (R.outer + 120) * px, 0, TAU); g.fill();
-    g.fillStyle = '#7fa257'; g.beginPath(); g.arc(cx, cy, R.garden * px, 0, TAU); g.fill();
+    let gr = g.createRadialGradient(cx, cy, 0, cx, cy, (R.outer + 700) * px);
+    gr.addColorStop(0, 'rgba(128,160,90,.75)'); gr.addColorStop((R.outer + 100) / (R.outer + 700), 'rgba(132,160,92,.6)'); gr.addColorStop(1, 'rgba(132,160,92,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, (R.outer + 700) * px, 0, TAU); g.fill();
     // blue-green corridor: lush band
-    g.strokeStyle = '#6e9a4c'; g.lineWidth = 280 * px; g.lineCap = 'round'; g.lineJoin = 'round';
-    g.beginPath(); CORRIDOR().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const [w, al] of [[420, 0.18], [330, 0.25], [250, 0.4]]) { g.strokeStyle = `rgba(110,150,76,${al})`; g.lineWidth = w * px; g.beginPath(); CORRIDOR().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); }
     // airport grass
-    g.fillStyle = '#93a96b'; g.beginPath(); airOutline(150).forEach(([x, z], i) => { const q = toPx(x, z); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.fill();
+    for (const [m, al] of [[190, 0.25], [160, 0.45], [120, 1]]) { g.fillStyle = `rgba(142,164,98,${al})`; g.beginPath(); airOutline(m).forEach(([x, z], i) => { const q = toPx(x, z); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.fill(); }
     // the canal to the Mahanadi
-    g.strokeStyle = '#6e9a4c'; g.lineWidth = 120 * px; g.beginPath(); CANAL().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke();
+    for (const [w, al] of [[200, 0.2], [140, 0.4]]) { g.strokeStyle = `rgba(110,150,76,${al})`; g.lineWidth = w * px; g.beginPath(); CANAL().forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); }
+    for (const C of [BRANCH().main, BRANCH().arm]) for (const [w, al] of [[160, 0.2], [124, 0.45]]) { g.strokeStyle = `rgba(128,156,88,${al})`; g.lineWidth = w * px; g.beginPath(); C.forEach((p, i) => { const q = toPx(p[0], p[1]); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }); g.stroke(); }
   });
   const detail = canvasTex(512, 512, (g) => {
     g.fillStyle = '#808080'; g.fillRect(0, 0, 512, 512);
@@ -4119,6 +4131,159 @@ function sunAt(hour) {
 }
 
 /* ================================================================ create the city */
+/* ================================================================ rendering upgrades
+   Normal maps made from the existing stone, laterite, paving and roof textures; a leaf texture for tree canopies;
+   water with waves, depth colour from the real lake bed and a planar mirror; screen-space ambient occlusion and
+   sun shafts; a film-style grade; spray and a stepped waterfall. Heavier effects follow the graphics level:
+   fx 0 = Low/Medium, 1 = High, 2 = Ultra. */
+function fxLevel(Q) { return Q.level === 'ultra' ? 2 : Q.level === 'high' ? 1 : 0; }
+function normalFromTex(tex, strength = 2.2) {
+  const src = tex.image, w = src.width, hh = src.height, d = src.getContext('2d').getImageData(0, 0, w, hh).data, L = new Float32Array(w * hh);
+  for (let i = 0; i < w * hh; i++) L[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = hh; const g = cv.getContext('2d'), img = g.createImageData(w, hh), at = (x, y) => L[((y + hh) % hh) * w + ((x + w) % w)];
+  for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const dx = (at(x + 1, y) - at(x - 1, y)) * strength, dy = (at(x, y + 1) - at(x, y - 1)) * strength, l = Math.hypot(dx, dy, 1), k = (y * w + x) * 4;
+    img.data[k] = 128 - dx / l * 127; img.data[k + 1] = 128 + dy / l * 127; img.data[k + 2] = 128 + 127 / l; img.data[k + 3] = 255; }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.copy(tex.repeat); t.offset.copy(tex.offset); t.anisotropy = tex.anisotropy; return t;
+}
+function leafTexture() { const r = rng(4242);
+  return canvasTex(256, 256, (g) => { g.fillStyle = '#c8cfc2'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i++) { const x = r() * 256, y = r() * 256, a = r() * TAU, s = 4 + r() * 7, v = 120 + r() * 120 | 0; g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = `rgb(${v},${v + 12},${v - 8})`; g.beginPath(); g.ellipse(0, 0, s, s * 0.42, 0, 0, TAU); g.fill(); g.restore(); }
+    for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(255,255,240,.35)'; g.fillRect(r() * 256, r() * 256, 2, 2); } }); }
+function upgradeSurfaces(city) {
+  const { scene, T, mats: M } = city, maps = new Map();
+  for (const k of ['stone', 'laterite', 'paving', 'granite', 'roof', 'cycle']) if (T[k] && T[k].image) maps.set(T[k], normalFromTex(T[k], k === 'roof' ? 1.4 : 2.4));
+  const leaf = leafTexture(); leaf.repeat.set(2, 2); const leafN = normalFromTex(leaf, 3);
+  M.tree.map = leaf; M.tree.normalMap = leafN; M.tree.normalScale = new THREE.Vector2(0.9, 0.9); M.tree.needsUpdate = true;
+  if (T.groundDetail && M.terrain && !M.terrain.normalMap) { M.terrain.normalMap = normalFromTex(T.groundDetail, 1.6); M.terrain.normalMap.repeat.set(220, 220); M.terrain.normalScale = new THREE.Vector2(0.45, 0.45); M.terrain.needsUpdate = true; }
+  const seen = new Set();
+  scene.traverse((o) => { const list = Array.isArray(o.material) ? o.material : [o.material]; for (const m of list) { if (!m || seen.has(m) || !m.isMeshStandardMaterial) continue; seen.add(m);
+    if (m.map && maps.has(m.map) && !m.normalMap) { m.normalMap = maps.get(m.map); m.normalScale = new THREE.Vector2(0.8, 0.8); m.needsUpdate = true; }
+    if (m.metalness >= 0.45 && m.roughness <= 0.35) m.envMapIntensity = Math.max(m.envMapIntensity || 1, 1.5); } });
+}
+/* Water: gentle waves on the surface, two ripple layers drifting against each other, colour from the depth of the
+   real lake bed (light over the shallows with a little foam at the edge, dark over deep water), and, on High and
+   Ultra, a mirror image of the city about the lake's level. */
+function upgradeWater(city, fx) {
+  const { scene, ground, T } = city, n = ground.n, half = ground.half, src = ground.carved || ground.g, data = new Uint16Array(n * n);
+  for (let i = 0; i < n * n; i++) data[i] = THREE.DataUtils.toHalfFloat(src[i]);
+  const hm = new THREE.DataTexture(data, n, n, THREE.RedFormat, THREE.HalfFloatType); hm.magFilter = hm.minFilter = THREE.LinearFilter; hm.needsUpdate = true;
+  const U = { wTime: { value: 0 }, wHeight: { value: hm }, wN: { value: n }, wHalf: { value: half }, wRefl: { value: null }, wReflMat: { value: new THREE.Matrix4() }, wReflAmt: { value: 0 }, wPlaneY: { value: 0 } };
+  city.waterU = U; city.movers.push(() => { U.wTime.value = city.time; });
+  const mats = new Set(); scene.traverse((o) => { const m = o.material; if (m && !Array.isArray(m) && m.isMeshStandardMaterial && m.normalMap === T.water) mats.add(m); });
+  mats.forEach((m) => { const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
+    m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r); Object.assign(sh.uniforms, U);
+      sh.vertexShader = 'uniform float wTime; uniform mat4 wReflMat; varying vec3 vWPos; varying vec4 vRefl;\n' + sh.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          { vec4 wq = modelMatrix * vec4(position, 1.0); transformed.y += 0.06 * (sin(wq.x * 0.09 + wTime * 1.3) + sin(wq.z * 0.13 - wTime * 1.05) + 0.6 * sin((wq.x + wq.z) * 0.27 + wTime * 2.1)); }`)
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vRefl = wReflMat * vec4(vWPos, 1.0);`);
+      sh.fragmentShader = 'uniform float wTime; uniform sampler2D wHeight; uniform float wN; uniform float wHalf; uniform sampler2D wRefl; uniform float wReflAmt; uniform float wPlaneY; varying vec3 vWPos; varying vec4 vRefl;\n' + sh.fragmentShader
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          { vec2 rq = mat2(0.799, -0.602, 0.602, 0.799) * vWPos.xz; vec3 n2 = texture2D(normalMap, rq / 83.0 + vec2(-wTime * 0.011, wTime * 0.008)).xyz * 2.0 - 1.0; vec3 n3 = texture2D(normalMap, vWPos.zx / 23.0 + vec2(wTime * 0.02, wTime * 0.013)).xyz * 2.0 - 1.0; normal = normalize(normal + vec3(n2.x + 0.5 * n3.x, 0.0, n2.y + 0.5 * n3.y) * 0.18); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          { vec2 huv = ((vWPos.xz + wHalf) / (2.0 * wHalf) * (wN - 1.0) + 0.5) / wN; float bed = texture2D(wHeight, huv).r, depth = max(0.0, vWPos.y - bed);
+            vec3 shallow = vec3(0.24, 0.5, 0.46), deep = vec3(0.04, 0.17, 0.22); diffuseColor.rgb = mix(shallow, deep, smoothstep(0.4, 5.5, depth));
+            float foam = (1.0 - smoothstep(0.0, 0.55, depth)) * (0.55 + 0.45 * sin(vWPos.x * 1.7 + vWPos.z * 1.3 + wTime * 2.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.95, 0.95), foam * 0.55); }`)
+        .replace('#include <opaque_fragment>', `if (wReflAmt > 0.0) { float lvl = 1.0 - smoothstep(1.5, 4.0, abs(vWPos.y - wPlaneY)); vec4 rc = texture2DProj(wRefl, vRefl + vec4(normal.x * 9.0, normal.y * 4.0, 0.0, 0.0));
+            float fr = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0); outgoingLight = mix(outgoingLight, rc.rgb, wReflAmt * lvl * (0.32 + 0.55 * fr)); }
+          #include <opaque_fragment>`); };
+    m.customProgramCacheKey = () => 'koshalWater2' + prevKey(); m.needsUpdate = true; });
+  return { mats, U };
+}
+/* the planar mirror for the lake (Reflector-style oblique clipping, no shader variants) */
+function lakeMirror(city, fx, U) {
+  const { renderer, scene, camera } = city; if (!city.water || fx < 1) return null;
+  // the mirror plane is the level of the main lake (the bay west of the city); other water keeps its sky reflection
+  const bayC = [-1960, 1290], planeY = city.ground.h(bayC[0], bayC[1]) - WATER_DROP + 0.05, W = fx >= 2 ? 1024 : 560;
+  const rt = new THREE.WebGLRenderTarget(W, Math.round(W * 0.5625), { type: THREE.HalfFloatType }), eye = new THREE.PerspectiveCamera(), N = new THREE.Vector3(0, 1, 0);
+  const rot = new THREE.Matrix4(), look = new THREE.Vector3(), view = new THREE.Vector3(), tgt = new THREE.Vector3(), P0 = new THREE.Vector3(), plane = new THREE.Plane(), clip = new THREE.Vector4(), q = new THREE.Vector4();
+  const centre = new THREE.Vector3(bayC[0], planeY, bayC[1]), reach = 4200;
+  U.wRefl.value = rt.texture; U.wPlaneY.value = planeY; let frame = 0; const hide = [];
+  scene.traverse((o) => { if ((o.isMesh && o.material && o.material.normalMap === city.T.water) || (o.isInstancedMesh && o.count > 2500) || o.isPoints) hide.push(o); });
+  return () => { frame++; const near = camera.position.distanceTo(centre) < reach && camera.position.y > planeY + 2; U.wReflAmt.value = near ? 1 : 0; if (!near || (fx < 2 && frame % 2)) return;
+    P0.set(camera.position.x, planeY, camera.position.z); view.subVectors(P0, camera.position); view.reflect(N).negate().add(P0);
+    rot.extractRotation(camera.matrixWorld); look.set(0, 0, -1).applyMatrix4(rot).add(camera.position); tgt.subVectors(P0, look).reflect(N).negate().add(P0);
+    eye.position.copy(view); eye.up.set(0, 1, 0).applyMatrix4(rot).reflect(N); eye.lookAt(tgt); eye.far = camera.far; eye.near = camera.near; eye.updateMatrixWorld(); eye.projectionMatrix.copy(camera.projectionMatrix);
+    U.wReflMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse);
+    plane.setFromNormalAndCoplanarPoint(N, P0).applyMatrix4(eye.matrixWorldInverse); clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant); const pe = eye.projectionMatrix.elements;
+    q.x = (Math.sign(clip.x) + pe[8]) / pe[0]; q.y = (Math.sign(clip.y) + pe[9]) / pe[5]; q.z = -1; q.w = (1 + pe[10]) / pe[14]; clip.multiplyScalar(2 / clip.dot(q)); pe[2] = clip.x; pe[6] = clip.y; pe[10] = clip.z + 1 - 0.003; pe[14] = clip.w;
+    const vis = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; }); const sh = renderer.shadowMap.autoUpdate, prev = renderer.getRenderTarget(); renderer.shadowMap.autoUpdate = false;
+    renderer.setRenderTarget(rt); renderer.clear(); try { renderer.render(scene, eye); } finally { renderer.setRenderTarget(prev); renderer.shadowMap.autoUpdate = sh; hide.forEach((o, i) => { o.visible = vis[i]; }); } };
+}
+/* screen-space ambient occlusion and sun shafts, read from the scene's depth in one pass */
+const FX_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const FX_LIGHT_FS = `#include <packing>
+uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec2 res; uniform float cNear; uniform float cFar; uniform int aoN; uniform float aoR; uniform float aoAmt; uniform vec2 sunUv; uniform float rayAmt; uniform vec3 rayCol; varying vec2 vUv;
+float vz(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, cNear, cFar); }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec4 c = texture2D(tDiffuse, vUv); float d0 = texture2D(tDepth, vUv).x;
+  if (aoAmt > 0.0 && d0 < 0.99999) {
+    float z0 = vz(vUv), zx = vz(vUv + vec2(1.0, 0.0) / res) - z0, zy = vz(vUv + vec2(0.0, 1.0) / res) - z0;
+    float rad = clamp(aoR * res.y * 0.9 / z0, 2.5, 46.0), occ = 0.0, j = hash(gl_FragCoord.xy) * 6.283, bias = 0.08 + z0 * 0.0012;
+    for (int i = 0; i < 16; i++) { if (i >= aoN) break; float fi = float(i) + 0.5, a = fi * 2.39996 + j, r = rad * sqrt(fi / float(aoN)); vec2 o = vec2(cos(a), sin(a)) * r;
+      float z = vz(vUv + o / res), dz = (z0 + zx * o.x + zy * o.y) - z; occ += smoothstep(bias, bias + aoR * 0.25, dz) * (1.0 - smoothstep(aoR * 1.5, aoR * 4.0, dz)); }
+    float ao = 1.0 - occ / float(aoN); c.rgb *= mix(1.0, ao * ao, aoAmt * (1.0 - smoothstep(1200.0, 3200.0, z0)));
+  }
+  if (rayAmt > 0.0) { vec2 st = (sunUv - vUv) / 40.0, uv = vUv + st * hash(gl_FragCoord.yx); float il = 0.0, dec = 1.0;
+    for (int i = 0; i < 40; i++) { uv += st; vec2 cu = clamp(uv, 0.0, 1.0); float sky = step(0.99999, texture2D(tDepth, cu).x); il += sky * clamp(dot(texture2D(tDiffuse, cu).rgb, vec3(0.33)) - 0.85, 0.0, 2.0) * dec; dec *= 0.955; }
+    c.rgb += rayCol * il / 40.0 * rayAmt; }
+  gl_FragColor = c;
+}`;
+const FX_GRADE_FS = `uniform sampler2D tDiffuse; uniform vec2 res; uniform float time; uniform float amt; varying vec2 vUv;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() { vec3 c = texture2D(tDiffuse, vUv).rgb, g = c; float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  g = mix(g, g * g * (3.0 - 2.0 * g), 0.2); g = mix(vec3(l), g, 1.07);
+  g += vec3(0.03, 0.018, -0.012) * smoothstep(0.45, 1.0, l) + vec3(-0.01, 0.006, 0.028) * (1.0 - smoothstep(0.0, 0.4, l));
+  float v = length((vUv - 0.5) * vec2(res.x / res.y, 1.0)); g *= 1.0 - 0.2 * smoothstep(0.4, 1.1, v); g += (hash(vUv * res + fract(time) * 37.0) - 0.5) * 0.01;
+  gl_FragColor = vec4(mix(c, g, amt), 1.0); }`;
+class FxPass extends Pass {
+  constructor(frag, uniforms, camera) { super(); this.camera = camera; this.mat = new THREE.ShaderMaterial({ uniforms: Object.assign({ tDiffuse: { value: null }, tDepth: { value: null }, res: { value: new THREE.Vector2() }, cNear: { value: 1 }, cFar: { value: 1 } }, uniforms), vertexShader: FX_VS, fragmentShader: frag, depthTest: false, depthWrite: false }); this.quad = new FullScreenQuad(this.mat); }
+  render(renderer, writeBuffer, readBuffer) { const u = this.mat.uniforms; u.tDiffuse.value = readBuffer.texture; u.tDepth.value = readBuffer.depthTexture; u.res.value.set(readBuffer.width, readBuffer.height); u.cNear.value = this.camera.near; u.cFar.value = this.camera.far; if (this.onUpdate) this.onUpdate(u); renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); if (this.clear) renderer.clear(); this.quad.render(renderer); }
+  dispose() { this.mat.dispose(); this.quad.dispose(); }
+}
+/* falling drops: each point follows its own arc from an emitter, so the spray needs no work on the CPU */
+function sprayPoints(emitters, opts = {}) {
+  const pos = [], seed = [], prm = [];
+  emitters.forEach((e) => { for (let i = 0; i < e.n; i++) { pos.push(e.p[0], e.p[1], e.p[2]); seed.push(Math.random(), Math.random()); prm.push(e.h, e.s || 1.2, e.dir ? e.dir[0] : 0, e.dir ? e.dir[1] : 0); } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aSeed', new THREE.Float32BufferAttribute(seed, 2)); g.setAttribute('aPrm', new THREE.Float32BufferAttribute(prm, 4));
+  const U = { uTime: { value: 0 }, uSize: { value: opts.size || 1.4 }, uScale: { value: 600 } };
+  const mat = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false,
+    vertexShader: `uniform float uTime; uniform float uSize; uniform float uScale; attribute vec2 aSeed; attribute vec4 aPrm; varying float vA;
+      void main() { float H = aPrm.x, sp = aPrm.y; vec2 dir = aPrm.zw; float v0 = sqrt(19.6 * max(H, 0.01)), T = (H > 0.0 ? 2.0 * v0 / 9.8 : 2.2), t = fract(uTime / T + aSeed.x) * T;
+        float a = aSeed.y * 6.2832, rr = sp * (0.35 + aSeed.x * 0.65); vec3 p = position;
+        if (H > 0.0) { p.y += v0 * t - 4.9 * t * t; p.xz += vec2(cos(a), sin(a)) * rr * t / T; }
+        else { p.y -= 4.9 * t * t; p.xz += dir * (2.2 * t) + vec2(cos(a), sin(a)) * rr * 0.25 * t; }
+        vA = 1.0 - smoothstep(0.75, 1.0, t / T); vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = uSize * uScale / max(1.0, -mv.z); }`,
+    fragmentShader: `varying float vA; void main() { vec2 d = gl_PointCoord - 0.5; float r = dot(d, d); if (r > 0.25) discard; gl_FragColor = vec4(0.92, 0.97, 1.0, vA * (0.75 - r * 2.6)); }` });
+  const pts = new THREE.Points(g, mat); pts.frustumCulled = false; pts.userData.U = U; return pts;
+}
+/* Saptapari Falls: seven stone steps at the western tip of the lake, water sheeting over each lip into the lake */
+function buildCascade(city, Q) {
+  if (city.raceTrack) return; const { scene, ground, mats: M } = city, h = ground.h, rnd = rng(717);
+  const w = bayTip - 70, x0 = -w, z0 = (bankAt(w, 0) + bankAt(w, 1)) / 2, wl = h(x0, z0) - WATER_DROP, STEP = 2.6, RUN = 7, WID = 46, N = 7;
+  const grp = new THREE.Group(); grp.position.set(x0, wl, z0); scene.add(grp); // local +x points east, into the lake
+  const stone = new Acc(), rock = [], sheets = [], tops = [], em = [];
+  for (let k = 0; k < N; k++) { const top = (k + 1) * STEP, xs = -k * RUN - RUN / 2, wd = WID - k * 3;
+    stone.box(xs - (N - k) * 0, -2, 0, RUN, wd + 8, top + 2, 0, hex('#c9a27a'), { sx: 3, sy: 2, topCol: [0.62, 0.52, 0.42] });
+    const sh = new THREE.PlaneGeometry(wd, STEP + 0.2); sh.rotateY(Math.PI / 2); sh.translate(xs + RUN / 2 + 0.25, top - STEP / 2, 0); sheets.push(sh.toNonIndexed());
+    const tp = new THREE.PlaneGeometry(RUN, wd); tp.rotateX(-Math.PI / 2); tp.translate(xs, top + 0.12, 0); tops.push(tp.toNonIndexed());
+    for (let j = 0; j < 14; j++) em.push({ p: [xs + RUN / 2 + 0.4, top, -wd / 2 + (j + 0.5) * wd / 14], h: 0, s: 1.2, dir: [1, 0], n: Q.low ? 6 : 22 }); }
+  const backX = -N * RUN, topY = N * STEP; stone.box(backX - 15, -2, 0, 30, WID + 20, topY + 2, 0, hex('#bf9a74'), { sx: 3, sy: 2, topCol: [0.5, 0.55, 0.38] });
+  const pool = new THREE.PlaneGeometry(26, WID - N * 3 + 4); pool.rotateX(-Math.PI / 2); pool.translate(backX - 13, topY + 0.15, 0); tops.push(pool.toNonIndexed());
+  for (let i = 0; i < 46; i++) { const side = i % 2 ? 1 : -1, xx = -rnd() * (N * RUN + 26), s = 2 + rnd() * 3.5, g = new THREE.IcosahedronGeometry(s, 0); g.translate(xx, Math.max(0, (-xx / RUN) * STEP) - s * 0.3 + rnd() * 2, side * (WID / 2 + 3 + rnd() * 7)); rock.push(colorize(g.toNonIndexed(), [0.55 + rnd() * 0.1, 0.48, 0.4])); }
+  const add = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = Q.shadows; m.receiveShadow = Q.shadows; grp.add(m); return m; };
+  add(stone.geometry(), M.stoneV || M.house); add(mergeGeometries(rock), M.house);
+  const streak = canvasTex(64, 256, (g) => { g.fillStyle = '#e9f6f8'; g.fillRect(0, 0, 64, 256); for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${150 + rnd() * 60},${190 + rnd() * 40},${200 + rnd() * 40},.55)`; g.fillRect(rnd() * 64, rnd() * 256, 1 + rnd() * 2, 20 + rnd() * 60); } }); streak.repeat.set(6, 1);
+  const sheetM = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.82, roughness: 0.25, metalness: 0.05, side: THREE.DoubleSide, map: streak });
+  const sm = add(mergeGeometries(sheets), sheetM); sm.castShadow = false; city.movers.push(() => { streak.offset.y = city.time * 0.9; });
+  const tm = add(mergeGeometries(tops), M.water); tm.castShadow = false;
+  const mist = []; for (let j = 0; j < 20; j++) mist.push({ p: [1.5, 0.3, -WID / 2 + (j + 0.5) * WID / 20], h: 3.5, s: 4, n: Q.low ? 6 : 18 });
+  if (!Q.low) { const sp = sprayPoints(em.concat(mist), { size: 1.6 }); grp.add(sp); city.movers.push(() => { sp.userData.U.uTime.value = city.time; }); }
+  city.reserve(x0 - N * RUN / 2 - 10, z0, 70);
+  city.labels.push({ id: 'falls', name: 'Saptapari Falls', p: [x0 - 20, wl + topY + 20, z0], cam: [x0 + 130, wl + 45, z0 + 70], text: 'Water spills over seven stone steps into the western tip of the lake, one step for each part of the Saptapari motif, with spray rising where it lands.' });
+}
+
 function createCity(canvas, opts = {}) {
   const Q = Object.assign({ shadows: true, bloom: true, low: false, traffic: true, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) }, opts.quality || {});
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !Q.low, powerPreference: 'high-performance', preserveDrawingBuffer: !!opts.preserve });
@@ -4167,6 +4332,11 @@ function createCity(canvas, opts = {}) {
   const skyMat = new THREE.ShaderMaterial({ uniforms: skyU, vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(9000, 48, 24), skyMat); sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
   const envScene = new THREE.Scene(); const envSky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat); envScene.add(envSky);
+  // the light the environment gives: the sky, a bright sun disc (HDR), the city's silhouette on the horizon and the
+  // ground below, whose colour comes back up as bounced light
+  const envGround = new THREE.Mesh(new THREE.SphereGeometry(95, 32, 12, 0, TAU, Math.PI / 2 + 0.03, Math.PI / 2 - 0.03), new THREE.MeshBasicMaterial({ color: 0x6f7f4f, side: THREE.BackSide }));
+  const envSun = new THREE.Mesh(new THREE.SphereGeometry(4.2, 16, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const envCity = new THREE.Mesh(new THREE.CylinderGeometry(92, 92, 3.2, 96, 1, true).translate(0, 1.4, 0), new THREE.MeshBasicMaterial({ color: 0x5d6670, side: THREE.BackSide })); envScene.add(envGround, envSun, envCity);
   const pmrem = new THREE.PMREMGenerator(renderer); let envRT = null, envHour = -99;
   scene.fog = new THREE.Fog(0x9ab, 2500, 12500);
   city.sun = sun; city.hemi = hemi; city.sky = sky; city.skyU = skyU;
@@ -4192,6 +4362,7 @@ function createCity(canvas, opts = {}) {
   buildFields(city);
   buildVillages(city, Q);
   buildAirportFarms(city, Q);
+  buildCascade(city, Q);
   buildCinema(city);
   gardenCourts(city,Q);
   city.neighbourhoods.finish();
@@ -4227,6 +4398,8 @@ function createCity(canvas, opts = {}) {
     (city.nightHooks || []).forEach((f) => f(night, s.e));
     if (force || Math.abs(city.hour - envHour) > 0.35) {
       envHour = city.hour; skyU.cloudAmt.value = 0.45;
+      envSun.position.copy(s.dir).multiplyScalar(80); envSun.visible = s.e > -2; envSun.material.color.setRGB(...L.sun).multiplyScalar(26 * smooth(-2, 6, s.e));
+      envGround.material.color.setRGB(...L.hemiG).multiplyScalar(0.85); envCity.material.color.setRGB(...L.hor).multiplyScalar(0.42 + 0.3 * night);
       const rt = pmrem.fromScene(envScene, 0, 1, 200); if (envRT) envRT.dispose(); envRT = rt; scene.environment = rt.texture;
     }
   }
@@ -4251,15 +4424,25 @@ function createCity(canvas, opts = {}) {
   };
   city.setHourSoft = (hr) => { city.hour = ((hr % 24) + 24) % 24; };
   // optional bloom
-  let composer = null, bloom = null;
-  if (Q.bloom) { composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.5, 0.88); composer.addPass(bloom); composer.addPass(new OutputPass()); }
+  let composer = null, bloom = null; const fx = fxLevel(Q);
+  upgradeSurfaces(city); const waterFx = upgradeWater(city, fx), mirror = lakeMirror(city, fx, waterFx.U);
+  if (fx >= 1 && Q.shadows) { renderer.shadowMap.type = THREE.PCFShadowMap; sun.shadow.radius = fx >= 2 ? 3.5 : 2.5; }
+  if (Q.bloom) { const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: fx >= 1 ? 4 : 0 }); rt.depthTexture = new THREE.DepthTexture(16, 16);
+    composer = new EffectComposer(renderer, rt); composer.addPass(new RenderPass(scene, camera));
+    if (fx >= 1) { const lightPass = new FxPass(FX_LIGHT_FS, { aoN: { value: fx >= 2 ? 16 : 8 }, aoR: { value: 2.6 }, aoAmt: { value: 0.85 }, sunUv: { value: new THREE.Vector2() }, rayAmt: { value: 0 }, rayCol: { value: new THREE.Color(1, 0.85, 0.6) } }, camera);
+      const sp = new THREE.Vector3(), cd = new THREE.Vector3();
+      lightPass.onUpdate = (u) => { const s = city.sunInfo; u.rayAmt.value = 0; if (!s || s.e < 1) return; sp.copy(camera.position).addScaledVector(s.dir, 5000).project(camera); camera.getWorldDirection(cd); const facing = cd.dot(s.dir);
+        if (sp.z > 1 || facing < 0.1) return; u.sunUv.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); u.rayAmt.value = 0.42 * smooth(0.1, 0.75, facing) * (1 - (city.night || 0)) * smooth(1, 8, s.e); };
+      composer.addPass(lightPass); }
+    bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.5, 0.88); composer.addPass(bloom); composer.addPass(new OutputPass());
+    if (fx >= 1) { const grade = new FxPass(FX_GRADE_FS, { time: { value: 0 }, amt: { value: 1 } }, camera); grade.onUpdate = (u) => { u.time.value = city.time; }; composer.addPass(grade); } }
   city.render = () => {
     // Preserve ground-level visibility while increasing depth precision aloft.
     const near=clamp((camera.position.y-320)*.06,2.2,180);
     if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix();}
     city.updateForest?.();
     city.updateNeighbourhoods();
-    city.reflectBay?.(); city.reflectCourts?.(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
+    city.reflectBay?.(); city.reflectCourts?.(); if (mirror) mirror(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
   city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
   city.destroy = () => { city.disposePavilion?.(); city.disposeForest?.(); city.disposeNeighbourhoods?.(); city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
@@ -4600,7 +4783,8 @@ function buildAirportPlus(city, Q) {
     im.castShadow = Q.shadows; grp.add(im, tr);
     const jets = [], jm = new THREE.MeshStandardMaterial({ color: 0xeaf6fb, transparent: true, opacity: 0.55, roughness: 0.2, depthWrite: false });
     for (const sg of [-1, 1]) for (const d of [-1, 1]) for (let k = 0; k < 7; k++) { const x = sg * (236 + k * 14.3), H = k === 3 ? 12 : 4 + (k % 2) * 3; const c = new THREE.CylinderGeometry(0.25, 0.5, H, 8); c.translate(x, 0.3 + H / 2, d * 43); jets.push(c.toNonIndexed()); const sp = new THREE.SphereGeometry(1.4 + H * 0.12, 10, 6); sp.scale(1, 0.6, 1); sp.translate(x, 0.3 + H, d * 43); jets.push(sp.toNonIndexed()); }
-    put(mergeGeometries(jets), jm); }
+    put(mergeGeometries(jets), jm);
+    if (!lowQ) { const em = []; for (const sg of [-1, 1]) for (const d of [-1, 1]) for (let k = 0; k < 7; k++) em.push({ p: [sg * (236 + k * 14.3), 0.4, d * 43], h: k === 3 ? 12 : 4 + (k % 2) * 3, s: 1.6, n: 34 }); const spr = sprayPoints(em, { size: 0.9 }); grp.add(spr); city.movers.push(() => { spr.userData.U.uTime.value = city.time; }); } }
   /* --- buses: the city route from Terminal 1 to the civic centre, and a shuttle between the two terminals */
   { const busParts = [colorize(new THREE.BoxGeometry(2.55, 2.3, 12).translate(0, 1.75, 0).toNonIndexed(), [0.1, 0.52, 0.44]), colorize(new THREE.BoxGeometry(2.62, 0.9, 10.6).translate(0, 2.3, 0.2).toNonIndexed(), [0.1, 0.12, 0.16]), colorize(new THREE.BoxGeometry(2.5, 0.35, 11.4).translate(0, 3.05, 0).toNonIndexed(), [0.95, 0.95, 0.93]), colorize(new THREE.BoxGeometry(2.6, 0.5, 12.05).translate(0, 0.85, 0).toNonIndexed(), [0.93, 0.68, 0.12])];
     const bus = mergeGeometries(busParts), arc = (r, a0, a1) => { const o = [], n = Math.ceil(Math.abs(a1 - a0) * D2R * r / 8); for (let i = 0; i <= n; i++) o.push(polar(r, a0 + (a1 - a0) * i / n)); return o; };
@@ -4642,7 +4826,7 @@ function buildAirportFarms(city, Q) {
     for (let i = 0; i < C.length; i += 3) for (const sd of [-1, 1]) { const a = C[Math.max(0, i - 1)], b = C[Math.min(C.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1, x = C[i][0] - dz / L * 18 * sd, z = C[i][1] + dx / L * 18 * sd; if (rnd() < 0.75 && clear(x, z) && fromMain(C[i])) trees.push([x, z, 3.2 + rnd() * 1.6]); }
     for (let i = 0; i < C.length; i += 3) city.reserve(C[i][0], C[i][1], 30); }
   addMesh(city, bank.geometry(), M.stoneV, false, true);
-  if (verge.length) { const vm = new THREE.Mesh(mergeGeometries(verge.map((g) => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; })), new THREE.MeshStandardMaterial({ color: 0x86a35c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); vm.receiveShadow = Q.shadows; scene.add(vm); }
+  if (verge.length) { const vm = new THREE.Mesh(mergeGeometries(verge.map((g) => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; })), new THREE.MeshStandardMaterial({ color: 0x84995a, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); vm.receiveShadow = Q.shadows; scene.add(vm); }
   // where the canal passes under the east expressway: parapets along both edges of the road
   { const hw = HIGHWAYS.find((q) => q.id === 'e'); let best = null; for (const p of main) { const d = distToPolyline(p[0], p[1], hw.pts); if (!best || d < best.d) best = { d, p }; }
     if (best && best.d < 10) { const H = hw.pts, P = best.p; let k = 1, bd = 1e9; for (let i = 1; i < H.length; i++) { const d = distToPolyline(P[0], P[1], [H[i - 1], H[i]]); if (d < bd) { bd = d; k = i; } }
@@ -6815,7 +6999,7 @@ export { mountCity, mountRace, createCity };
 
 export function __test(canvas, o = {}) {
   const t0 = performance.now();
-  const city = createCity(canvas, { hour: o.hour == null ? 16.5 : o.hour, preserve: true, quality: { shadows: o.shadows !== false, bloom: o.bloom !== false } });
+  const city = createCity(canvas, { hour: o.hour == null ? 16.5 : o.hour, preserve: true, quality: Object.assign({ shadows: o.shadows !== false, bloom: o.bloom !== false }, o.level ? qualityPreset(o.level) : {}) });
   const t1 = performance.now();
   city.resize(canvas.clientWidth || 1280, canvas.clientHeight || 720);
   const c = o.cam || [900, 520, 1300], l = o.look || [0, 40, 0];
