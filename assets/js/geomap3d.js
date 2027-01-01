@@ -149,9 +149,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const source = h('div', { class: 'gmSource' });
   const card = h('div', { class: 'gmCard', hidden: true });
 
-  const layers = { districts: true, monuments:true, routes: true, rail: true, hwy: true, flights: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, campuses: false, contours: true };
+  const layers = { districts: true, monuments:true, routes: true, traffic: true, rail: true, hwy: true, flights: true, plan: true, railnet: true, hubs: true, rivers: true, ferry: true, towns: true, places: false, campuses: false, contours: true };
   const layerDefs = [
-    ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'],
+    ['districts', T('District borders', 'ଜିଲ୍ଲା ସୀମା'), '#ffffff'], ['routes', T('Expressways', 'ଏକ୍ସପ୍ରେସ୍‌ୱେ'), '#ff7a45'], ['traffic', T('Traffic', 'ଗାଡ଼ି'), '#ffd166'],
     ['rail', T('Bullet train', 'ବୁଲେଟ୍ ଟ୍ରେନ୍'), '#6ea8ff'], ['plan', T('Planned roads', 'ପ୍ରସ୍ତାବିତ୍ ରାସ୍ତା'), '#ffb25a'],
     ['hwy', T('Highways today', 'ଆଏଜ୍‌ର୍ ରାଜପଥ୍'), '#f2d36b'], ['railnet', T('Railways', 'ରେଲ୍ ଲାଇନ୍'), '#b9c2cc'],
     ['flights', T('Flights', 'ଉଡ଼ାନ୍'), '#ffdb92'], ['hubs', T('Airports and hubs', 'ବିମାନବନ୍ଦର୍ ଆର୍ ହବ୍'), '#9fd8c8'], ['rivers', T('Rivers', 'ନଏଦ୍'), '#56c2e6'], ['ferry', T('River cruises', 'ଡଙ୍ଗା ସେବା'), '#2fe3c8'],
@@ -804,7 +804,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -836,7 +836,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + name)));
       gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
       gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
-      addTraffic(gE, pts, ROAD_W);
+      roadPaths.push({ id: 'grid-' + name, name: name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway' });
     });
     Object.entries(nodeUse).forEach(([n, c]) => { if (c >= 2 && n !== 'Hirakhand City') { const l = nodeLL(n); if (l) gE.add(interchange(l)); } });
     const cap = nodeLL('Hirakhand City'); if (cap) gE.add(interchange(cap, 1.35));
@@ -849,6 +849,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       localLine(G('railnet'),hub,true);
     }
     buildNetwork(G,hub);
+    connectLooseEnds(G('plan'));
+    const gV=G('traffic');
+    trafficReady.then(mod=>{
+      if(groups.traffic!==gV||!alive)return;
+      trafficSim=mod.createTraffic({group:gV,paths:roadPaths,parkings,quality:TQ,box:{minX:-W_KM/2,maxX:W_KM/2,minZ:-H_KM/2,maxZ:H_KM/2}});
+      if(window.__gm)window.__gm.traffic=trafficSim;
+    }).catch(e=>console.warn('Traffic unavailable',e));
     if(railViews.includes(active))startService(active,active==='west'?'Nuapada':'Hirakhand City');
     // Nearby road samples only. Checking both feet keeps the wider frames
     // out of neighbouring carriageways around the central ring.
@@ -913,9 +920,36 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
       return best;
     }
-    const lines = list.filter(it => it.pts && it.pts.length > 1 && !it.grid);
     const closed = it => km(it.pts[0], it.pts[it.pts.length - 1]) < .05;
     const roadKind = it => it.kind !== 'rail';
+    // 0. roads drawn on top of each other: where two roads share an alignment for a long
+    // stretch (the Biju Expressway runs with NH 53 between Sohela and Sambalpur), keep one
+    // carriageway and let the other road join it at both ends of the shared stretch.
+    const rank = it => ({ nh: 5, sx: 4, xway: 4, corr: 3, ring: 2, rural: 1 }[it.kind] || 2);
+    const dense = pts => { const o = []; for (let i = 0; i < pts.length - 1; i++) { const n = Math.max(1, Math.ceil(km(pts[i], pts[i + 1]) / .5)); for (let k = 0; k < n; k++) o.push([pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k / n, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k / n]); } o.push(pts[pts.length - 1]); return o; };
+    let twinN = 1;
+    for (let pass = 0; pass < 2; pass++) {
+      const roads = list.filter(it => it.pts && it.pts.length > 1 && !it.grid && roadKind(it) && !closed(it) && !it.ring);
+      for (const A of roads) for (const B of roads) {
+        if (A === B || rank(A) > rank(B) || (rank(A) === rank(B) && A.id < B.id) || !A.pts || A.pts.length < 2) continue;
+        const d = dense(A.pts), inside = d.map(p => nearestOn(p, B.pts).d < .9);
+        let i = 0, cutRun = null;
+        while (i < d.length) { if (!inside[i]) { i++; continue; } let j = i; while (j < d.length && inside[j]) j++; let L = 0; for (let k = i + 1; k < j; k++) L += km(d[k - 1], d[k]); if (L > 6 && (!cutRun || L > cutRun.L)) cutRun = { i, j, L }; i = j; }
+        if (!cutRun) continue;
+        const before = d.slice(0, cutRun.i + 1), after = d.slice(cutRun.j - 1);
+        const keepB = before.length > 1 && (before.length > 3 || km(before[0], before[before.length - 1]) > 1.5);
+        const keepA = after.length > 1 && (after.length > 3 || km(after[0], after[after.length - 1]) > 1.5);
+        const path0 = A.path || [];
+        if (keepB && keepA) {
+          A.pts = before; A.path = [path0[0], 'shared'];
+          const twin = { ...A, id: A.id.split('~')[0] + '~' + (++twinN), pts: after, path: ['shared', path0[path0.length - 1]], shares: B.id };
+          list.push(twin);
+        } else if (keepB) { A.pts = before; A.path = [path0[0], 'shared']; }
+        else if (keepA) { A.pts = after; A.path = ['shared', path0[path0.length - 1]]; }
+        A.shares = B.id;
+      }
+    }
+    const lines = list.filter(it => it.pts && it.pts.length > 1 && !it.grid);
     // 1. exits run on to the edge of the relief
     for (const it of lines) {
       it.ends = [{ type: 'free' }, { type: 'free' }];
@@ -1102,14 +1136,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const lotC=c.clone().addScaledVector(side,R+1.05);
     const lot=new THREE.Mesh(new THREE.BoxGeometry(1.7,.06,1.25),new THREE.MeshStandardMaterial({map:lotTex,roughness:.9}));
     lot.position.set(lotC.x,ground(lotC.x,lotC.z)-.02,lotC.z);lot.rotation.y=Math.atan2(dir.x,dir.z);g.add(lot);
-    const cars=vehicleBatch(false,8,1.2),o=new THREE.Object3D(),col=new THREE.Color();
+    // eight marked bays; the traffic simulation parks vehicles in them
+    const bays=[];
     for(let i=0;i<8;i++){
-      const row=i<4?-.34:.34,off=(i%4-1.5)*.36;
-      o.position.copy(lotC).addScaledVector(side,off).addScaledVector(dir,row);o.position.y=lot.position.y+.09;
-      o.lookAt(o.position.clone().addScaledVector(dir,row<0?1:-1));o.scale.setScalar(.75);o.updateMatrix();
-      cars.setMatrixAt(i,o.matrix);cars.setColorAt(i,col.setHex(VEH_COL[(i*3)%VEH_COL.length]));
+      const row=i<4?-.34:.34,off=(i%4-1.5)*.36,p=lotC.clone().addScaledVector(side,off).addScaledVector(dir,row);
+      p.y=lot.position.y+.035;bays.push({p,yaw:Math.atan2(dir.x,dir.z)+(row<0?0:Math.PI)});
     }
-    g.add(cars);
+    parkings.push({at:end.clone(),bays,name:it.name});
     // visitor shelter: sandstone base, terracotta roof
     const hut=c.clone().addScaledVector(side,-(R+.75));
     const base=new THREE.Mesh(new THREE.BoxGeometry(.7,.22,.5),new THREE.MeshStandardMaterial({color:0xe8d3a8,roughness:.8}));
@@ -1217,6 +1250,40 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     trains.push({curve,m,stripe,carsN:cars,gap:(IR_L+.03)/len,v:(fast?82:60)/len,off:(trains.length*.291+.13)%2,lane,
       models,body,scale:new THREE.Vector3(IR_W/.96,IR_H/.93,IR_L/.97),view:'ir'});
   }
+  // A road end that meets no road at its own level (an expressway stopping at a town where
+  // the local roads run at ground level, for example) gets a slip road down or up to the
+  // nearest road, so every road end joins the network.
+  function connectLooseEnds(grp){
+    const list=roadPaths.slice();
+    const near=(p,self,maxD,maxDy)=>{
+      let best=null;
+      for(const o of list){if(o===self)continue;const q=o.pts;
+        for(let i=0;i<q.length-1;i+=1){const a=q[i],b=q[i+1],vx=b.x-a.x,vz=b.z-a.z,L=vx*vx+vz*vz;
+          const t=L?Math.max(0,Math.min(1,((p.x-a.x)*vx+(p.z-a.z)*vz)/L)):0,x=a.x+vx*t,z=a.z+vz*t,y=a.y+(b.y-a.y)*t,d=Math.hypot(x-p.x,z-p.z);
+          if(d<maxD&&Math.abs(y-p.y)<maxDy&&(!best||d<best.d))best={d,q:new THREE.Vector3(x,y,z),o,dir:new THREE.Vector3(vx,0,vz).normalize()};}}
+      return best;
+    };
+    for(const r of list){
+      if(r.closed)continue;
+      for(const k of [0,1]){
+        const n=r.pts.length,p=k?r.pts[n-1]:r.pts[0];
+        if(Math.abs(p.x)>W_KM/2-1.6||Math.abs(p.z)>H_KM/2-1.6)continue; // leaves the map
+        if(near(p,r,1.4,.9))continue;
+        if(parkings.some(pk=>pk.at.distanceTo(p)<1.5))continue; // ends at a car park
+        const t=near(p,r,9,99);if(!t)continue;
+        // ramp: leave along the road's own direction, then curve onto the target road
+        const prev=k?r.pts[Math.max(0,n-4)]:r.pts[Math.min(n-1,3)],out=new THREE.Vector3(p.x-prev.x,0,p.z-prev.z).normalize();
+        const span=Math.max(2.5,t.d*.6),c1=p.clone().addScaledVector(out,span*.5),c2=t.q.clone().addScaledVector(out,span*.25);
+        const curve=new THREE.CubicBezierCurve3(p.clone(),c1,c2,t.q.clone()),pts=curve.getSpacedPoints(Math.max(8,Math.ceil(curve.getLength()/.35)));
+        pts.forEach((q,i)=>{const f=THREE.MathUtils.smoothstep(i/(pts.length-1),.05,.95);q.y=THREE.MathUtils.lerp(p.y,t.q.y,f);});
+        pts[0].copy(p);pts[pts.length-1].copy(t.q);
+        const w=1.0;
+        grp.add(roadStrip(pts,w,rampTex(),2),skirts(pts,w,.2,0xaebdb9),piers(pts,1.8,0xbdb8ad,.13));
+        occupied.push({points:pts,radius:.7});
+        roadPaths.push({id:r.id+'-slip'+k,name:(r.name||'')+' slip road',pts,width:w,lanes:2,limit:1.8,cls:'ramp'});
+      }
+    }
+  }
   function buildNetwork(G,hub) {
     NET_ITEMS.forEach(it => {
       if (it.grid || !it.pts || it.pts.length < 2) return;
@@ -1231,7 +1298,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
       grp.add(skirts(pts,S.w,level<1?level+.12:.21,S.bank));
       grp.add(piers(pts,2.4,0xbcbcb3,isRail ? .12 : .15));
-      if(NET_TRAFFIC.has(it.id)||it.kind==='ring')addTraffic(grp,pts,S.w,it.ring?2.5:9);
+      if(!isRail)roadPaths.push({id:it.id,name:it.name,pts,width:S.w,lanes:it.lanes||2,cls:it.kind==='nh'?'nh':it.kind==='sx'?'sx':it.kind==='rural'?'rural':it.status==='build'?'build':it.kind,
+        limit:it.kind==='sx'?2.6:it.kind==='nh'?2.3:it.kind==='rural'?1.5:it.kind==='ring'?2.1:2.4,closed:!it.ends});
       if (NET_TRAINS[it.id]){
         addFreight(grp,pts,NET_TRAINS[it.id]);
         const train=trains.at(-1);
@@ -1464,7 +1532,6 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     occupied.push({points:pts,radius:1});
     g.add(roadStrip(pts,.92,rampTex(),2),skirts(pts,.92,.28,0xaebdb9),piers(pts,2.35,0xbdb8ad,.17));
-    addTraffic(g,pts,.92,4.2);
     return g;
   }
   const VEH_COL = [0xf2f2f2, 0xd94a3a, 0x2f5fbf, 0x1d1d1f, 0xe8c547, 0x9aa0a6, 0x2e8b57, 0xf08a24];
@@ -1893,6 +1960,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     m.frustumCulled=stripe.frustumCulled=false; group.add(m, stripe); trains.push({ curve, m, stripe, carsN, gap: 1.02 / len, v: 115 / len, off:.47, lane:.27, bullet:true });
   }
   const traffic = [], trains = [];
+  // lane-based traffic (geomap-traffic.js): every road path drawn on the map is fed to it
+  const roadPaths = [], parkings = [];
+  let trafficSim = null;
+  const trafficReady = import(window.KoshalTrafficURL || new URL('./geomap-traffic.js', import.meta.url).href);
+  const TQ = (new URLSearchParams(location.hash.split('?')[1] || '').get('traffic')) || (matchMedia('(hover: none)').matches ? 'mobile' : 'medium');
   function applyLayers() {
     // The river camera looks under the stacked viaducts. Keep the ship in
     // sight without changing which layers the user selected for the map.
@@ -2213,6 +2285,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       lastRadarFrame=pose;radar.frameAt=stamp;
     }else lastRadarFrame=0;
     flow.value=t;moveFleet(t);
+    if(trafficSim)trafficSim.update(paused||loading.isConnected?0:Math.min(delta,.3));
     for (const b of boats) for (let i = 0; i < b.count; i++) { const u = (b.off + i / b.count + t * b.v) % 1, p = b.curve.getPointAt(u), tg = b.curve.getTangentAt(u); mo.position.copy(p); mo.position.y += 0.05; mo.lookAt(p.x + tg.x, mo.position.y, p.z + tg.z); mo.updateMatrix(); b.m.setMatrixAt(i, mo.matrix); b.c.setMatrixAt(i, mo.matrix); b.m.instanceMatrix.needsUpdate = true; b.c.instanceMatrix.needsUpdate = true; }
     for (const tr of traffic) for (const v of tr.list) {
       let u = (v.off + t * v.v * 0.05) % 1; if (v.dir < 0) u = 1 - u;
