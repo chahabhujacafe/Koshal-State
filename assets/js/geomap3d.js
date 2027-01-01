@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/OrbitControls.js';
+import { EffectComposer, RenderPass, UnrealBloomPass, OutputPass } from 'three/addons/postfx.js';
 
 /* ------------------------------------------------------------------ geography */
 // Portal map coordinates: x = (lon - 82.25) * 280, y = (22.6 - lat) * 300
@@ -510,7 +511,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   function deckPath(ll,level,offset=0){
     const pts=alignment(ll,offset);
-    occupied.push({points:pts,radius:level<.3?2.9:level===2.46?1.76:1.37});
+    occupied.push({points:pts,radius:level<.3?2.9:level===2.46?1.76:1.37,level});
     for(const p of pts)p.y=deckHeight(p.x,p.z,level);
     return pts;
   }
@@ -552,6 +553,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, depthWrite: opacity >= 1, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false });
+    m.userData.dimAtNight = true;
     return new THREE.Mesh(g, m);
   }
   const nodeLL = name => { const n = NODES[name]; return n ? toLL(n.x, n.y) : null; };
@@ -693,7 +695,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
         const d=Math.hypot(i,j)/r;if(d>1||random()>.9)continue;
         const x=cx+i*.94,z=cz+j*.94;
-        if(heightAt(x,z,basin)>.02||occupied.some(({points,radius})=>points.some(p=>Math.abs(p.x-x)<radius&&Math.abs(p.z-z)<radius)))continue;
+        // Keep buildings off carriageways, rail decks, piers and rivers. Deck paths carry their level:
+        // at-grade roads need only their own width plus the building's, viaducts a little more for piers.
+        if(heightAt(x,z,basin)>.02||occupied.some(({points,radius,level})=>{const rr=level===undefined?radius:level===.22?1.6:level<.3?radius:level===2.46?1.7:level<1?.82:1.02;return points.some(p=>Math.abs(p.x-x)<rr&&Math.abs(p.z-z)<rr);}))continue;
         const H=.52+(1.24-d)*random()**1.5*(r===11?7:3.3),y=heightAt(x,z);
         const w=.43+random()*.28,l=.43+random()*.26;
         o.position.set(x,y+H/2-.16,z);o.scale.set(w,H+.32,l);o.updateMatrix();
@@ -708,7 +712,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         g.fillStyle=(x+y)%7?'#65819a':'#efd298';g.fillRect(x,y,7,7);
       }
     });
-    const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({map:facade}),blocks.length*2);
+    // Lit windows for the night view: a sparse warm pattern on the same grid as the facade.
+    let ws=91;const wr=()=>((ws=Math.imul(1664525,ws)+1013904223>>>0)/4294967296);
+    const lit=canvasTex('skylineLit',64,128,g=>{
+      g.fillStyle='#000';g.fillRect(0,0,64,128);
+      for(let y=6;y<125;y+=12)for(let x=4;x<62;x+=10){if(wr()<.42){g.fillStyle=wr()<.8?'#ffcf7a':'#cfe4ff';g.fillRect(x,y,7,7);}}
+    });
+    cityMat=new THREE.MeshStandardMaterial({map:facade,emissiveMap:lit,emissive:0xffffff,emissiveIntensity:0});
+    const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),cityMat,blocks.length*2);
+    mesh.castShadow=mesh.receiveShadow=true;
     [...blocks,...tops].forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,new THREE.Color(color));});
     group.add(mesh);
   }
@@ -1605,7 +1617,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     hwyStats={limits:limN,signs:chosen.length,tolls:tolls.length,rests:rests.length,lamps:lampPts.length,zones:zones.length,where:{tolls,rests,signs:chosen.map(sg=>{const a=atS(sg.r.pts,sg.L,sg.s);return {p:a.p,tg:a.tg.multiplyScalar(sg.dir),cls:sg.r.cls};})}};
     return zones;
   }
-  let streetLampMat=null,hwyStats=null;
+  let streetLampMat=null,hwyStats=null,cityMat=null;
   // Town street grids: local streets between the building blocks of 15 towns, at road
   // level and joined to the highways that pass through, plus a car park in each town
   // and a multi-level car park at the main railway stations.
@@ -2848,7 +2860,6 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       stops.value=key==='west'?'Nuapada':'Hirakhand City';
     }
     active=key;
-    sun.castShadow=renderer.shadowMap.enabled=key!=='map';
     if(key==='map'){sun.target.position.set(0,0,0);sun.position.copy(lightDir);}
     applyLayers();
     stage.classList.toggle('gmTracking',active!=='map');
@@ -2906,12 +2917,39 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     camera.position.set(...offset).multiplyScalar(zoom*(camera.aspect<1?1.3:1)).add(target);
     camera.position.y=Math.max(camera.position.y,heightAt(camera.position.x,camera.position.z)+3);
     camera.lookAt(target);
-    sun.target.position.copy(target);sun.position.copy(target).add(lightDir);
+    sun.target.position.copy(target);sun.position.copy(target).add(lightDir);shadowFollow=false;
 
   }
 
   /* resize + loop */
-  function resize() { const w = canvas.clientWidth, hh = canvas.clientHeight; if (!w || !hh) return; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); }
+  function resize() { const w = canvas.clientWidth, hh = canvas.clientHeight; if (!w || !hh) return; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if(composer)composer.setSize(w,hh); }
+  /* shadows and night glow. Shadows switch on for close views (and every tracking view); the
+     shadow box shrinks with the camera distance so a close look gets crisp shadows. Bloom runs only
+     at evening and night, and only above the mobile and low quality levels. */
+  let composer=null,bloomPass=null,shadowFollow=true;
+  function shadowsFor(distance){
+    const want=TQ!=='mobile'&&!radar.enabled&&(active!=='map'||distance<(sun.castShadow?120:95));
+    if(want!==sun.castShadow){sun.castShadow=renderer.shadowMap.enabled=want;if(!want&&active==='map'){sun.target.position.set(0,0,0);sun.position.copy(lightDir);}}
+    if(!want)return;
+    if(active==='map'||shadowFollow){sun.target.position.copy(controls.target);sun.position.copy(controls.target).add(lightDir);}
+    shadowFollow=true;
+    const half=clamp(distance*.5,4,31),c=sun.shadow.camera;
+    if(Math.abs(half-c.right)>half*.12){c.left=c.bottom=-half;c.right=c.top=half;c.updateProjectionMatrix();}
+    const size=TQ==='high'||TQ==='ultra'?2048:1024;
+    if(sun.shadow.mapSize.x!==size){sun.shadow.mapSize.set(size,size);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
+  }
+  function glowOn(){return DAY[dayKey].night&&TQ!=='mobile'&&TQ!=='low';}
+  function drawFrame(){
+    if(!glowOn()){renderer.render(scene,camera);return;}
+    if(!composer){
+      const rt=new THREE.WebGLRenderTarget(16,16,{type:THREE.HalfFloatType,samples:4});
+      composer=new EffectComposer(renderer,rt);composer.addPass(new RenderPass(scene,camera));
+      bloomPass=new UnrealBloomPass(new THREE.Vector2(256,256),.55,.45,.82);composer.addPass(bloomPass);composer.addPass(new OutputPass());
+      composer.setPixelRatio(renderer.getPixelRatio());composer.setSize(canvas.clientWidth||16,canvas.clientHeight||16);
+    }
+    bloomPass.strength=dayKey==='night'?.62:.42;
+    composer.render();
+  }
   const ro = new ResizeObserver(resize); ro.observe(canvas);
   let visible = true; const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; }); io.observe(canvas);
   const clock = new THREE.Clock(), mo = new THREE.Object3D();
@@ -2985,9 +3023,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const distance=camera.position.distanceTo(controls.target);
     scene.fog.near=Math.max(65,distance-95);
     scene.fog.far=Math.max(200,distance+450);
+    shadowsFor(distance);
     const az = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
     compass.style.transform = 'rotate(' + (az * 180 / Math.PI) + 'deg)';
-    renderer.render(scene, camera);
+    drawFrame();
     if(radar.enabled)radar.draw();else if(active==='map')placeLabels();
   }
 
@@ -3023,6 +3062,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     hemi.color.setHex(d.hemi[0]);hemi.groundColor.setHex(d.hemi[1]);hemi.intensity=d.hemi[2];
     sun.color.setHex(d.sun[0]);sun.intensity=d.sun[1];sun.position.set(...d.sun[2]);
     renderer.toneMappingExposure=d.exp;
+    lightDir.set(...d.sun[2]).normalize().multiplyScalar(82);
+    if(active==='map'){sun.target.position.set(0,0,0);sun.position.copy(lightDir);}
+    if(cityMat)cityMat.emissiveIntensity=k==='night'?.55:k==='evening'?.35:0;
+    // Unlit map strips (rivers, route ribbons) and sign faces would stay at full brightness in the
+    // dark, so scale them with the light. Lamps and headlights keep their colour.
+    const dim=k==='night'?.12:k==='evening'?.3:k==='golden'?.78:1,seen=new Set();
+    scene.traverse(o=>{const ms=o.material?(Array.isArray(o.material)?o.material:[o.material]):[];
+      for(const m of ms){if(seen.has(m)||!m.isMeshBasicMaterial||m.userData.glow||!(m.userData.dimAtNight||m.map))continue;seen.add(m);
+        m.userData.base=m.userData.base||m.color.clone();m.color.copy(m.userData.base).multiplyScalar(m.map?Math.max(dim,.35):dim);}});
     if(trafficSim)trafficSim.setNight(d.night);
     if(streetLampMat)streetLampMat.emissiveIntensity=d.night?2.2:0;
     settingsBox.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===k)));
@@ -3084,7 +3132,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     frameAvg=frameAvg*.95+Math.min(delta*1000,100)*.05;
     if((dprCheck+=delta)<2)return;dprCheck=0;
     const next=frameAvg>34?Math.max(.6,dpr-.15):frameAvg<20?Math.min(DPR_MAX,dpr+.1):dpr;
-    if(Math.abs(next-dpr)>.01){dpr=next;renderer.setPixelRatio(dpr);resize();}
+    if(Math.abs(next-dpr)>.01){dpr=next;renderer.setPixelRatio(dpr);if(composer)composer.setPixelRatio(dpr);resize();}
   }
   /* start */
   buildHeights(); buildOverlays(); setSource('etopo');
