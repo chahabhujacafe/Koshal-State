@@ -820,7 +820,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;stationYards.length=0;yardSkip.length=0;integratedAt.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;Object.keys(interchangeStats).forEach(k=>{if(k==='list')interchangeStats.list.length=0;else interchangeStats[k]=0;});stationYards.length=0;yardSkip.length=0;integratedAt.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -846,16 +846,29 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const gE = G('routes');
     const nodeUse = {};
     EXP.forEach(([, stops]) => stops.forEach(n => { nodeUse[n] = (nodeUse[n] || 0) + 1; }));
+    // Where two or more grid expressways meet, they meet at an elevated roundabout: each arm ends
+    // on the ring, so vehicles can turn onto any other arm (the ring used to be drawn only).
+    const hubsX=[];
+    Object.entries(nodeUse).forEach(([n, c]) => { if (c >= 2 || n === 'Hirakhand City') { const l = nodeLL(n); if (l) hubsX.push({ name:n, c:new THREE.Vector2(lonToX(l[0]),latToZ(l[1])), r:3.05*(n==='Hirakhand City'?1.35:1), ll:l }); } });
+    const hubAt=p=>hubsX.find(hb=>Math.hypot(p.x-hb.c.x,p.z-hb.c.y)<hb.r);
+    const edgePt=(a,b,hb)=>{let lo=0,hi=1;for(let k=0;k<24;k++){const m=(lo+hi)/2,x=a.x+(b.x-a.x)*m,z=a.z+(b.z-a.z)*m;if(Math.hypot(x-hb.c.x,z-hb.c.y)<hb.r)hi=m;else lo=m;}
+      const x=a.x+(b.x-a.x)*lo,z=a.z+(b.z-a.z)*lo;return new THREE.Vector3(x,deckHeight(x,z,2.46),z);};
     EXP.forEach(([name, stops]) => {
       const ll = stops.map(nodeLL).filter(Boolean); if (ll.length < 2) return;
-      const pts=deckPath(ll,2.46);
-      gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + name)));
-      gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
-      gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
-      roadPaths.push({ id: 'grid-' + name, name: name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway', towns: stops.slice() });
+      const full=deckPath(ll,2.46),pieces=[];let cur=[];
+      for(let i=0;i<full.length;i++){const p=full[i],hb=hubAt(p);
+        if(!hb){if(!cur.length&&i){const hp=hubAt(full[i-1]);if(hp)cur.push(edgePt(p,full[i-1],hp));}cur.push(p);}
+        else if(cur.length){cur.push(edgePt(full[i-1],p,hb));if(cur.length>1)pieces.push(cur);cur=[];}}
+      if(cur.length>1)pieces.push(cur);
+      pieces.forEach((pts,k)=>{
+        gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + name)));
+        gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
+        gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
+        roadPaths.push({ id: 'grid-' + name + (k?'~'+k:''), name: name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway', towns: stops.slice() });
+      });
     });
-    Object.entries(nodeUse).forEach(([n, c]) => { if (c >= 2 && n !== 'Hirakhand City') { const l = nodeLL(n); if (l) gE.add(interchange(l)); } });
-    const cap = nodeLL('Hirakhand City'); if (cap) gE.add(interchange(cap, 1.35));
+    for(const hb of hubsX){const {g,pts}=interchange(hb.ll,hb.r/3.05);gE.add(g);
+      roadPaths.push({id:'ring-'+hb.name,name:(hb.name==='Hirakhand City'?'Hirakhand Central':hb.name)+' roundabout',pts,width:1.3,lanes:2,limit:1.2,cls:'ramp',closed:true});interchangeStats.roundabouts++;}
     // bullet train: concrete viaduct with twin tracks, pylons and a moving train
     const gT = G('rail');
     const hub=BULLET.length>1?buildLine(gT,BULLET,false):null;
@@ -866,6 +879,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     buildNetwork(G,hub);
     connectLooseEnds(G('plan'));
+    buildInterchanges(G('plan'),hubsX);
     const streets=buildTownStreets(G('hwy'));
     const zones=buildHighwayFurniture(G('hwy'));
     buildTunnels(G('hwy'));
@@ -1290,7 +1304,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     rail:new THREE.MeshStandardMaterial({color:0xcfd3d6,metalness:.6,roughness:.35}),platform:new THREE.MeshStandardMaterial({color:0xcfc6b4,roughness:.9}),
     roof:new THREE.MeshStandardMaterial({color:0x9c3b2a,roughness:.6}),post:new THREE.MeshStandardMaterial({color:0x44505a}),fob:new THREE.MeshStandardMaterial({color:0x5f7f96,roughness:.6}),
     wagon:new THREE.MeshStandardMaterial({color:0x7a3b24,roughness:.8})};
-  const stationYards=[],yardSkip=[],integratedAt=[];
+  const stationYards=[],yardSkip=[],integratedAt=[],interchangeStats={roundabouts:0,diamonds:0,trumpets:0,parclos:0};
   function setupRailLine(grp,it,pts,S,trainList){
     const curve=new THREE.CatmullRomCurve3(pts),len=curve.getLength();
     const N=Math.max(80,Math.ceil(len*4)),samples=curve.getSpacedPoints(N);
@@ -1978,6 +1992,51 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // A road end that meets no road at its own level (an expressway stopping at a town where
   // the local roads run at ground level, for example) gets a slip road down or up to the
   // nearest road, so every road end joins the network.
+  // Where an elevated grid expressway crosses a national highway, state road or corridor at
+  // ground level, four ramps join the two: a diamond where the crossing road is a highway, and
+  // a partial cloverleaf (two diagonal ramps, two loops) where it is a busier corridor or ring.
+  function buildInterchanges(grp,hubs){
+    const xs=roadPaths.filter(r=>r.cls==='xway'&&String(r.id).startsWith('grid-'));
+    const locals=roadPaths.filter(r=>/^(nh|sx|corr|ring)$/.test(r.cls));
+    const found=[];
+    const walk=(pts,i,t,dist)=>{ // point `dist` km along a polyline from segment i at fraction t
+      let p=pts[i].clone().lerp(pts[i+1],t);const dir=Math.sign(dist);let left=Math.abs(dist),j=dir>0?i+1:i;
+      while(left>0&&j>=0&&j<pts.length){const q=pts[j],d=Math.hypot(q.x-p.x,q.z-p.z);if(d>=left){p=p.clone().lerp(q,left/d);left=0;break;}left-=d;p=q.clone();j+=dir;}
+      return left>0?null:p;};
+    for(const x of xs)for(let i=0;i<x.pts.length-1;i++){const a=x.pts[i],b=x.pts[i+1];
+      for(const l of locals)for(let j=0;j<l.pts.length-1;j++){const c=l.pts[j],d=l.pts[j+1];
+        const r1x=b.x-a.x,r1z=b.z-a.z,r2x=d.x-c.x,r2z=d.z-c.z,den=r1x*r2z-r1z*r2x;if(Math.abs(den)<1e-6)continue;
+        const t=((c.x-a.x)*r2z-(c.z-a.z)*r2x)/den,u=((c.x-a.x)*r1z-(c.z-a.z)*r1x)/den;if(t<0||t>1||u<0||u>1)continue;
+        const X=new THREE.Vector3(a.x+r1x*t,0,a.z+r1z*t),yx=a.y+(b.y-a.y)*t,yl=c.y+(d.y-c.y)*u;
+        if(yx-yl<1.2)continue;
+        const ang=Math.abs(r1x*r2x+r1z*r2z)/Math.hypot(r1x,r1z)/Math.hypot(r2x,r2z);if(ang>.6)continue; // too shallow a crossing for ramps
+        if(hubs.some(hb=>Math.hypot(X.x-hb.c.x,X.z-hb.c.y)<hb.r+3.2))continue;
+        if(found.some(f=>f.X.distanceTo(X)<9))continue;
+        found.push({X,x,i,t,l,j,u,type:l.cls==='nh'||l.cls==='sx'?'diamond':'parclo'});}}
+    const ramp=(A,c1,c2,B,k)=>{
+      const curve=new THREE.CubicBezierCurve3(A,c1,c2,B),pts=curve.getSpacedPoints(Math.max(10,Math.ceil(curve.getLength()/.3)));
+      pts.forEach((q,n)=>{const f=THREE.MathUtils.smoothstep(n/(pts.length-1),.08,.92);q.y=THREE.MathUtils.lerp(A.y,B.y,f);});
+      pts[0].copy(A);pts[pts.length-1].copy(B);
+      grp.add(roadStrip(pts,.55,rampTex(),2),skirts(pts,.55,.2,0xaebdb9),piers(pts,1.6,0xbdb8ad,.12));
+      occupied.push({points:pts,radius:.6});
+      roadPaths.push({id:k,name:'Interchange ramp',pts,width:.55,lanes:2,limit:1.2,cls:'ramp'});
+    };
+    found.slice(0,16).forEach((f,m)=>{
+      const xa=f.x.pts[f.i],xb=f.x.pts[f.i+1],U=new THREE.Vector3(xb.x-xa.x,0,xb.z-xa.z).normalize(),N=new THREE.Vector3(-U.z,0,U.x);
+      for(const sd of [1,-1])for(const dd of [1,-1]){
+        const P=walk(f.x.pts,f.i,f.t,dd*4.2);if(!P)continue;
+        const A=P.clone().addScaledVector(N,sd*.75);A.y=P.y;
+        // the point on the crossing road, on this side of the expressway
+        const l=f.l,lc=l.pts[f.j],ld=l.pts[f.j+1],V=new THREE.Vector3(ld.x-lc.x,0,ld.z-lc.z).normalize(),vs=Math.sign(V.dot(N))*sd||1;
+        const loop=f.type==='parclo'&&sd<0;
+        const B=walk(l.pts,f.j,f.u,vs*(loop?2.4:3.2));if(!B)continue;
+        if(loop)ramp(A,A.clone().addScaledVector(U,dd*2.6),B.clone().addScaledVector(N,sd*3.0),B,'ic'+m+'-'+sd+dd);
+        else ramp(A,A.clone().addScaledVector(U,-dd*1.6),B.clone().addScaledVector(U,dd*1.4),B,'ic'+m+'-'+sd+dd);
+      }
+      interchangeStats[f.type==='diamond'?'diamonds':'parclos']++;
+      (interchangeStats.list||(interchangeStats.list=[])).push([f.type,+xToLon(f.X.x).toFixed(3),+zToLat(f.X.z).toFixed(3),f.l.name||f.l.id]);
+    });
+  }
   function connectLooseEnds(grp){
     const list=roadPaths.slice();
     const near=(p,self,maxD,maxDy)=>{
@@ -2254,13 +2313,14 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   function interchange([lo,la],k=1){
     const g=new THREE.Group(),pts=[];
-    for(let i=0;i<=72;i++){
+    for(let i=0;i<72;i++){
       const a=i*Math.PI/36,x=lonToX(lo)+Math.cos(a)*3.05*k,z=latToZ(la)+Math.sin(a)*3.05*k;
-      pts.push(new THREE.Vector3(x,deckHeight(x,z,2.5),z));
+      pts.push(new THREE.Vector3(x,deckHeight(x,z,2.46),z));
     }
     occupied.push({points:pts,radius:1});
-    g.add(roadStrip(pts,.92,rampTex(),2),skirts(pts,.92,.28,0xaebdb9),piers(pts,2.35,0xbdb8ad,.17));
-    return g;
+    const loop=[...pts,pts[0].clone()];
+    g.add(roadStrip(loop,1.3,rampTex(),2),skirts(loop,1.3,.28,0xaebdb9),piers(loop,2.35,0xbdb8ad,.17));
+    return {g,pts};
   }
   const VEH_COL = [0xf2f2f2, 0xd94a3a, 0x2f5fbf, 0x1d1d1f, 0xe8c547, 0x9aa0a6, 0x2e8b57, 0xf08a24];
   function vehicleBatch(truck,count,width){
@@ -3377,7 +3437,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={get tunnelStats(){return tunnelStats},stationYards,yardSkip,integratedAt,builtStations,rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={get tunnelStats(){return tunnelStats},interchangeStats,stationYards,yardSkip,integratedAt,builtStations,rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
