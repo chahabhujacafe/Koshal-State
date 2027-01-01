@@ -349,7 +349,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     applyHeights();paint();
   }
-  const basin=new Float32Array(N);
+  const basin=new Float32Array(N),rawY=new Float32Array(N);
   const outline=new Path2D();
   HIRAKUD.forEach(({x,y},i)=>i?outline.lineTo(x,y):outline.moveTo(x,y));
   outline.closePath();
@@ -377,9 +377,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     grade.set(blur(grade,3));
     for(let i=0;i<N;i++){
       const terrainY=Math.max(0,elev[i]*.38+soft[i]*.62)*KM*ex;
+      rawY[i]=terrainY;
       const bed=.19*ex;
       const flat=Math.max(basin[i],apron[i]);
-      const y=THREE.MathUtils.lerp(terrainY,grade[i],corridor[i]);
+      const y=THREE.MathUtils.lerp(terrainY,grade[i],corridor[i]*(1-tunnelMask[i]));
       grade[i]=THREE.MathUtils.lerp(grade[i],bed,flat);
       pos.setY(i,THREE.MathUtils.lerp(y,bed,flat));
     }
@@ -855,6 +856,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     connectLooseEnds(G('plan'));
     const streets=buildTownStreets(G('hwy'));
     const zones=buildHighwayFurniture(G('hwy'));
+    buildTunnels(G('hwy'));
     const gV=G('traffic');
     trafficReady.then(mod=>{
       if(groups.traffic!==gV||!alive)return;
@@ -1816,6 +1818,85 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const sm=roadStrip(pts,.28,TEX.nh2(),1.4),sk=skirts(pts,.28,.12,0x8a8470);
       sm.userData={streetId:id,trimmed:true};sk.userData={streetId:id,trimmed:true};grp.add(sm,sk);
     }
+  }
+  // Tunnels, cuttings and retaining walls. Where a road or railway meets a hill that rises
+  // well above it, the hill is kept whole over the alignment and the line runs through a
+  // tunnel with a portal at each end; where the hill rises less, the line runs in a cutting
+  // between concrete retaining walls.
+  const tunnelMask=new Float32Array(N);let tunnelStats=null;
+  function wallStrip(pts,offset,hs,mat){
+    const pos=[],idx=[];
+    for(let i=0;i<pts.length;i++){
+      const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],tx=b.x-a.x,tz=b.z-a.z,l=Math.hypot(tx,tz)||1;
+      const nx=-tz/l*offset,nz=tx/l*offset,p=pts[i];
+      pos.push(p.x+nx,p.y-.05,p.z+nz,p.x+nx,p.y+hs[i],p.z+nz);
+      if(i){const k=i*2;idx.push(k-2,k-1,k,k-1,k+1,k);}
+    }
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();
+    const m=new THREE.Mesh(g,mat);return m;
+  }
+  function buildTunnels(grp){
+    tunnelMask.fill(0);
+    const wallMat=new THREE.MeshStandardMaterial({color:0xb9b4a8,roughness:.85,side:THREE.DoubleSide});
+    const portalMat=new THREE.MeshStandardMaterial({color:0xcfc9bb,roughness:.7});
+    const darkMat=new THREE.MeshBasicMaterial({color:0x0b0d0f,side:THREE.DoubleSide});
+    const lines=[];
+    for(const r of roadPaths)if(r.cls!=='street'&&r.cls!=='ramp'&&r.pts.length>2)lines.push({pts:r.pts,w:r.width,id:r.id,road:true,major:['xway','nh','sx','corr'].includes(r.cls)});
+    for(const l of railLines)lines.push({pts:l.curve.getSpacedPoints(Math.ceil(l.len/.3)),w:l.w,id:l.id,road:false,major:true});
+    const others=[];for(const L of lines)for(let i=1;i<L.pts.length;i++)others.push({a:L.pts[i-1],b:L.pts[i],id:L.id});
+    const nearOther=(x,z,id)=>others.some(o=>{if(o.id===id)return false;const dx=o.b.x-o.a.x,dz=o.b.z-o.a.z,L2=dx*dx+dz*dz||1,t=clamp(((x-o.a.x)*dx+(z-o.a.z)*dz)/L2,0,1);return Math.hypot(x-o.a.x-dx*t,z-o.a.z-dz*t)<1.6;});
+    let tunnels=0,tunnelKm=0,cutKm=0;const portals=[];
+    for(const L of lines){
+      // resample at 0.3 km
+      const src=L.pts,P=[src[0].clone()];
+      for(let i=1;i<src.length;i++){const a=src[i-1],b=src[i],n=Math.max(1,Math.round(a.distanceTo(b)/.3));for(let k=1;k<=n;k++)P.push(a.clone().lerp(b,k/n));}
+      const ex=P.map(p=>heightAt(p.x,p.z,rawY)-p.y);
+      // tunnels: runs where the hill stands 2.6 or more above the line for at least 1.5 km
+      const inT=new Array(P.length).fill(false);
+      for(let i=0;i<P.length;){
+        if(ex[i]<2.6){i++;continue;}let k=i;while(k+1<P.length&&ex[k+1]>=2.6)k++;
+        if((k-i)*.3>=1.5&&(k-i)*.3<=6&&i>2&&k<P.length-3&&L.major){
+          const a=i+1,b=k-1;
+          // only where the hill can be kept whole: no other road or line close by
+          let clear=0;for(let m=a;m<=b;m++)if(!nearOther(P[m].x,P[m].z,L.id)&&heightAt(P[m].x,P[m].z,channel)>4)clear++;
+          if(clear<(b-a+1)*.9){i=k+1;continue;}
+          for(let m=a;m<=b;m++)inT[m]=true;
+          // keep the hill over the tunnel, away from other lines and rivers; the hill
+          // starts just behind each portal, so the portal stands in the hill face
+          for(let m=a;m<=b;m++){const p=P[m],R=L.w/2+1.1,tgm=P[Math.min(m+1,P.length-1)].clone().sub(P[Math.max(m-1,0)]).setY(0).normalize();
+            for(let x=p.x-R;x<=p.x+R;x+=dx*.9)for(let z=p.z-R;z<=p.z+R;z+=dz*.9){if(Math.hypot(x-p.x,z-p.z)>R)continue;
+              const gi=Math.round((x+W_KM/2)/dx),gj=Math.round((z+H_KM/2)/dz);if(gi<0||gj<0||gi>SEG||gj>SEG)continue;
+              const along=(x-p.x)*tgm.x+(z-p.z)*tgm.z;if((m-a)*.3+along<.25||(b-m)*.3-along<.25)continue; // nothing in front of a portal
+              if(nearOther(x,z,L.id)||heightAt(x,z,channel)<4)continue;const kk=gj*stride+gi;tunnelMask[kk]=Math.max(tunnelMask[kk],1-Math.hypot(x-p.x,z-p.z)/R*.35);}}
+          // a portal at each end
+          for(const [m,dirSign] of [[a,1],[b,-1]]){
+            const p=P[m],q=P[m+dirSign],tg=q.clone().sub(p).setY(0).normalize(),side=new THREE.Vector3(-tg.z,0,tg.x),rot=Math.atan2(tg.x,tg.z);
+            const W=L.w+.5,H=L.road?.55:.7,T=.18;
+            const mk=(w,h,d,ox,oy,mat)=>{const mm=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);const c=p.clone().addScaledVector(side,ox);mm.position.set(c.x,p.y+oy,c.z);mm.rotation.y=rot;grp.add(mm);return mm;};
+            mk(W,.22,T,0,H+.11,portalMat);                       // lintel
+            mk(.25,H+.22,T,W/2-.12,(H+.22)/2-.05,portalMat);     // side piers
+            mk(.25,H+.22,T,-W/2+.12,(H+.22)/2-.05,portalMat);
+            const face=new THREE.Mesh(new THREE.PlaneGeometry(W-.5,H),darkMat);face.position.set(p.x,p.y+H/2,p.z).addScaledVector(tg,.12*dirSign);face.rotation.y=rot;grp.add(face);
+            // wing walls into the hillside
+            for(const sd of [1,-1]){const wall=new THREE.Mesh(new THREE.BoxGeometry(.12,H*.8,1.1),portalMat);const c=p.clone().addScaledVector(side,sd*(W/2+.1)).addScaledVector(tg,-.55*dirSign);wall.position.set(c.x,p.y+H*.4,c.z);wall.rotation.y=rot;grp.add(wall);}
+          }
+          tunnels++;tunnelKm+=(b-a)*.3;portals.push([xToLon(P[a].x),zToLat(P[a].z),L.id,+((b-a)*.3).toFixed(1)]);
+        }
+        i=k+1;
+      }
+      // cuttings: retaining walls on both sides where the hill stands 0.5 or more above the line
+      for(let i=0;i<P.length;){
+        if(ex[i]<.5||inT[i]){i++;continue;}let k=i;while(k+1<P.length&&ex[k+1]>=.5&&!inT[k+1])k++;
+        if(k-i>=2){
+          const seg=P.slice(i,k+1),hs=ex.slice(i,k+1).map((e,j)=>Math.min(.75,e*.35)*Math.min(1,j/2,(k-i-j)/2));
+          for(const sd of [1,-1])grp.add(wallStrip(seg,sd*(L.w/2+.12),hs,wallMat));
+          cutKm+=(k-i)*.3;
+        }
+        i=k+1;
+      }
+    }
+    tunnelStats={tunnels,tunnelKm:+tunnelKm.toFixed(1),cutKm:+cutKm.toFixed(1),portals};
+    if(tunnels){applyHeights();paint();}
   }
   // A road end that meets no road at its own level (an expressway stopping at a town where
   // the local roads run at ground level, for example) gets a slip road down or up to the
@@ -3015,7 +3096,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={get tunnelStats(){return tunnelStats},rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
