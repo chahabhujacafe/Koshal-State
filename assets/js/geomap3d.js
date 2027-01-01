@@ -686,9 +686,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const colors=[0xe0e1d3,0x88abaf,0xd9b083,0x729aa7,0xdce5e7];
     let seed=258;
     const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-    for(const name of ['Hirakhand City','Sambalpur','Bargarh','Balangir','Jharsuguda','Bhawanipatna','Sundargarh','Rourkela']){
-      const ll=nodeLL(name);if(!ll)continue;
-      const cx=lonToX(ll[0]),cz=latToZ(ll[1]),r=name==='Hirakhand City'?11:6;
+    for(const name of ['Hirakhand City','Sambalpur','Bargarh','Balangir','Jharsuguda','Bhawanipatna','Sundargarh','Rourkela','Deogarh','Sonepur','Boudh','Titlagarh','Kantabanji','Nuapada','Padampur','Burla']){
+      const ll=placeLL(name);if(!ll)continue;
+      const cx=lonToX(ll[0]),cz=latToZ(ll[1]),r=name==='Hirakhand City'?11:(TOWN_GRID.find(t=>t[0]===name)||[0,6])[1];
       for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
         const d=Math.hypot(i,j)/r;if(d>1||random()>.9)continue;
         const x=cx+i*.94,z=cz+j*.94;
@@ -807,7 +807,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -853,6 +853,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     buildNetwork(G,hub);
     connectLooseEnds(G('plan'));
+    const streets=buildTownStreets(G('hwy'));
     const zones=buildHighwayFurniture(G('hwy'));
     const gV=G('traffic');
     trafficReady.then(mod=>{
@@ -1262,6 +1263,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // train on the same track occupies, and the signal before an occupied block shows red,
   // the one before that yellow.
   const railLines=[];
+  const MAJOR_STATIONS=new Set(['Sambalpur','Jharsuguda','Rourkela','Balangir','Titlagarh','Bargarh Road','Kesinga','Sambalpur City','Bhawanipatna','Kantabanji']),carParkAt=new Set();
   const SIG_SPACING=7;
   const placeLL=name=>{const P=window.KoshalNet&&window.KoshalNet.P;return P&&P[name]?P[name]:nodeLL(name);};
   function setupRailLine(grp,it,pts,S,trainList){
@@ -1294,7 +1296,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       if((dir>0&&s>=len-.01)||(dir<0&&s<=.01))continue;
       const u=clamp(s/len,0,1),p=curve.getPointAt(u),tg=curve.getTangentAt(u).multiplyScalar(dir);
       const left=new THREE.Vector3(tg.z,0,-tg.x).normalize();
-      const off=double?S.w/2+.06:S.w/2+.06;
+      const off=S.w/2-.05; // on the deck, outside the track, so the mast never overhangs a viaduct
       masts.push({s,dir,pos:p.clone().addScaledVector(left,off),tg});
     }
     const mastM=new THREE.InstancedMesh(mastGeo,new THREE.MeshStandardMaterial({color:0x2e3236,roughness:.7}),masts.length);
@@ -1325,6 +1327,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         for(const k of [-.5,0,.5]){const post=new THREE.Mesh(new THREE.BoxGeometry(.015,.16,.015),new THREE.MeshStandardMaterial({color:0x44505a}));
           post.position.set(c.x+tg.x*k,p.y+.14,c.z+tg.z*k);grp.add(post);}
       }
+      if(MAJOR_STATIONS.has(o.name)&&!carParkAt.has(o.name)){carParkAt.add(o.name);stationCarPark(grp,p,side.clone().negate(),tg,o.name);}
       const b=p.clone().addScaledVector(side,(S.w/2+.42)*(double?1:1));
       const bld=new THREE.Mesh(new THREE.BoxGeometry(.34,.18,.7),new THREE.MeshStandardMaterial({color:0xe9d8b4,roughness:.85}));
       bld.position.set(b.x,heightAt(b.x,b.z)+.09,b.z);bld.rotation.y=rot;grp.add(bld);
@@ -1579,6 +1582,84 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     return zones;
   }
   let streetLampMat=null,hwyStats=null;
+  // Town street grids: local streets between the building blocks of 15 towns, at road
+  // level and joined to the highways that pass through, plus a car park in each town
+  // and a multi-level car park at the main railway stations.
+  const TOWN_GRID=[['Sambalpur',6],['Bargarh',6],['Balangir',6],['Jharsuguda',6],['Bhawanipatna',6],['Sundargarh',6],['Rourkela',6],
+    ['Deogarh',4],['Sonepur',4],['Boudh',4],['Titlagarh',4],['Kantabanji',4],['Nuapada',4],['Padampur',4],['Burla',4]];
+  const CELL=.94;
+  function buildTownStreets(grp){
+    const tex=TEX.nh2();
+    let n=0;
+    for(const [name,r] of TOWN_GRID){
+      const ll=placeLL(name);if(!ll)continue;
+      const cx=lonToX(ll[0]),cz=latToZ(ll[1]),R=r*CELL;
+      const lines=[];
+      for(let k=-r+1;k<r;k+=2){
+        const o=(k+.5)*CELL; // buildings sit on whole cells, so the street runs between cell k and k+1
+        const half=Math.sqrt(Math.max(0,R*R-o*o));if(half<1.2)continue;
+        for(const axis of ['x','z']){
+          const pts=[];
+          for(let t=-half;t<=half+1e-6;t+=.45){
+            const x=axis==='x'?cx+t:cx+o,z=axis==='x'?cz+o:cz+t;
+            pts.push(new THREE.Vector3(x,deckHeight(x,z,.3),z));
+          }
+          if(pts.length>=3)lines.push(pts);
+        }
+      }
+      // Streets stop at other roads: where a street meets a road at about its level it
+      // ends on that road's edge as a junction, rising to its deck; under a high viaduct it
+      // passes beneath; it never runs through an embankment or another carriageway.
+      const segs=[];
+      for(const r of roadPaths){if(r.cls==='street')continue;for(let i=1;i<r.pts.length;i++){const a=r.pts[i-1],b=r.pts[i];
+        if(Math.min(a.x,b.x)>cx+R+2||Math.max(a.x,b.x)<cx-R-2||Math.min(a.z,b.z)>cz+R+2||Math.max(a.z,b.z)<cz-R-2)continue;segs.push({a,b,w:r.width});}}
+      const near=p=>{let best=null;for(const sg of segs){const dx=sg.b.x-sg.a.x,dz=sg.b.z-sg.a.z,L2=dx*dx+dz*dz||1;const t=clamp(((p.x-sg.a.x)*dx+(p.z-sg.a.z)*dz)/L2,0,1);
+        const qx=sg.a.x+dx*t,qz=sg.a.z+dz*t,d=Math.hypot(p.x-qx,p.z-qz)-sg.w/2;if(!best||d<best.d)best={d,y:sg.a.y+(sg.b.y-sg.a.y)*t,q:new THREE.Vector3(qx,0,qz),w:sg.w};}return best;};
+      let k=0;
+      for(const pts of lines){
+        const runs=[];let cur=[];
+        for(const p of pts){const nb=near(p);const blocked=(nb&&nb.d<.2&&(nb.y-p.y)<1.25)||heightAt(p.x,p.z,basin)>.02;p.nb=nb;if(blocked){if(cur.length)runs.push(cur);cur=[];}else cur.push(p);}
+        if(cur.length)runs.push(cur);
+        for(const run of runs){
+          if(run.length<3)continue;
+          // ease each end that stops at a road up to that road's deck, onto its edge
+          for(const end of [0,1]){
+            const i0=end?run.length-1:0,p=run[i0],nb=p.nb;if(!nb||nb.d>1.1)continue;
+            const dir=(end?run[i0].clone().sub(run[i0-1]):run[0].clone().sub(run[1])).setY(0).normalize();
+            const tip=p.clone().addScaledVector(dir,Math.max(0,nb.d+.02));tip.y=nb.y-.02;
+            if(end)run.push(tip);else run.unshift(tip);
+            const m=run.length;for(let j=1;j<=3&&j<m-1;j++){const q=end?run[m-1-j]:run[j],f=1-j/4;q.y=THREE.MathUtils.lerp(q.y,tip.y,f);}
+          }
+          grp.add(roadStrip(run,.28,tex,1.4));
+          roadPaths.push({id:'town-'+name+'-'+(k++),name:name+' street',pts:run,width:.28,lanes:2,limit:1.0,cls:'street'});
+          n++;
+        }
+      }
+      // town car park: a lot in a block by the centre, reached from the nearest street corner
+      const lotC=new THREE.Vector3(cx+CELL*2,0,cz-CELL);lotC.y=heightAt(lotC.x,lotC.z)+lift()-.02;
+      occupied.push({points:[{x:lotC.x,z:lotC.z}],radius:.5});
+      const lotTex=canvasTex('townLot',128,128,c=>{c.fillStyle='#55585b';c.fillRect(0,0,128,128);c.fillStyle='#f0f0f0';for(let x=8;x<128;x+=15){c.fillRect(x,6,2,40);c.fillRect(x,82,2,40);}},false);
+      const lot=new THREE.Mesh(new THREE.BoxGeometry(.7,.05,.7),new THREE.MeshStandardMaterial({map:lotTex,roughness:.9}));
+      lot.position.copy(lotC);grp.add(lot);
+      const bays=[];for(let i=0;i<8;i++){const p=new THREE.Vector3(lotC.x-.26+(i%4)*.17,lotC.y+.03,lotC.z+(i<4?-.2:.2));bays.push({p,yaw:i<4?0:Math.PI});}
+      parkings.push({at:new THREE.Vector3(cx+CELL*1.5,lotC.y,cz-CELL*.5),bays,name:name+' town car park'});
+    }
+    return n;
+  }
+  function stationCarPark(grp,p,side,tg,name){
+    // a three-level car park beside a busy station; cars park on the open roof deck
+    const c=p.clone().addScaledVector(side,1.35);const gy=heightAt(c.x,c.z)+lift()-.05,rot=Math.atan2(tg.x,tg.z);
+    const deckTex=canvasTex('mlcpSide',64,64,g=>{g.fillStyle='#d9d4c8';g.fillRect(0,0,64,64);g.fillStyle='#3b4247';for(let y=10;y<64;y+=21)g.fillRect(0,y,64,7);},true);
+    const body=new THREE.Mesh(new THREE.BoxGeometry(.9,.36,.6),new THREE.MeshStandardMaterial({map:deckTex,roughness:.8}));
+    body.position.set(c.x,gy+.18,c.z);body.rotation.y=rot;grp.add(body);
+    const roofTex=canvasTex('mlcpRoof',128,64,g=>{g.fillStyle='#62666a';g.fillRect(0,0,128,64);g.fillStyle='#eee';for(let x=6;x<128;x+=13){g.fillRect(x,3,2,22);g.fillRect(x,39,2,22);}},false);
+    const roof=new THREE.Mesh(new THREE.BoxGeometry(.92,.02,.62),new THREE.MeshStandardMaterial({map:roofTex}));roof.position.set(c.x,gy+.37,c.z);roof.rotation.y=rot;grp.add(roof);
+    const signT=canvasTex('mlcpSign',128,64,g=>{g.fillStyle='#1d5fa8';g.fillRect(0,0,128,64);g.fillStyle='#fff';g.font='bold 44px sans-serif';g.textAlign='center';g.fillText('P',64,48);},false);
+    const sg=new THREE.Mesh(new THREE.PlaneGeometry(.16,.08),new THREE.MeshBasicMaterial({map:signT,side:THREE.DoubleSide}));sg.position.set(c.x,gy+.45,c.z);sg.rotation.y=rot;grp.add(sg);
+    const bays=[];for(let i=0;i<10;i++){const q=c.clone().addScaledVector(tg,-.36+(i%5)*.18).addScaledVector(side,i<5?-.16:.16);q.y=gy+.39;bays.push({p:q,yaw:rot+Math.PI/2+(i<5?0:Math.PI)});}
+    occupied.push({points:[{x:c.x,z:c.z}],radius:.7});
+    parkings.push({at:c.clone().setY(gy),bays,name:name+' station car park'});
+  }
   // A road end that meets no road at its own level (an expressway stopping at a town where
   // the local roads run at ground level, for example) gets a slip road down or up to the
   // nearest road, so every road end joins the network.

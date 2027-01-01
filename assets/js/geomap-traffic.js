@@ -262,12 +262,18 @@ export function createTraffic(ctx) {
     n.deg = n.edges.length;
     n.exit = n.deg === 1 && (n.p.x < boxM.minX + 1.5 || n.p.x > boxM.maxX - 1.5 || n.p.z < boxM.minZ + 1.5 || n.p.z > boxM.maxZ - 1.5);
     n.turn = n.deg === 1 && !n.exit;
-    n.signal = n.deg >= 3 && !n.edges.every(e => e.cls === 'xway');
+    n.signal = n.deg >= 3 && !n.edges.every(e => e.cls === 'xway') && !n.edges.every(e => e.cls === 'street');
     n.phaseT = Math.random() * 20;
-    // one signal phase per road through the junction: both directions of a road go together
-    n.phases = [...new Set(n.edges.map(e => e.path.id))];
-    n.phaseOf = new Map(n.edges.map(e => [e.id + ':' + (e.b === n ? 0 : 1), n.phases.indexOf(e.path.id)]));
-    if (n.phases.length < 2) n.signal = false;
+    // two signal phases by axis: approaches that line up (both directions of one road, or
+    // streets crossing a highway on the same line) go together, as at a real crossroads
+    const RANK = { xway: 6, sx: 5, nh: 5, corr: 4, ring: 3, build: 3, rural: 2, ramp: 2, street: 1 };
+    const axis = e => { const pts = e.pts, fromA = e.a === n, p0 = fromA ? pts[0] : pts[pts.length - 1], p1 = fromA ? pts[Math.min(3, pts.length - 1)] : pts[Math.max(0, pts.length - 4)]; return ((Math.atan2(p1.z - p0.z, p1.x - p0.x) % Math.PI) + Math.PI) % Math.PI; };
+    const main = n.edges.reduce((b, e) => (RANK[e.cls] || 2) > (RANK[b.cls] || 2) ? e : b, n.edges[0]);
+    const ref = axis(main);
+    const phaseFor = e => { let d = Math.abs(axis(e) - ref); d = Math.min(d, Math.PI - d); return d > Math.PI / 4 ? 1 : 0; };
+    n.phaseOf = new Map(n.edges.map(e => [e.id + ':' + (e.b === n ? 0 : 1), phaseFor(e)]));
+    n.phases = [...new Set(n.phaseOf.values())];
+    if (n.phases.length < 2) { n.signal = false; n.phaseOf = new Map([...n.phaseOf].map(([k]) => [k, 0])); }
   }
   // lane helpers: dir 0 runs a->b, dir 1 runs b->a
   const laneEndNode = ln => ln.dir === 0 ? ln.e.b : ln.e.a, laneStartNode = ln => ln.dir === 0 ? ln.e.a : ln.e.b;
@@ -313,7 +319,7 @@ export function createTraffic(ctx) {
   function pickType(cls) {
     for (let k = 0; k < 8; k++) {
       let r = Math.random() * totalShare;
-      for (const t of VEHICLE_TYPES) { r -= t.share; if (r <= 0) { if (cls === 'xway' && t.slow) break; if (cls === 'rural' && (t.body === 'container' || t.lux)) break; return t; } }
+      for (const t of VEHICLE_TYPES) { r -= t.share; if (r <= 0) { if (cls === 'xway' && t.slow) break; if ((cls === 'rural' || cls === 'street') && (t.body === 'container' || t.lux)) break; return t; } }
     }
     return VEHICLE_TYPES[2];
   }
@@ -324,7 +330,7 @@ export function createTraffic(ctx) {
   const laneLen = edges.reduce((s, e) => s + e.L * e.perDir * 2 * (e.cls === 'xway' ? 1.2 : e.cls === 'rural' ? .35 : e.cls === 'nh' || e.cls === 'sx' ? 1 : .7), 0);
   const per = TARGET / Math.max(1, laneLen);
   for (const e of edges) for (const dir of [0, 1]) for (const ln of e.lanes[dir]) {
-    const w = (e.cls === 'xway' ? 1.2 : e.cls === 'rural' ? .35 : e.cls === 'nh' || e.cls === 'sx' ? 1 : .7);
+    const w = (e.cls === 'xway' ? 1.2 : e.cls === 'rural' ? .35 : e.cls === 'street' ? .5 : e.cls === 'nh' || e.cls === 'sx' ? 1 : .7);
     let n = Math.floor(e.L * per * w + Math.random());
     const spacing = e.L / Math.max(1, n);
     for (let k = 0; k < n; k++) {
@@ -379,8 +385,24 @@ export function createTraffic(ctx) {
   sigList.forEach((s, i) => { mo.position.copy(s.p); mo.rotation.set(0, 0, 0); mo.scale.set(1, 1, 1); mo.updateMatrix(); poles.setMatrixAt(i, mo.matrix); });
   poles.count = redL.count = greenL.count = sigList.length; root.add(poles, redL, greenL);
   /* ---- 7. simulation step */
-  const GREEN = 11, AMBER = 1.8;
-  function nodeGreen(n, approachId) { if (!n.signal) return true; const cyc = n.phases.length; const slot = Math.floor(n.phaseT / (GREEN + AMBER)) % cyc; const inSlot = n.phaseT % (GREEN + AMBER) < GREEN; return inSlot && n.phaseOf.get(approachId) === slot; }
+  // vehicle-actuated signals: a phase stays green while traffic keeps arriving, up to
+  // GREEN_MAX, and hands over early (after GREEN_MIN) when its approaches are empty and
+  // another approach has traffic waiting; AMBER separates the phases
+  const GREEN_MIN = 5, GREEN_MAX = 22, AMBER = 1.8;
+  for (const n of nodes) { n.cur = 0; n.tIn = Math.random() * 8; n.amber = false; n.tA = 0; n.inLanes = []; }
+  for (const e of edges) for (const lanes of e.lanes) for (const ln of lanes) { const n = ln.dir === 0 ? e.b : e.a; if (n.signal) n.inLanes.push(ln); }
+  function updateSignals(dt) {
+    for (const n of nodes) {
+      if (!n.signal) continue;
+      if (n.amber) { n.tA += dt; if (n.tA >= AMBER) { n.amber = false; n.tIn = 0; n.cur = n.next; } continue; }
+      n.tIn += dt;
+      const demand = [false, false];
+      for (const ln of n.inLanes) { const f = ln.veh[ln.veh.length - 1]; if (f && ln.e.L - f.s < 2.5) demand[n.phaseOf.get(ln.e.id + ':' + ln.dir)] = true; }
+      const other = 1 - n.cur;
+      if (demand[other] && (n.tIn > GREEN_MAX || (n.tIn > GREEN_MIN && !demand[n.cur]))) { n.amber = true; n.tA = 0; n.next = other; }
+    }
+  }
+  function nodeGreen(n, approachId) { if (!n.signal) return true; return !n.amber && n.phaseOf.get(approachId) === n.cur; }
   function accel(v, gap, dv, v0) {
     const sStar = IDM.s0 + Math.max(0, v.v * IDM.T + v.v * dv / (2 * Math.sqrt(IDM.a * IDM.b)));
     return IDM.a * (1 - Math.pow(v.v / Math.max(.05, v0), IDM.delta) - Math.pow(sStar / Math.max(.01, gap), 2));
@@ -415,7 +437,7 @@ export function createTraffic(ctx) {
     return [50, 0];
   }
   function step(dt) {
-    for (const n of nodes) if (n.signal) n.phaseT += dt;
+    updateSignals(dt);
     // longitudinal: IDM on every lane, front to back
     for (const e of edges) for (const lanes of e.lanes) for (const ln of lanes) {
       const arr = ln.veh;
