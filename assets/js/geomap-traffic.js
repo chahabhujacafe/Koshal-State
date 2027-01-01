@@ -390,7 +390,7 @@ export function createTraffic(ctx) {
   const sigList = [];
   for (const n of nodes) if (n.signal) n.edges.forEach((e, k) => {
     const into = e.b === n ? 0 : 1, ln = e.lanes[into][0], p = new THREE.Vector3(), tg = new THREE.Vector3();
-    posOn(ln, Math.max(0, e.L - .45), ln.off + .25, p, tg);
+    posOn(ln, Math.max(0, e.L - .45), e.path.width / 2 + .05, p, tg); // on the left kerb, outside the carriageway
     sigList.push({ n, k, p });
   });
   const poleGeo = new THREE.CylinderGeometry(.012, .012, .32, 5); poleGeo.translate(0, .16, 0);

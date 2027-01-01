@@ -807,7 +807,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -1265,7 +1265,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // by three-aspect colour-light signals; a train may only enter a block that no other
   // train on the same track occupies, and the signal before an occupied block shows red,
   // the one before that yellow.
-  const railLines=[],bulletPaths=[];let sharedKm=0;
+  const railLines=[],bulletPaths=[],builtStations=[];let sharedKm=0;
   const MAJOR_STATIONS=new Set(['Sambalpur','Jharsuguda','Rourkela','Balangir','Titlagarh','Bargarh Road','Kesinga','Sambalpur City','Bhawanipatna','Kantabanji']),carParkAt=new Set();
   const SIG_SPACING=7;
   const placeLL=name=>{const P=window.KoshalNet&&window.KoshalNet.P;return P&&P[name]?P[name]:nodeLL(name);};
@@ -1320,6 +1320,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for(const o of stops){
       const u=o.s/len,p=curve.getPointAt(u),tg=curve.getTangentAt(u);
       const side=new THREE.Vector3(-tg.z,0,tg.x).normalize(),rot=Math.atan2(tg.x,tg.z);
+      // a station that another line already built (a junction) is shared, not built twice;
+      // and no platform may reach across another line's tracks
+      const dup=builtStations.some(b=>b.name===o.name||Math.hypot(b.p.x-p.x,b.p.z-p.z)<2.2);
+      const clash=railLines.some(l=>l!==line&&[-1.1,0,1.1].some(k=>{const q=p.clone().addScaledVector(tg,k);let md=1e9;const pts=l.samples||(l.samples=l.curve.getSpacedPoints(Math.ceil(l.len/.4)));for(const c of pts){const d=Math.hypot(c.x-q.x,c.z-q.z);if(d<md)md=d;}return md<l.w/2+.5;}));
+      if(dup||clash)continue;
+      builtStations.push({name:o.name,p:p.clone()});
       const sides=double?[1,-1]:[1];
       for(const sd of sides){
         const c=p.clone().addScaledVector(side,sd*(S.w/2+.11));
@@ -1509,6 +1515,19 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         for(const sd of [1,-1]){const q=c.clone().addScaledVector(left,sd*bw*.35);const m=new THREE.Mesh(new THREE.BoxGeometry(.025,.5,.025),post);m.position.set(q.x,p.y+.2,q.z);grp.add(m);}
       }
     }
+    // speed limit signs beside each road every ~15 km and near town entries
+    const LIMIT={xway:100,sx:80,nh:80,corr:80,ring:60,rural:50,build:60};
+    const limMat={};const limTex=v=>limMat[v]||(limMat[v]=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,transparent:true,map:canvasTex('lim'+v,64,64,c=>{c.clearRect(0,0,64,64);c.fillStyle='#fff';c.beginPath();c.arc(32,32,30,0,7);c.fill();c.lineWidth=8;c.strokeStyle='#d62a1e';c.beginPath();c.arc(32,32,26,0,7);c.stroke();c.fillStyle='#111';c.font='bold 24px sans-serif';c.textAlign='center';c.fillText(String(v),32,41);},false)}));
+    const limGeo=new THREE.CircleGeometry(.08,20),limPost=new THREE.BoxGeometry(.012,.22,.012);let limN=0;
+    for(const r of roadPaths){
+      const v=LIMIT[r.cls];if(!v||r.pts.length<2)continue;
+      const L=cum(r.pts),total=L.at(-1);
+      for(let s=3;s<total-1&&limN<600;s+=15)for(const dir of [1,-1]){
+        const a=atS(r.pts,L,dir>0?s:total-s),p=a.p,tg=a.tg.multiplyScalar(dir),left=new THREE.Vector3(tg.z,0,-tg.x),q=p.clone().addScaledVector(left,r.width/2+.14);
+        const m=new THREE.Mesh(limGeo,limTex(v));m.position.set(q.x,p.y+.24,q.z);m.rotation.y=Math.atan2(-tg.x,-tg.z);grp.add(m);
+        const po=new THREE.Mesh(limPost,post);po.position.set(q.x,p.y+.11,q.z);grp.add(po);limN++;
+      }
+    }
     // toll plazas: one on each expressway and state expressway, away from towns
     const zones=[];
     for(const {r,L,total,towns} of plan){
@@ -1581,7 +1600,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         q.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.atan2(l.tg.x,l.tg.z)+Math.PI/2);m4.compose(v.copy(l.q).setY(l.q.y+.5).addScaledVector(l.side||new THREE.Vector3(),.03),q,one);headM.setMatrixAt(i,m4);});
       grp.add(poleM,headM);
     }
-    hwyStats={signs:chosen.length,tolls:tolls.length,rests:rests.length,lamps:lampPts.length,zones:zones.length,where:{tolls,rests,signs:chosen.map(sg=>{const a=atS(sg.r.pts,sg.L,sg.s);return {p:a.p,tg:a.tg.multiplyScalar(sg.dir),cls:sg.r.cls};})}};
+    hwyStats={limits:limN,signs:chosen.length,tolls:tolls.length,rests:rests.length,lamps:lampPts.length,zones:zones.length,where:{tolls,rests,signs:chosen.map(sg=>{const a=atS(sg.r.pts,sg.L,sg.s);return {p:a.p,tg:a.tg.multiplyScalar(sg.dir),cls:sg.r.cls};})}};
     return zones;
   }
   let streetLampMat=null,hwyStats=null;
@@ -2941,10 +2960,16 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const d=camera.position.distanceTo(controls.target);if(d>60){camera.position.lerp(controls.target,1-40/d);}}
     if(mode==='car'||mode==='driver'){const list=trafficSim?trafficSim.vehicles.filter(v=>v.state==='drive'&&v.v>.3&&v.t.L<1):[];camSubject=list[(Math.random()*list.length)|0]||null;}
     if(mode==='train'){const list=trains.filter(t=>t.ops&&t.view==='ir');camSubject=list[(Math.random()*list.length)|0]||null;}
-    if((mode==='car'||mode==='driver'||mode==='train')&&!camSubject)setCamera('orbit');
+    if(mode==='highway'){const list=trafficSim?trafficSim.vehicles.filter(v=>v.state==='drive'&&v.v>.5&&v.ln&&(v.ln.e.cls==='xway'||v.ln.e.cls==='sx')):[];camSubject=list[(Math.random()*list.length)|0]||null;}
+    if(mode==='top'){const d=Math.max(30,camera.position.distanceTo(controls.target));controls.minDistance=1;camera.position.set(controls.target.x,controls.target.y+d,controls.target.z+.01);}
+    if(mode==='station'){const stops=railLines.flatMap(l=>l.stops.map(st=>({l,st})));const k=stops[(Math.random()*stops.length)|0];
+      if(k){const p=k.l.curve.getPointAt(k.st.s/k.l.len),tg=k.l.curve.getTangentAt(k.st.s/k.l.len);controls.minDistance=.5;controls.target.copy(p);camera.position.set(p.x-tg.z*2.2+tg.x*1.6,p.y+1.3,p.z+tg.x*2.2+tg.z*1.6);}}
+    if(mode==='junction'&&trafficSim){const js=trafficSim.nodes.filter(n=>n.signal).sort((a,b)=>b.inLanes.length-a.inLanes.length).slice(0,12);const n=js[(Math.random()*js.length)|0];
+      if(n){controls.minDistance=.5;controls.target.copy(n.p);camera.position.set(n.p.x+3.2,n.p.y+5.2,n.p.z+3.6);}}
+    if((mode==='car'||mode==='driver'||mode==='train'||mode==='highway')&&!camSubject)setCamera('orbit');
   }
   function followCamera(){
-    if(camMode==='orbit'||camMode==='drone'||!camSubject)return;
+    if(camMode==='orbit'||camMode==='drone'||camMode==='top'||camMode==='station'||camMode==='junction'||!camSubject)return;
     if(camMode==='train'){
       const o=camSubject.ops,u=clamp(o.s/o.line.len,0,1),p=camSubject.curve.getPointAt(u),tg=camSubject.curve.getTangentAt(u);if(o.dir<0)tg.negate();
       p.x+=-tg.z*camSubject.lane;p.z+=tg.x*camSubject.lane;
@@ -2953,6 +2978,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const v=camSubject;if(v.state!=='drive'||!v.ln){setCamera(camMode);return;}
       trafficSim.posOn(v.ln,v.s,v.lat,camT,camV);const tg=camV.clone();
       if(camMode==='driver'){camV.copy(camT).addScaledVector(tg,v.t.L*.2);camV.y+=v.t.H*.9+.02;camT.addScaledVector(tg,3);camT.y=camV.y-.15;}
+      else if(camMode==='highway'){const side=new THREE.Vector3(tg.z,0,-tg.x);camV.copy(camT).addScaledVector(tg,-2.6).addScaledVector(side,-1.1);camV.y+=1.3;camT.addScaledVector(tg,1.2);}
       else{camV.copy(camT).addScaledVector(tg,-1.4);camV.y+=.55;camT.addScaledVector(tg,.6);}
     }
     camera.position.lerp(camV,.2);controls.target.lerp(camT,.25);camera.lookAt(controls.target);
@@ -2961,7 +2987,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const settingsBox=h('div',{class:'gmSettings',hidden:true},
     h('strong',{text:T('View settings','ଦେଖିବା')}),
     h('span',{class:'gmSetLabel',text:T('Time of day','ବେଳା')}),btnRow(Object.entries(DAY).map(([k,d])=>[k,d.label]),'day',setDay),
-    h('span',{class:'gmSetLabel',text:T('Camera','କ୍ୟାମେରା')}),btnRow([['orbit',T('Orbit','ଘୁରା')],['drone',T('Drone','ଡ୍ରୋନ୍')],['car',T('Follow a car','ଗାଡ଼ି ପଛେ')],['driver',T('Driver view','ଚାଳକ')],['train',T('Follow a train','ଟ୍ରେନ୍ ପଛେ')]],'cam',setCamera),
+    h('span',{class:'gmSetLabel',text:T('Camera','କ୍ୟାମେରା')}),btnRow([['orbit',T('Orbit','ଘୁରା')],['top',T('Top view','ଉପରୁ')],['drone',T('Drone','ଡ୍ରୋନ୍')],['car',T('Follow a car','ଗାଡ଼ି ପଛେ')],['driver',T('Driver view','ଚାଳକ')],['highway',T('Highway','ରାଜପଥ୍')],['train',T('Follow a train','ଟ୍ରେନ୍ ପଛେ')],['station',T('Station','ଷ୍ଟେସନ୍')],['junction',T('Junction','ଛକ')]],'cam',setCamera),
     h('span',{class:'gmSetLabel',text:T('Simulation speed','ବେଗ୍')}),btnRow([['0.5','½×'],['1','1×'],['2','2×'],['4','4×']],'speed',k=>{simSpeed=+k;settingsBox.querySelectorAll('[data-speed]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.speed===k)));}),
     h('span',{class:'gmSetLabel',text:T('Traffic and detail','ଗାଡ଼ି ସଂଖ୍ୟା')}),btnRow([['mobile',T('Phone','ଫୋନ୍')],['low',T('Low','କମ୍')],['medium',T('Medium','ମଝି')],['high',T('High','ବେଶି')],['ultra',T('Ultra','ଖୁବ୍ ବେଶି')]],'q',setQuality),
     h('small',{text:T('Phone about 220 vehicles, Low 450, Medium 1,000, High 2,000, Ultra 4,000. The picture sharpens or softens itself to keep the motion smooth.','ଗାଡ଼ି ସଂଖ୍ୟା ବଦଲାଉ।')}));
