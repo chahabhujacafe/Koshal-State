@@ -210,7 +210,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.07; controls.maxPolarAngle = 1.32; controls.minDistance = 40; controls.maxDistance = 950;
   controls.autoRotateSpeed = 0.5; controls.screenSpacePanning = false;
-  scene.add(new THREE.HemisphereLight(0xe9f3ff, 0x52604e, 1.15));
+  const hemi=new THREE.HemisphereLight(0xe9f3ff, 0x52604e, 1.15);scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff4e0, 2.4); sun.position.set(-260, 320, -180); scene.add(sun); // light from the north-west, as on printed relief maps
 
   // Local shadows ground the elevated structures without rendering a state-wide
@@ -858,7 +858,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const gV=G('traffic');
     trafficReady.then(mod=>{
       if(groups.traffic!==gV||!alive)return;
-      trafficSim=mod.createTraffic({group:gV,paths:roadPaths,parkings,zones,quality:TQ,box:{minX:-W_KM/2,maxX:W_KM/2,minZ:-H_KM/2,maxZ:H_KM/2}});
+      trafficCtx={group:gV,paths:roadPaths,parkings,zones,box:{minX:-W_KM/2,maxX:W_KM/2,minZ:-H_KM/2,maxZ:H_KM/2}};
+      trafficSim=mod.createTraffic({...trafficCtx,quality:TQ});trafficSim.setNight(DAY[dayKey].night);
       if(window.__gm)window.__gm.traffic=trafficSim;
     }).catch(e=>console.warn('Traffic unavailable',e));
     if(railViews.includes(active))startService(active,active==='west'?'Nuapada':'Hirakhand City');
@@ -2374,9 +2375,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const traffic = [], trains = [];
   // lane-based traffic (geomap-traffic.js): every road path drawn on the map is fed to it
   const roadPaths = [], parkings = [];
-  let trafficSim = null;
+  let trafficSim = null, trafficCtx = null;
   const trafficReady = import(window.KoshalTrafficURL || new URL('./geomap-traffic.js', import.meta.url).href);
-  const TQ = (new URLSearchParams(location.hash.split('?')[1] || '').get('traffic')) || (matchMedia('(hover: none)').matches ? 'mobile' : 'medium');
+  let TQ = (new URLSearchParams(location.hash.split('?')[1] || '').get('traffic')) || (matchMedia('(hover: none)').matches ? 'mobile' : 'medium');
   function applyLayers() {
     // The river camera looks under the stacked viaducts. Keep the ship in
     // sight without changing which layers the user selected for the map.
@@ -2681,7 +2682,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     raf = requestAnimationFrame(loop);
     if (!visible || document.hidden){clock.getDelta();return;}
     const delta=clock.getDelta();
-    if(!paused&&!loading.isConnected)simTime+=Math.min(delta,.3);
+    if(!paused&&!loading.isConnected)simTime+=Math.min(delta,.3)*simSpeed;
+    adaptResolution(delta);
     const t=simTime;
     if (anim) {
       const k = Math.min(1, (performance.now() - anim.t0) / anim.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
@@ -2697,8 +2699,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       lastRadarFrame=pose;radar.frameAt=stamp;
     }else lastRadarFrame=0;
     flow.value=t;moveFleet(t);
-    if(trafficSim)trafficSim.update(paused||loading.isConnected?0:Math.min(delta,.3));
-    railOpsUpdate(paused||loading.isConnected?0:Math.min(delta,.3));
+    if(trafficSim)trafficSim.update(paused||loading.isConnected?0:Math.min(delta,.3)*simSpeed);
+    railOpsUpdate(paused||loading.isConnected?0:Math.min(delta,.3)*simSpeed);
+    followCamera();
     for (const b of boats) for (let i = 0; i < b.count; i++) { const u = (b.off + i / b.count + t * b.v) % 1, p = b.curve.getPointAt(u), tg = b.curve.getTangentAt(u); mo.position.copy(p); mo.position.y += 0.05; mo.lookAt(p.x + tg.x, mo.position.y, p.z + tg.z); mo.updateMatrix(); b.m.setMatrixAt(i, mo.matrix); b.c.setMatrixAt(i, mo.matrix); b.m.instanceMatrix.needsUpdate = true; b.c.instanceMatrix.needsUpdate = true; }
     for (const tr of traffic) for (const v of tr.list) {
       let u = (v.off + t * v.v * 0.05) % 1; if (v.dir < 0) u = 1 - u;
@@ -2765,6 +2768,78 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }});
   const radarTab=h('button',{type:'button','data-view':'radar',onclick:()=>radar.toggle(true)},T('Rail Radar','ରେଲ୍ ନକ୍ସା'));
   views.firstChild.after(radarTab);
+  /* ---------- settings: time of day, quality, simulation speed, camera */
+  const DAY={
+    morning:{label:T('Morning','ସକାଳ'),bg:0x16384a,hemi:[0xdfefff,0x5a6650,1.05],sun:[0xfff0d6,2.1,[260,170,-60]],exp:1.04,night:false},
+    afternoon:{label:T('Afternoon','ଦିନ୍'),bg:0x0b2624,hemi:[0xe9f3ff,0x52604e,1.15],sun:[0xfff4e0,2.4,[-260,320,-180]],exp:1.08,night:false},
+    golden:{label:T('Golden hour','ସଞ୍ଜ ଆଗେ'),bg:0x2a2218,hemi:[0xffe1bd,0x5a4a38,.85],sun:[0xffb066,2.2,[-320,110,60]],exp:1.02,night:false},
+    evening:{label:T('Evening','ସଞ୍ଜ'),bg:0x0d1626,hemi:[0x8fa2d6,0x3a3640,.5],sun:[0xff8a5c,.75,[-340,40,120]],exp:.98,night:true},
+    night:{label:T('Night','ରାତି'),bg:0x040a13,hemi:[0x4a5a8a,0x1a1d24,.22],sun:[0x9fb4ff,.3,[120,300,-200]],exp:.92,night:true}
+  };
+  let dayKey='afternoon',simSpeed=1,camMode='orbit',camSubject=null;
+  const camV=new THREE.Vector3(),camT=new THREE.Vector3();
+  function setDay(k){
+    const d=DAY[k];if(!d)return;dayKey=k;
+    scene.background.setHex(d.bg);scene.fog.color.setHex(d.bg);
+    hemi.color.setHex(d.hemi[0]);hemi.groundColor.setHex(d.hemi[1]);hemi.intensity=d.hemi[2];
+    sun.color.setHex(d.sun[0]);sun.intensity=d.sun[1];sun.position.set(...d.sun[2]);
+    renderer.toneMappingExposure=d.exp;
+    if(trafficSim)trafficSim.setNight(d.night);
+    if(streetLampMat)streetLampMat.emissiveIntensity=d.night?2.2:0;
+    settingsBox.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===k)));
+  }
+  function setQuality(q){
+    TQ=q;settingsBox.querySelectorAll('[data-q]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.q===q)));
+    if(!trafficSim||!trafficCtx)return;
+    trafficSim.dispose();trafficSim=null;
+    trafficReady.then(mod=>{trafficSim=mod.createTraffic({...trafficCtx,quality:TQ});trafficSim.setNight(DAY[dayKey].night);if(window.__gm)window.__gm.traffic=trafficSim;});
+  }
+  function setCamera(mode){
+    camMode=mode;camSubject=null;
+    settingsBox.querySelectorAll('[data-cam]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.cam===mode)));
+    controls.autoRotate=false;controls.minDistance=mode==='orbit'?40:.2;
+    if(mode==='drone'){controls.minDistance=8;controls.autoRotate=true;controls.autoRotateSpeed=.8;
+      const d=camera.position.distanceTo(controls.target);if(d>60){camera.position.lerp(controls.target,1-40/d);}}
+    if(mode==='car'||mode==='driver'){const list=trafficSim?trafficSim.vehicles.filter(v=>v.state==='drive'&&v.v>.3&&v.t.L<1):[];camSubject=list[(Math.random()*list.length)|0]||null;}
+    if(mode==='train'){const list=trains.filter(t=>t.ops&&t.view==='ir');camSubject=list[(Math.random()*list.length)|0]||null;}
+    if((mode==='car'||mode==='driver'||mode==='train')&&!camSubject)setCamera('orbit');
+  }
+  function followCamera(){
+    if(camMode==='orbit'||camMode==='drone'||!camSubject)return;
+    if(camMode==='train'){
+      const o=camSubject.ops,u=clamp(o.s/o.line.len,0,1),p=camSubject.curve.getPointAt(u),tg=camSubject.curve.getTangentAt(u);if(o.dir<0)tg.negate();
+      p.x+=-tg.z*camSubject.lane;p.z+=tg.x*camSubject.lane;
+      camT.copy(p).addScaledVector(tg,1.5);camV.copy(p).addScaledVector(tg,-3.2);camV.y+=1.4;
+    }else{
+      const v=camSubject;if(v.state!=='drive'||!v.ln){setCamera(camMode);return;}
+      trafficSim.posOn(v.ln,v.s,v.lat,camT,camV);const tg=camV.clone();
+      if(camMode==='driver'){camV.copy(camT).addScaledVector(tg,v.t.L*.2);camV.y+=v.t.H*.9+.02;camT.addScaledVector(tg,3);camT.y=camV.y-.15;}
+      else{camV.copy(camT).addScaledVector(tg,-1.4);camV.y+=.55;camT.addScaledVector(tg,.6);}
+    }
+    camera.position.lerp(camV,.2);controls.target.lerp(camT,.25);camera.lookAt(controls.target);
+  }
+  const btnRow=(items,attr,fn)=>h('div',{class:'gmSetRow'},...items.map(([k,label])=>h('button',{type:'button',['data-'+attr]:k,'aria-pressed':'false',onclick:()=>fn(k)},label)));
+  const settingsBox=h('div',{class:'gmSettings',hidden:true},
+    h('strong',{text:T('View settings','ଦେଖିବା')}),
+    h('span',{class:'gmSetLabel',text:T('Time of day','ବେଳା')}),btnRow(Object.entries(DAY).map(([k,d])=>[k,d.label]),'day',setDay),
+    h('span',{class:'gmSetLabel',text:T('Camera','କ୍ୟାମେରା')}),btnRow([['orbit',T('Orbit','ଘୁରା')],['drone',T('Drone','ଡ୍ରୋନ୍')],['car',T('Follow a car','ଗାଡ଼ି ପଛେ')],['driver',T('Driver view','ଚାଳକ')],['train',T('Follow a train','ଟ୍ରେନ୍ ପଛେ')]],'cam',setCamera),
+    h('span',{class:'gmSetLabel',text:T('Simulation speed','ବେଗ୍')}),btnRow([['0.5','½×'],['1','1×'],['2','2×'],['4','4×']],'speed',k=>{simSpeed=+k;settingsBox.querySelectorAll('[data-speed]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.speed===k)));}),
+    h('span',{class:'gmSetLabel',text:T('Traffic and detail','ଗାଡ଼ି ସଂଖ୍ୟା')}),btnRow([['mobile',T('Phone','ଫୋନ୍')],['low',T('Low','କମ୍')],['medium',T('Medium','ମଝି')],['high',T('High','ବେଶି')],['ultra',T('Ultra','ଖୁବ୍ ବେଶି')]],'q',setQuality),
+    h('small',{text:T('Phone about 220 vehicles, Low 450, Medium 1,000, High 2,000, Ultra 4,000. The picture sharpens or softens itself to keep the motion smooth.','ଗାଡ଼ି ସଂଖ୍ୟା ବଦଲାଉ।')}));
+  stage.appendChild(settingsBox);
+  const gear=tool('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',T('View settings','ଦେଖିବା'),b=>{
+    settingsBox.hidden=!settingsBox.hidden;b.setAttribute('aria-expanded',String(!settingsBox.hidden));
+  });
+  gear.setAttribute('aria-expanded','false');tools.appendChild(gear);
+  settingsBox.querySelectorAll('[data-day=afternoon],[data-cam=orbit],[data-speed="1"]').forEach(b=>b.setAttribute('aria-pressed','true'));settingsBox.querySelector('[data-q='+TQ+']')?.setAttribute('aria-pressed','true');
+  // dynamic resolution: drop the pixel ratio when frames run slow, raise it when there is headroom
+  const DPR_MAX=Math.min(window.devicePixelRatio||1,1.75);let dpr=DPR_MAX,frameAvg=16,dprCheck=0;
+  function adaptResolution(delta){
+    frameAvg=frameAvg*.95+Math.min(delta*1000,100)*.05;
+    if((dprCheck+=delta)<2)return;dprCheck=0;
+    const next=frameAvg>34?Math.max(.6,dpr-.15):frameAvg<20?Math.min(DPR_MAX,dpr+.1):dpr;
+    if(Math.abs(next-dpr)>.01){dpr=next;renderer.setPixelRatio(dpr);resize();}
+  }
   /* start */
   buildHeights(); buildOverlays(); setSource('etopo');
   resize(); camera.position.set(0, 470, 380); controls.target.set(0, 0, 18); controls.update();
@@ -2775,7 +2850,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={railLines,railOpsUpdate,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
@@ -2881,6 +2956,12 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
   .krList button:hover,.krList button:focus{border-color:#ffe2a8;background:#28544e}
   .krList b{color:#ffdc97}.krList span{font-size:12px}.krBox a{color:#bce9df;text-decoration:underline}
   .krChart{position:absolute;top:0;left:0;pointer-events:none}
+  .gmSettings{position:absolute;right:70px;top:72px;width:300px;max-height:calc(100% - 90px);overflow:auto;background:#06201dd9;backdrop-filter:blur(14px);border:1px solid #ffffff1f;border-radius:18px;padding:14px;color:#f7fffc;font-size:13px;display:grid;gap:8px;z-index:6}
+  .gmSettings[hidden]{display:none}.gmSettings strong{font-size:16px}.gmSettings small{color:#b9d3cd;font-size:11.5px;line-height:1.35}
+  .gmSetLabel{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#9fc4bb}
+  .gmSetRow{display:flex;flex-wrap:wrap;gap:5px}.gmSetRow button{font:inherit;font-size:12px;cursor:pointer;border:1px solid #ffffff38;border-radius:9px;background:#153e39;color:#fff;padding:6px 9px}
+  .gmSetRow button[aria-pressed=true]{background:#f9cf83;color:#12322f;border-color:#f9cf83;font-weight:700}
+  @media(max-width:900px){.gmSettings{right:8px;left:8px;width:auto;top:60px}}
   .krOn .gmLabels,.krOn .gmCard,.krOn .gmReadout,.krOn .gmLoading,.krOn .gmPanel>:not(.krBox){display:none!important}
   .krOn .gmPanel{display:block;z-index:5}
   .krOn .gmViews,.krOn .gmTools button:nth-child(3),.krOn .gmTools button:last-child{display:none!important}
