@@ -444,6 +444,7 @@ export function createTraffic(ctx) {
       for (let i = arr.length - 1; i >= 0; i--) {
         const v = arr[i];
         const v0 = Math.min(e.limit * v.vmax * (v.t.slow ? .7 : 1), zoneLimit(ln, v.s));
+        if (v.dwell > 0) v.dwell -= dt;
         const [gap, dv] = leaderInfo(v, i, ln);
         const a = Math.max(-IDM.bSafe * 2, accel(v, gap, dv, v0));
         v.brake = a < -.4 ? 1 : 0;
@@ -462,7 +463,12 @@ export function createTraffic(ctx) {
         const n = laneEndNode(ln);
         arr.pop();
         if (n.exit) { respawn(v); continue; }
-        if (v.dest === n && !v.arrived) { // trip complete: park here if there is a car park, else plan the next trip
+        if (v.line && v.dest === n) { // a line bus at its stop: wait with the doors open, then head for the next stop
+          if (v.dwell == null) v.dwell = 6 + Math.random() * 3;
+          if (v.dwell > 0) { v.s = ln.e.L - 1e-3; v.v = 0; arr.push(v); break; }
+          v.dwell = null; v.stopIdx = (v.stopIdx + 1) % v.line.length; v.dest = v.line[v.stopIdx]; v.route = route(n, v.dest, false) || []; v.nextLane = null; v.served = (v.served || 0) + 1;
+        }
+        else if (v.dest === n && !v.arrived) { // trip complete: park here if there is a car park, else plan the next trip
           if (n.park && parkVehicle(v, n.park)) continue;
           newTripFrom(v, n); v.nextLane = null; v.arrived = false; v.trips = (v.trips || 0) + 1;
         }
@@ -477,7 +483,7 @@ export function createTraffic(ctx) {
         v.nextLane = null; if (turned) v.route = []; else v.route.shift();
         v.s = Math.max(0, over); v.ln = nl; v.lat = nl.off; v.latT = nl.off; nl.veh.unshift(v);
         if (!v.route.length && v.dest && laneEndNode(nl) !== v.dest) { const r = route(laneEndNode(nl), v.dest, v.t.slow); v.route = r || []; if (!r) v.dest = null; }
-        if (!v.dest) newTripFrom(v, laneEndNode(nl));
+        if (!v.dest) { if (v.line) { v.dest = v.line[v.stopIdx]; const r = route(laneEndNode(nl), v.dest, false); v.route = r || []; } else newTripFrom(v, laneEndNode(nl)); }
       }
     }
     // lane changes (simplified MOBIL), a few vehicles each step
@@ -506,7 +512,7 @@ export function createTraffic(ctx) {
     });
   }
   function newTripFrom(v, from) {
-    for (let k = 0; k < 5; k++) { const to = parkNodes.length && Math.random() < .12 && !v.t.body.match(/container|tanker|dumper|crane|bus|coach/) ? parkNodes[(Math.random() * parkNodes.length) | 0] : destNodes[(Math.random() * destNodes.length) | 0]; if (!to || to === from) continue; const r = route(from, to, v.t.slow); if (r && r.length) { v.route = r; v.dest = to; return; } }
+    for (let k = 0; k < 5; k++) { const to = parkNodes.length && Math.random() < (v.t.id === 'taxi' || v.t.id === 'auto' || v.t.id === 'erick' ? .5 : .12) && !v.t.body.match(/container|tanker|dumper|crane|bus|coach/) ? parkNodes[(Math.random() * parkNodes.length) | 0] : destNodes[(Math.random() * destNodes.length) | 0]; if (!to || to === from) continue; const r = route(from, to, v.t.slow); if (r && r.length) { v.route = r; v.dest = to; return; } }
     v.route = []; v.dest = null;
   }
   function parkVehicle(v, P) {
@@ -570,6 +576,21 @@ export function createTraffic(ctx) {
       const types = new Set(vehicles.map(v => v.t.id)).size, trips = vehicles.reduce((s, v) => s + (v.trips || 0), 0);
       const dead = nodes.filter(n => n.deg === 1 && !n.exit && !n.turn).length;
       return { vehicles: vehicles.length, moving, overlaps, nodes: nodes.length, edges: edges.length, signals: nodes.filter(n => n.signal).length, exits: entries.length, turns: nodes.filter(n => n.turn).length, parked: parks.reduce((s, p) => s + p.used.filter(Boolean).length, 0), types, dead, trips };
+    },
+    // fixed bus lines: each line is a list of stop positions; buses already on the road are
+    // given the line, and wait at each stop before driving to the next
+    addTransit(lines, perLine = 3) {
+      const out = [];
+      const buses = vehicles.filter(v => v.state === 'drive' && (v.t.id === 'bus' || v.t.id === 'ebus' || v.t.id === 'coach') && !v.line);
+      for (const [li, line] of lines.entries()) {
+        const stops = [];
+        for (const p of line.stops) { let best = null; for (const n of nodes) { if (n.deg < 2) continue; const d = Math.hypot(n.p.x - p.x, n.p.z - p.z); if (!best || d < best.d) best = { n, d }; } if (best && best.d < 5 && !stops.includes(best.n)) stops.push(best.n); }
+        if (stops.length < 2) continue;
+        const ring = [...stops, ...stops.slice(1, -1).reverse()];
+        for (let k = 0; k < perLine && buses.length; k++) { const v = buses.pop(); v.line = ring; v.stopIdx = (k * 2) % ring.length; v.dest = ring[v.stopIdx]; v.route = []; v.nextLane = null; v.lineName = line.name; }
+        out.push({ name: line.name, stops: stops.map(n => n.p.clone()) });
+      }
+      return out;
     },
     vehicles, nodes, edges, parks, route, posOn,
     dispose() { root.traverse(o => { o.geometry?.dispose(); if (o.material) o.material.dispose?.(); }); root.parent?.remove(root); }

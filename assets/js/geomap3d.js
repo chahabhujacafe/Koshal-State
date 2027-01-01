@@ -847,7 +847,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const gT = G('rail');
     const hub=BULLET.length>1?buildLine(gT,BULLET,false):null;
     if(hub){
-      gT.userData.hub=hub.center;
+      gT.userData.hub=hub.center;hubCenter=hub.center;
       buildLine(gT,western,true,hub);
       localLine(G('railnet'),hub,true);
     }
@@ -860,6 +860,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       if(groups.traffic!==gV||!alive)return;
       trafficCtx={group:gV,paths:roadPaths,parkings,zones,box:{minX:-W_KM/2,maxX:W_KM/2,minZ:-H_KM/2,maxZ:H_KM/2}};
       trafficSim=mod.createTraffic({...trafficCtx,quality:TQ});trafficSim.setNight(DAY[dayKey].night);
+      addBusLines(gV);
       if(window.__gm)window.__gm.traffic=trafficSim;
     }).catch(e=>console.warn('Traffic unavailable',e));
     if(railViews.includes(active))startService(active,active==='west'?'Nuapada':'Hirakhand City');
@@ -1660,6 +1661,64 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const bays=[];for(let i=0;i<10;i++){const q=c.clone().addScaledVector(tg,-.36+(i%5)*.18).addScaledVector(side,i<5?-.16:.16);q.y=gy+.39;bays.push({p:q,yaw:rot+Math.PI/2+(i<5?0:Math.PI)});}
     occupied.push({points:[{x:c.x,z:c.z}],radius:.7});
     parkings.push({at:c.clone().setY(gy),bays,name:name+' station car park'});
+  }
+  // Bus lines between towns and the Hirakhand Central terminal: buses keep to their line
+  // and wait at each stop; every stop has a shelter with a sign, the terminal a bus station.
+  const BUS_LINES=[
+    ['1 · Sambalpur–Burla–Hirakhand Central',['Sambalpur','Burla','Hirakhand City']],
+    ['2 · Bargarh–Sambalpur–Jharsuguda',['Bargarh','Sambalpur','Jharsuguda']],
+    ['3 · Balangir–Titlagarh–Kantabanji',['Balangir','Titlagarh','Kantabanji']],
+    ['4 · Sundargarh–Rourkela',['Sundargarh','Rourkela']],
+    ['5 · Sonepur–Hirakhand Central–Boudh',['Sonepur','Hirakhand City','Boudh']],
+    ['6 · Bhawanipatna–Kesinga–Titlagarh',['Bhawanipatna','Kesinga','Titlagarh']]];
+  let busLines=[],busStops=[],hubCenter=null;
+  function clearOfRoads(q,d,skip){
+    for(const r of roadPaths){if(r===skip)continue;const pts=r.pts;for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];
+      const dx=b.x-a.x,dz=b.z-a.z,L2=dx*dx+dz*dz||1,t=clamp(((q.x-a.x)*dx+(q.z-a.z)*dz)/L2,0,1);
+      if(Math.hypot(q.x-a.x-dx*t,q.z-a.z-dz*t)<d+r.width/2)return false;}}
+    return true;
+  }
+  function addBusLines(grp){
+    if(!trafficSim.addTransit)return;
+    const lines=BUS_LINES.map(([name,towns])=>({name,stops:towns.map(placeLL).filter(Boolean).map(ll=>new THREE.Vector3(lonToX(ll[0]),0,latToZ(ll[1])))}));
+    busLines=trafficSim.addTransit(lines,TQ==='mobile'?2:3);busStops.length=0;
+    const done=new Set();
+    const signTex=canvasTex('busStop',128,64,c=>{c.fillStyle='#1d5fa8';c.fillRect(0,0,128,64);c.fillStyle='#fff';c.font='bold 30px sans-serif';c.textAlign='center';c.fillText('BUS',64,30);c.font='20px sans-serif';c.fillText('ବସ୍',64,56);},false);
+    for(const l of busLines)for(const p of l.stops){
+      const key=p.x.toFixed(1)+','+p.z.toFixed(1);if(done.has(key))continue;done.add(key);
+      let big=l.stops.indexOf(p)>=0&&BUS_LINES.some(([,t])=>t.includes('Hirakhand City'))&&nodeLL('Hirakhand City')&&Math.hypot(p.x-lonToX(nodeLL('Hirakhand City')[0]),p.z-latToZ(nodeLL('Hirakhand City')[1]))<5;
+      // a lay-by with the shelter on the kerb of a road at the stop, on the left as buses stop
+      let c=null,rot=0;
+      const node=trafficSim.nodes.reduce((b,n)=>{const d=Math.hypot(n.p.x-p.x,n.p.z-p.z);return !b||d<b.d?{n,d}:b;},null);
+      const place=(bg,wide)=>{
+        const edgesHere=wide?trafficSim.edges.filter(e=>e.cls!=='xway'&&e.L>1.2&&Math.min(e.a.p.distanceTo(p.clone().setY(e.a.p.y)),e.b.p.distanceTo(p.clone().setY(e.b.p.y)))<12).sort((a,b)=>Math.min(a.a.p.distanceTo(p),a.b.p.distanceTo(p))-Math.min(b.a.p.distanceTo(p),b.b.p.distanceTo(p)))
+          :node?[...node.n.edges,...node.n.edges.flatMap(e=>(e.a===node.n?e.b:e.a).edges)].filter((e,i,a)=>a.indexOf(e)===i&&e.cls!=='xway'&&(bg||e.cls!=='ramp')&&e.L>1).sort((a,b)=>(a.cls==='street')-(b.cls==='street')):[];
+        for(const d of [.8,1.3,1.9,2.6])for(const e of edgesHere){
+          if(e.L<d+.3)continue;
+          const near=wide?(e.a.p.distanceTo(p)<e.b.p.distanceTo(p)?e.a:e.b):node.n;
+          const fromA=e.a===near,L=e.L,sAt=fromA?d:L-d;
+          let i=1;while(i<e.len.length-1&&e.len[i]<sAt)i++;
+          const a=e.pts[i-1],b=e.pts[i],q=a.clone().lerp(b,.5),tg=b.clone().sub(a).setY(0).normalize();if(!fromA)tg.negate();
+          const left=new THREE.Vector3(tg.z,0,-tg.x),off=e.path.width/2+(bg?.42:.16);
+          const cand=q.clone().addScaledVector(left,off);
+          if(clearOfRoads(cand,bg?.12:.06,e.path)){c=cand;rot=Math.atan2(tg.x,tg.z);return true;}
+        }
+        return false;
+      };
+      if(!(big&&(place(true)||place(true,true)))){big=false;place(false)||place(false,true);}
+      if(!c)continue;
+      busStops.push({c:c.clone(),big});
+      const y=c.y;
+      const len=big?1.6:.5;
+      const sgrp=new THREE.Group();sgrp.position.set(c.x,0,c.z);sgrp.rotation.y=rot;grp.add(sgrp);c=new THREE.Vector3(0,0,0);const grpS=sgrp;
+      const roof=new THREE.Mesh(new THREE.BoxGeometry(big?.7:.22,.025,len),new THREE.MeshStandardMaterial({color:big?0xf2f4f5:0x1d5fa8,roughness:.5}));roof.position.set(c.x,y+.22,c.z);grpS.add(roof);
+      const gy0=heightAt(sgrp.position.x,sgrp.position.z),ph=Math.max(.03,y-gy0+.03); // a kerbside platform down to the ground
+      const base=new THREE.Mesh(new THREE.BoxGeometry(big?.76:.26,ph,len+.06),new THREE.MeshStandardMaterial({color:0xc9c3b4,roughness:.9}));base.position.set(c.x,y+.03-ph/2,c.z);grpS.add(base);
+      for(const dz of big?[-.7,-.35,0,.35,.7]:[-.2,.2])for(const dx of big?[-.3,.3]:[-.08]){const post=new THREE.Mesh(new THREE.BoxGeometry(.015,.2,.015),new THREE.MeshStandardMaterial({color:0x44505a}));post.position.set(c.x+dx,y+.11,c.z+dz);grpS.add(post);}
+      const sg=new THREE.Mesh(new THREE.PlaneGeometry(.18,.09),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));sg.position.set(c.x+(big?.38:.14),y+.3,c.z+len/2);grpS.add(sg);
+      if(big){const tt=canvasTex('busTerm',512,64,g=>{g.fillStyle='#12322f';g.fillRect(0,0,512,64);g.fillStyle='#f9cf83';g.font='bold 28px sans-serif';g.textAlign='center';g.fillText('HIRAKHAND CENTRAL BUS TERMINAL · ବସ୍ ଷ୍ଟାଣ୍ଡ',256,42,496);},false);
+        const tb=new THREE.Mesh(new THREE.PlaneGeometry(1.4,.12),new THREE.MeshBasicMaterial({map:tt,side:THREE.DoubleSide}));tb.position.set(c.x+.36,y+.32,c.z);tb.rotation.y=Math.PI/2;grpS.add(tb);}
+    }
   }
   // A road end that meets no road at its own level (an expressway stopping at a town where
   // the local roads run at ground level, for example) gets a slip road down or up to the
@@ -2850,7 +2909,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
