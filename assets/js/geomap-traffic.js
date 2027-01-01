@@ -154,7 +154,7 @@ function vehicleGeometry(t) {
 const IDM = { a: 1.3, b: 2.2, s0: .07, T: .28, delta: 4, bSafe: 3.5, politeness: .25, athr: .12 };
 
 /* ------------------------------------------------------------------ main */
-// ctx: { group, paths: [{ id, name, pts: Vector3[], width, lanes (total), limit, cls, closed }],
+// ctx: { group, paths: [{ id, name, pts: Vector3[], width, lanes (total), limit, cls, closed }], zones: [{ p, r, v, path }],
 //        parkings: [{ at: Vector3, bays: [{ p: Vector3, yaw }] }], box: { minX, maxX, minZ, maxZ },
 //        quality: 'low'|'medium'|'high'|'mobile', onVehicle? }
 export function createTraffic(ctx) {
@@ -248,6 +248,14 @@ export function createTraffic(ctx) {
       edges.push(e); e.a.edges.push(e); e.b.edges.push(e);
     }
   }
+  // speed zones (toll plazas and the like): a lower limit over part of an edge
+  for (const z of ctx.zones || []) for (const e of edges) {
+    if (z.path && z.path !== e.path.id) continue;
+    let s0 = null, s1 = null;
+    for (let i = 0; i < e.pts.length; i++) if (e.pts[i].distanceTo(z.p) < z.r) { if (s0 == null) s0 = e.len[i]; s1 = e.len[i]; }
+    if (s0 != null) (e.zones || (e.zones = [])).push({ s0: s0 - .6, s1: s1 + .3, v: z.v });
+  }
+  const zoneLimit = (ln, s) => { const z = ln.e.zones; if (!z) return 9; const c = ln.dir === 0 ? s : ln.e.L - s; let v = 9; for (const q of z) if (c > q.s0 && c < q.s1) v = Math.min(v, q.v); return v; };
   /* ---- 3. node roles: signals at busy at-grade junctions, free merges elsewhere */
   const boxM = ctx.box;
   for (const n of nodes) {
@@ -413,7 +421,7 @@ export function createTraffic(ctx) {
       const arr = ln.veh;
       for (let i = arr.length - 1; i >= 0; i--) {
         const v = arr[i];
-        const v0 = e.limit * v.vmax * (v.t.slow ? .7 : 1);
+        const v0 = Math.min(e.limit * v.vmax * (v.t.slow ? .7 : 1), zoneLimit(ln, v.s));
         const [gap, dv] = leaderInfo(v, i, ln);
         const a = Math.max(-IDM.bSafe * 2, accel(v, gap, dv, v0));
         v.brake = a < -.4 ? 1 : 0;
