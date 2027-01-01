@@ -240,7 +240,7 @@ export function createTraffic(ctx) {
       const at = s => { s = ((s % total) + total) % total; let i = 1; while (i < p.len.length - 1 && p.len[i] < s) i++; const f = (s - p.len[i - 1]) / ((p.len[i] - p.len[i - 1]) || 1); return p.pts[i - 1].clone().lerp(p.pts[i], f); };
       for (let s = s0; s < s1; s += .25) pts.push(at(s));
       pts.push(list[k + 1].n.p.clone()); pts[0] = list[k].n.p.clone();
-      const e = { id: edges.length, path: p, a: list[k].n, b: list[k + 1].n, pts, len: cumulative(pts), lanes: [[], []] };
+      const e = { id: edges.length, path: p, a: list[k].n, b: list[k + 1].n, pts, len: cumulative(pts), lanes: [[], []], s0, s1 };
       e.L = e.len[e.len.length - 1];
       e.perDir = Math.max(1, Math.round((p.lanes || 2) / 2)); e.limit = p.limit || 2.2; e.cls = p.cls;
       const laneW = Math.min(.42, (p.width * .86) / (e.perDir * 2));
@@ -256,6 +256,22 @@ export function createTraffic(ctx) {
     if (s0 != null) (e.zones || (e.zones = [])).push({ s0: s0 - .6, s1: s1 + .3, v: z.v });
   }
   const zoneLimit = (ln, s) => { const z = ln.e.zones; if (!z) return 9; const c = ln.dir === 0 ? s : ln.e.L - s; let v = 9; for (const q of z) if (c > q.s0 && c < q.s1) v = Math.min(v, q.v); return v; };
+  // prune street stubs that lead nowhere (a street end that joins no road), so no
+  // vehicle is sent into a dead end; the ids of streets left without any edge are kept
+  const pruned = new Set();
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let i = edges.length - 1; i >= 0; i--) {
+      const e = edges[i]; if (e.cls !== 'street') continue;
+      const dead = n => n.edges.length === 1 && !(ctx.parkings || []).some(pk => pk.at && Math.hypot(pk.at.x - n.p.x, pk.at.z - n.p.z) < 3) && !(n.p.x < ctx.box.minX + 1.5 || n.p.x > ctx.box.maxX - 1.5 || n.p.z < ctx.box.minZ + 1.5 || n.p.z > ctx.box.maxZ - 1.5);
+      if (dead(e.a) || dead(e.b)) { edges.splice(i, 1); e.a.edges.splice(e.a.edges.indexOf(e), 1); e.b.edges.splice(e.b.edges.indexOf(e), 1); changed = true; }
+    }
+  }
+  edges.forEach((e, i) => { e.id = i; });
+  const live = new Set(edges.map(e => e.path.id));
+  for (const p of paths) if (p.cls === 'street' && !live.has(p.id)) pruned.add(p.id);
+  const streetSpans = new Map();
+  for (const e of edges) if (e.cls === 'street') { const sp = streetSpans.get(e.path.id) || [1e9, -1e9]; sp[0] = Math.min(sp[0], e.s0); sp[1] = Math.max(sp[1], e.s1); streetSpans.set(e.path.id, sp); }
   /* ---- 3. node roles: signals at busy at-grade junctions, free merges elsewhere */
   const boxM = ctx.box;
   for (const n of nodes) {
@@ -268,6 +284,7 @@ export function createTraffic(ctx) {
     // streets crossing a highway on the same line) go together, as at a real crossroads
     const RANK = { xway: 6, sx: 5, nh: 5, corr: 4, ring: 3, build: 3, rural: 2, ramp: 2, street: 1 };
     const axis = e => { const pts = e.pts, fromA = e.a === n, p0 = fromA ? pts[0] : pts[pts.length - 1], p1 = fromA ? pts[Math.min(3, pts.length - 1)] : pts[Math.max(0, pts.length - 4)]; return ((Math.atan2(p1.z - p0.z, p1.x - p0.x) % Math.PI) + Math.PI) % Math.PI; };
+    if (!n.edges.length) { n.signal = false; n.phaseOf = new Map(); n.phases = []; continue; }
     const main = n.edges.reduce((b, e) => (RANK[e.cls] || 2) > (RANK[b.cls] || 2) ? e : b, n.edges[0]);
     const ref = axis(main);
     const phaseFor = e => { let d = Math.abs(axis(e) - ref); d = Math.min(d, Math.PI - d); return d > Math.PI / 4 ? 1 : 0; };
@@ -592,7 +609,7 @@ export function createTraffic(ctx) {
       }
       return out;
     },
-    vehicles, nodes, edges, parks, route, posOn,
+    vehicles, nodes, edges, parks, route, posOn, pruned, streetSpans,
     dispose() { root.traverse(o => { o.geometry?.dispose(); if (o.material) o.material.dispose?.(); }); root.parent?.remove(root); }
   };
 }
