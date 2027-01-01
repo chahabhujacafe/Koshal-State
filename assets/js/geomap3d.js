@@ -820,7 +820,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;stationYards.length=0;yardSkip.length=0;integratedAt.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -1280,9 +1280,17 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // train on the same track occupies, and the signal before an occupied block shows red,
   // the one before that yellow.
   const railLines=[],bulletPaths=[],builtStations=[];let sharedKm=0;
+  // Platform counts from public station records (Wikipedia infoboxes and RailYatri station pages,
+  // read 2 January 2027). Yards mark the big junctions with freight sidings beside the station.
+  const STATION_REF={Sambalpur:{pf:6,yard:1},Jharsuguda:{pf:5,yard:1},Rourkela:{pf:7,yard:1},Titlagarh:{pf:3,yard:1},Balangir:{pf:3},'Bargarh Road':{pf:3},Bhawanipatna:{pf:1}};
   const MAJOR_STATIONS=new Set(['Sambalpur','Jharsuguda','Rourkela','Balangir','Titlagarh','Bargarh Road','Kesinga','Sambalpur City','Bhawanipatna','Kantabanji']),carParkAt=new Set();
   const SIG_SPACING=7;
   const placeLL=name=>{const P=window.KoshalNet&&window.KoshalNet.P;return P&&P[name]?P[name]:nodeLL(name);};
+  const stationMats={concrete:new THREE.MeshStandardMaterial({color:0xb9b6ad,roughness:.85}),ballast:new THREE.MeshStandardMaterial({color:0x5a4f45,roughness:1}),
+    rail:new THREE.MeshStandardMaterial({color:0xcfd3d6,metalness:.6,roughness:.35}),platform:new THREE.MeshStandardMaterial({color:0xcfc6b4,roughness:.9}),
+    roof:new THREE.MeshStandardMaterial({color:0x9c3b2a,roughness:.6}),post:new THREE.MeshStandardMaterial({color:0x44505a}),fob:new THREE.MeshStandardMaterial({color:0x5f7f96,roughness:.6}),
+    wagon:new THREE.MeshStandardMaterial({color:0x7a3b24,roughness:.8})};
+  const stationYards=[],yardSkip=[],integratedAt=[];
   function setupRailLine(grp,it,pts,S,trainList){
     const curve=new THREE.CatmullRomCurve3(pts),len=curve.getLength();
     const N=Math.max(80,Math.ceil(len*4)),samples=curve.getSpacedPoints(N);
@@ -1333,14 +1341,68 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     // and the yellow name board seen at Indian stations.
     for(const o of stops){
       const u=o.s/len,p=curve.getPointAt(u),tg=curve.getTangentAt(u);
-      const side=new THREE.Vector3(-tg.z,0,tg.x).normalize(),rot=Math.atan2(tg.x,tg.z);
+      let side=new THREE.Vector3(-tg.z,0,tg.x).normalize(),rot=Math.atan2(tg.x,tg.z);
       // a station that another line already built (a junction) is shared, not built twice;
       // and no platform may reach across another line's tracks
       const dup=builtStations.some(b=>b.name===o.name||Math.hypot(b.p.x-p.x,b.p.z-p.z)<2.2);
       const clash=railLines.some(l=>l!==line&&[-1.1,0,1.1].some(k=>{const q=p.clone().addScaledVector(tg,k);let md=1e9;const pts=l.samples||(l.samples=l.curve.getSpacedPoints(Math.ceil(l.len/.4)));for(const c of pts){const d=Math.hypot(c.x-q.x,c.z-q.z);if(d<md)md=d;}return md<l.w/2+.5;}));
       if(dup||clash)continue;
       builtStations.push({name:o.name,p:p.clone()});
-      const sides=double?[1,-1]:[1];
+      // Where today's line runs beside the bullet deck, the two form one integrated station: the
+      // platforms, loops and footbridge for today's trains go on the outer side, away from the bullet deck.
+      let near=null;for(const bp of bulletPaths)for(const c of bp.pts){const d=Math.hypot(c.x-p.x,c.z-p.z);if(d<bp.w/2+S.w/2+.35&&(!near||d<near.d))near={c,d};}
+      const integrated=!!near;if(integrated&&side.x*(near.c.x-p.x)+side.z*(near.c.z-p.z)>0)side.negate();
+      const twoSided=double&&!integrated;
+      const ref=STATION_REF[o.name]||{},pfTotal=Math.max(ref.pf||0,twoSided?2:1),extra=pfTotal-(twoSided?2:1);
+      const o1=S.w/2+.11,loopAt=k=>o1+.2+k*.42,outer=extra?loopAt(extra-1)+.31:o1+.11,inner=twoSided?o1+.11:S.w/2+.02;
+      const concrete=stationMats.concrete,ballast=stationMats.ballast,railM=stationMats.rail;
+      // one station slab under every track and platform, on piers down to the ground
+      {const w=outer+inner,mid=(outer-inner)/2,c=p.clone().addScaledVector(side,mid);
+        const slab=new THREE.Mesh(new THREE.BoxGeometry(w,.1,2.5),concrete);slab.position.set(c.x,p.y-.055,c.z);slab.rotation.y=rot;slab.castShadow=slab.receiveShadow=true;grp.add(slab);
+        for(const k of [-1,0,1])for(const e of [outer-.08,-inner+.08]){const q=p.clone().addScaledVector(side,e).addScaledVector(tg,k*1.05),g0=heightAt(q.x,q.z),hh=p.y-.1-g0;if(hh<.15)continue;
+          const pier=new THREE.Mesh(new THREE.BoxGeometry(.1,hh,.1),concrete);pier.position.set(q.x,g0+hh/2,q.z);pier.rotation.y=rot;pier.castShadow=true;grp.add(pier);}}
+      // loop lines and island platforms for the extra platforms, on the station-building side
+      for(let k=0;k<extra;k++){
+        const tc=p.clone().addScaledVector(side,loopAt(k)),pc=p.clone().addScaledVector(side,loopAt(k)+.21);
+        const bal=new THREE.Mesh(new THREE.BoxGeometry(.17,.03,2.5),ballast);bal.position.set(tc.x,p.y+.015,tc.z);bal.rotation.y=rot;grp.add(bal);
+        for(const r of [-.045,.045]){const rc=tc.clone().addScaledVector(side,r),rl=new THREE.Mesh(new THREE.BoxGeometry(.012,.012,2.5),railM);rl.position.set(rc.x,p.y+.036,rc.z);rl.rotation.y=rot;grp.add(rl);}
+        const plat=new THREE.Mesh(new THREE.BoxGeometry(.22,.06,2.2),stationMats.platform);plat.position.set(pc.x,p.y+.03,pc.z);plat.rotation.y=rot;grp.add(plat);
+        const roof=new THREE.Mesh(new THREE.BoxGeometry(.24,.02,1.2),stationMats.roof);roof.position.set(pc.x,p.y+.22,pc.z);roof.rotation.y=rot;grp.add(roof);
+        for(const j of [-.5,0,.5]){const post=new THREE.Mesh(new THREE.BoxGeometry(.015,.16,.015),stationMats.post);post.position.set(pc.x+tg.x*j,p.y+.14,pc.z+tg.z*j);grp.add(post);}
+      }
+      // foot overbridge across every platform, with a stair at each one and a tower down to the street
+      if(pfTotal>1){
+        const fa=p.clone().addScaledVector(tg,.62),w=outer+inner,mid=(outer-inner)/2,fc=fa.clone().addScaledVector(side,mid);
+        const deck=new THREE.Mesh(new THREE.BoxGeometry(w,.05,.09),stationMats.fob);deck.position.set(fc.x,p.y+.36,fc.z);deck.rotation.y=rot;deck.castShadow=true;grp.add(deck);
+        const pfOffs=[twoSided?-o1:null,o1,...Array.from({length:extra},(_,k)=>loopAt(k)+.21)].filter(x=>x!=null);
+        for(const off of pfOffs){const sc=fa.clone().addScaledVector(side,off).addScaledVector(tg,-.08),st=new THREE.Mesh(new THREE.BoxGeometry(.06,.3,.16),stationMats.fob);st.position.set(sc.x,p.y+.2,sc.z);st.rotation.y=rot;grp.add(st);}
+      }
+      // freight sidings beside the big junctions, with stabled wagons
+      if(ref.yard){
+        const s0=o.s+1.7,s1=Math.min(len-.4,o.s+5.2);
+        if(s1-s0>1.5){
+          const pts=[];for(let sv=s0;sv<=s1;sv+=.25)pts.push(curve.getPointAt(sv/len));
+          const yw=.86,sgn=(side.x*-tg.z+side.z*tg.x)>0?1:-1,yardOff=integrated?sgn*(outer+.2+yw/2):-sgn*(inner+.5);
+          const shift=(arr,d)=>arr.map((q,i)=>{const a=arr[Math.max(0,i-1)],b=arr[Math.min(arr.length-1,i+1)],tx=b.x-a.x,tz=b.z-a.z,l=Math.hypot(tx,tz)||1;return new THREE.Vector3(q.x-tz/l*d,q.y,q.z+tx/l*d);});
+          const slabPts=shift(pts,yardOff).map(q=>q.clone().setY(q.y-.01));
+          // only on a straight run, and never over or beside another railway deck
+          const t0=curve.getTangentAt(s0/len),t1=curve.getTangentAt(s1/len);
+          const clearOf=arr=>slabPts.every(q=>arr.every(c=>Math.hypot(c.x-q.x,c.z-q.z)>yw/2+.75));
+          const others=[...railLines.filter(l=>l!==line).map(l=>l.samples||(l.samples=l.curve.getSpacedPoints(Math.ceil(l.len/.4)))),...bulletPaths.map(bp=>bp.pts)];
+          if(t0.dot(t1)<.96||!others.every(clearOf))yardSkip.push(o.name);else{
+          grp.add(ribbon(slabPts,yw,0x8b8d88));
+          grp.add(wallStrip(slabPts,-yw/2,slabPts.map(()=>-.02),concrete),wallStrip(slabPts,yw/2,slabPts.map(()=>-.02),concrete));
+          for(let k=0;k<4;k++){const sp=shift(pts,yardOff-yw/2+.12+k*.2).map(q=>q.clone().setY(q.y+.012));grp.add(ribbon(sp,.15,0x4a4038));}
+          const wag=new THREE.InstancedMesh(new THREE.BoxGeometry(.13,.12,.34),stationMats.wagon,40);let n=0;
+          for(const k of [0,2])for(let i=2;i<pts.length-2&&n<40;i+=1){if(((i*7+k)%9)<3)continue;const q=shift([pts[i-1],pts[i],pts[i+1]],yardOff-yw/2+.12+k*.2)[1],nx=pts[i+1];
+            const m=new THREE.Matrix4().makeRotationY(Math.atan2(nx.x-pts[i-1].x,nx.z-pts[i-1].z));m.setPosition(q.x,q.y+.08,q.z);wag.setMatrixAt(n++,m);}
+          wag.count=n;wag.castShadow=true;grp.add(wag);
+          for(let i=0;i<slabPts.length;i+=4){const q=slabPts[i],g0=heightAt(q.x,q.z),hh=q.y-g0;if(hh<.15)continue;const pier=new THREE.Mesh(new THREE.BoxGeometry(.12,hh,.12),concrete);pier.position.set(q.x,g0+hh/2,q.z);grp.add(pier);}
+          stationYards.push({name:o.name,sidings:4,wagons:n,p:p.clone(),pf:pfTotal});
+        }}
+      }
+      if(integrated)integratedAt.push(o.name);
+      const sides=twoSided?[1,-1]:[1];
       for(const sd of sides){
         const c=p.clone().addScaledVector(side,sd*(S.w/2+.11));
         const plat=new THREE.Mesh(new THREE.BoxGeometry(.2,.06,2.2),new THREE.MeshStandardMaterial({color:0xcfc6b4,roughness:.9}));
@@ -1351,7 +1413,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
           post.position.set(c.x+tg.x*k,p.y+.14,c.z+tg.z*k);grp.add(post);}
       }
       if(MAJOR_STATIONS.has(o.name)&&!carParkAt.has(o.name)){carParkAt.add(o.name);stationCarPark(grp,p,side.clone().negate(),tg,o.name);}
-      const b=p.clone().addScaledVector(side,(S.w/2+.42)*(double?1:1));
+      const b=p.clone().addScaledVector(side,Math.max(S.w/2+.42,outer+.3));
+      {const tw=p.clone().addScaledVector(side,outer-.05).addScaledVector(tg,.62),g0=heightAt(tw.x,tw.z),hh=p.y+.36-g0;
+        if(hh>.2){const tower=new THREE.Mesh(new THREE.BoxGeometry(.14,hh,.14),stationMats.fob);tower.position.set(tw.x,g0+hh/2,tw.z);tower.rotation.y=rot;tower.castShadow=true;grp.add(tower);}}
       const bld=new THREE.Mesh(new THREE.BoxGeometry(.34,.18,.7),new THREE.MeshStandardMaterial({color:0xe9d8b4,roughness:.85}));
       bld.position.set(b.x,heightAt(b.x,b.z)+.09,b.z);bld.rotation.y=rot;grp.add(bld);
       const br=new THREE.Mesh(new THREE.BoxGeometry(.38,.04,.76),new THREE.MeshStandardMaterial({color:0x8e3b26,roughness:.6}));
@@ -1362,7 +1426,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         const bp=p.clone().addScaledVector(side,sd*(S.w/2+.2)).addScaledVector(tg,.75);
         const board=new THREE.Mesh(new THREE.PlaneGeometry(.36,.09),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));
         board.position.set(bp.x,p.y+.3,bp.z);board.rotation.y=rot+Math.PI/2;grp.add(board);
-        if(!double)break;
+        if(!twoSided)break;
       }
     }
     // Hand each train on this line its operating state.
@@ -3313,7 +3377,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={get tunnelStats(){return tunnelStats},rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={get tunnelStats(){return tunnelStats},stationYards,yardSkip,integratedAt,builtStations,rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
