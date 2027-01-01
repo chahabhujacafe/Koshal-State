@@ -807,7 +807,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -1253,6 +1253,172 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     trains.push({curve,m,stripe,carsN:cars,gap:(IR_L+.03)/len,v:(fast?82:60)/len,off:(trains.length*.291+.13)%2,lane,
       models,body,scale:new THREE.Vector3(IR_W/.96,IR_H/.93,IR_L/.97),view:'ir'});
   }
+  // Rail operations on today's lines. Every train on a running line gets its own state:
+  // position, speed and direction. Trains run on the left-hand track in the direction
+  // of travel, speed up and brake smoothly, stop at the stations named on the line,
+  // dwell, and reverse at the ends of the line. Each line is cut into block sections
+  // by three-aspect colour-light signals; a train may only enter a block that no other
+  // train on the same track occupies, and the signal before an occupied block shows red,
+  // the one before that yellow.
+  const railLines=[];
+  const SIG_SPACING=7;
+  const placeLL=name=>{const P=window.KoshalNet&&window.KoshalNet.P;return P&&P[name]?P[name]:nodeLL(name);};
+  function setupRailLine(grp,it,pts,S,trainList){
+    const curve=new THREE.CatmullRomCurve3(pts),len=curve.getLength();
+    const N=Math.max(80,Math.ceil(len*4)),samples=curve.getSpacedPoints(N);
+    const sAt=(x,z)=>{let best=0,bd=1e9;for(let i=0;i<=N;i++){const d=(samples[i].x-x)**2+(samples[i].z-z)**2;if(d<bd){bd=d;best=i;}}return {s:best/N*len,d:Math.sqrt(bd)};};
+    const stops=[];
+    for(const p of it.path||[]){
+      if(typeof p!=='string')continue;
+      const ll=placeLL(p);if(!ll)continue;
+      const r=sAt(lonToX(ll[0]),latToZ(ll[1]));
+      if(r.d>3||stops.some(o=>Math.abs(o.s-r.s)<2))continue;
+      stops.push({s:Math.min(len-.6,Math.max(.6,r.s)),name:p});
+    }
+    stops.sort((a,b)=>a.s-b.s);
+    const double=it.tracks>=2;
+    // Block signals: one at each station throat and evenly spaced between them.
+    const sig=new Set([0,len]);
+    const marks=[0,...stops.map(o=>o.s),len];
+    for(let i=1;i<marks.length;i++){const a=marks[i-1],b=marks[i],n=Math.max(1,Math.round((b-a)/SIG_SPACING));for(let k=1;k<n;k++)sig.add(a+(b-a)*k/n);}
+    for(const o of stops){sig.add(Math.max(0,o.s-1.3));sig.add(Math.min(len,o.s+1.3));}
+    const signals=[...sig].sort((a,b)=>a-b);
+    const line={id:it.id,name:it.name,curve,len,stops,signals,double,w:S.w,trains:[],masts:[],lampMesh:null};
+    railLines.push(line);
+    // Signal masts: on the left of each running track, facing its trains.
+    const tracks=double?[1,-1]:[1,-1]; // single track: signals for both directions on one track
+    const mastGeo=new THREE.CylinderGeometry(.012,.016,.42,5),headGeo=new THREE.BoxGeometry(.06,.14,.05),lampGeo=new THREE.SphereGeometry(.026,8,6);
+    const masts=[];
+    for(const dir of tracks)for(const s of signals){
+      if((dir>0&&s>=len-.01)||(dir<0&&s<=.01))continue;
+      const u=clamp(s/len,0,1),p=curve.getPointAt(u),tg=curve.getTangentAt(u).multiplyScalar(dir);
+      const left=new THREE.Vector3(tg.z,0,-tg.x).normalize();
+      const off=double?S.w/2+.06:S.w/2+.06;
+      masts.push({s,dir,pos:p.clone().addScaledVector(left,off),tg});
+    }
+    const mastM=new THREE.InstancedMesh(mastGeo,new THREE.MeshStandardMaterial({color:0x2e3236,roughness:.7}),masts.length);
+    const headM=new THREE.InstancedMesh(headGeo,new THREE.MeshStandardMaterial({color:0x111214,roughness:.6}),masts.length);
+    const lampM=new THREE.InstancedMesh(lampGeo,new THREE.MeshBasicMaterial({color:0xffffff}),masts.length);
+    const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),tmp=new THREE.Vector3();
+    masts.forEach((m,i)=>{
+      q.setFromAxisAngle(new THREE.Vector3(0,1,0),Math.atan2(m.tg.x,m.tg.z));
+      m4.compose(tmp.copy(m.pos).setY(m.pos.y+.21),q,one);mastM.setMatrixAt(i,m4);
+      m4.compose(tmp.copy(m.pos).setY(m.pos.y+.42),q,one);headM.setMatrixAt(i,m4);
+      m4.compose(tmp.copy(m.pos).setY(m.pos.y+.45).addScaledVector(m.tg,-.028),q,one);lampM.setMatrixAt(i,m4);
+      lampM.setColorAt(i,new THREE.Color(0x3ddc63));m.aspect=2;
+    });
+    lampM.instanceColor.needsUpdate=true;
+    grp.add(mastM,headM,lampM);line.masts=masts;line.lampMesh=lampM;
+    // Stations: a platform on each side (one on single track), a station building
+    // and the yellow name board seen at Indian stations.
+    for(const o of stops){
+      const u=o.s/len,p=curve.getPointAt(u),tg=curve.getTangentAt(u);
+      const side=new THREE.Vector3(-tg.z,0,tg.x).normalize(),rot=Math.atan2(tg.x,tg.z);
+      const sides=double?[1,-1]:[1];
+      for(const sd of sides){
+        const c=p.clone().addScaledVector(side,sd*(S.w/2+.11));
+        const plat=new THREE.Mesh(new THREE.BoxGeometry(.2,.06,2.2),new THREE.MeshStandardMaterial({color:0xcfc6b4,roughness:.9}));
+        plat.position.set(c.x,p.y+.03,c.z);plat.rotation.y=rot;grp.add(plat);
+        const roof=new THREE.Mesh(new THREE.BoxGeometry(.24,.02,1.2),new THREE.MeshStandardMaterial({color:0x9c3b2a,roughness:.6}));
+        roof.position.set(c.x,p.y+.22,c.z);roof.rotation.y=rot;grp.add(roof);
+        for(const k of [-.5,0,.5]){const post=new THREE.Mesh(new THREE.BoxGeometry(.015,.16,.015),new THREE.MeshStandardMaterial({color:0x44505a}));
+          post.position.set(c.x+tg.x*k,p.y+.14,c.z+tg.z*k);grp.add(post);}
+      }
+      const b=p.clone().addScaledVector(side,(S.w/2+.42)*(double?1:1));
+      const bld=new THREE.Mesh(new THREE.BoxGeometry(.34,.18,.7),new THREE.MeshStandardMaterial({color:0xe9d8b4,roughness:.85}));
+      bld.position.set(b.x,heightAt(b.x,b.z)+.09,b.z);bld.rotation.y=rot;grp.add(bld);
+      const br=new THREE.Mesh(new THREE.BoxGeometry(.38,.04,.76),new THREE.MeshStandardMaterial({color:0x8e3b26,roughness:.6}));
+      br.position.set(b.x,bld.position.y+.11,b.z);br.rotation.y=rot;grp.add(br);
+      const title=String(o.name).toUpperCase();
+      const tex=canvasTex('irBoard'+title,256,64,c=>{c.fillStyle='#f4c31b';c.fillRect(0,0,256,64);c.strokeStyle='#111';c.lineWidth=5;c.strokeRect(3,3,250,58);c.fillStyle='#111';c.font='bold 30px sans-serif';c.textAlign='center';c.fillText(title,128,43,236);},false);
+      for(const sd of [1,-1]){
+        const bp=p.clone().addScaledVector(side,sd*(S.w/2+.2)).addScaledVector(tg,.75);
+        const board=new THREE.Mesh(new THREE.PlaneGeometry(.36,.09),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));
+        board.position.set(bp.x,p.y+.3,bp.z);board.rotation.y=rot+Math.PI/2;grp.add(board);
+        if(!double)break;
+      }
+    }
+    // Hand each train on this line its operating state.
+    trainList.forEach((tn,k)=>{
+      const tail=(tn.carsN-1)*tn.gap*len;
+      const cruise=tn.view==='ir'?(tn.v*len*.05):tn.flat?2.0:2.9;
+      const frac=(k+.35)/(trainList.length+.2);
+      tn.lane=double?-S.w/4:0;
+      tn.ops={line,s:tail+frac*(len-2*tail)+tail*.5,v:0,dir:k%2?-1:1,dwell:2+k*1.5,vmax:cruise,acc:cruise/2.6,brk:cruise/2.2,
+        tail,stopsAt:!tn.flat,lastStop:null,state:'dwell',station:null};
+      line.trains.push(tn);
+    });
+  }
+  function railOpsUpdate(dt){
+    if(!(dt>0))return;
+    for(const line of railLines){
+      const {len,trains:list,stops,signals}=line;
+      const track=tn=>line.double?tn.ops.dir:0;
+      // rear position (in s) of each train
+      for(const tn of list){const o=tn.ops;o.rear=o.s-o.dir*o.tail;}
+      for(const tn of list){
+        const o=tn.ops;
+        if(o.state==='dwell'){
+          o.v=0;o.dwell-=dt;
+          if(o.dwell>0)continue;
+          // At the end of the line: reverse onto the other track, once it is clear.
+          if((o.dir>0&&o.s>=len-.35)||(o.dir<0&&o.s<=.35)){
+            const nd=-o.dir;
+            const blocked=list.some(b=>b!==tn&&(line.double?b.ops.dir===nd:true)&&Math.min(Math.abs(b.ops.s-o.s),Math.abs(b.ops.rear-o.s))<o.tail+SIG_SPACING*.6);
+            if(blocked){o.dwell=.5;continue;}
+            o.s+=nd*o.tail;o.dir=nd; // the rear cab becomes the front
+            o.lastStop=null;
+          }
+          o.state='run';
+        }
+        // Next station stop ahead.
+        let target=o.dir>0?len-.02:.02,kind='end';
+        if(o.stopsAt)for(const st of (o.dir>0?stops:[...stops].reverse())){
+          const ahead=(st.s-o.s)*o.dir;
+          if(ahead>.05&&st!==o.lastStop){if(ahead<(target-o.s)*o.dir){target=st.s;kind='stop';o.station=st;}break;}
+        }
+        // Block occupancy: the nearest train ahead on the same track.
+        let limit=null;
+        for(const b of list){
+          if(b===tn)continue;
+          if(line.double&&b.ops.dir!==o.dir)continue;
+          const r=(b.ops.rear-o.s)*o.dir<(b.ops.s-o.s)*o.dir?b.ops.rear:b.ops.s;
+          if((r-o.s)*o.dir<=0)continue;
+          // the signal in front of the block that holds the other train's rear
+          let sg=null;
+          if(o.dir>0){for(let i=signals.length-1;i>=0;i--)if(signals[i]<=r-.01){sg=signals[i];break;}}
+          else{for(let i=0;i<signals.length;i++)if(signals[i]>=r+.01){sg=signals[i];break;}}
+          if(sg==null)sg=r-o.dir*.3;
+          const stopAt=sg-o.dir*.08;
+          if(limit==null||(stopAt-o.s)*o.dir<(limit-o.s)*o.dir)limit=stopAt;
+        }
+        if(limit!=null&&(limit-o.s)*o.dir<(target-o.s)*o.dir){target=limit;kind='signal';}
+        const dist=Math.max(0,(target-o.s)*o.dir);
+        const vStop=Math.sqrt(2*o.brk*dist);
+        const want=Math.min(o.vmax,vStop);
+        o.v=o.v<want?Math.min(want,o.v+o.acc*dt):Math.max(want,o.v-o.brk*1.6*dt);
+        let step=o.v*dt;if(step>dist)step=dist;
+        o.s+=o.dir*step;
+        if(dist-step<.01&&o.v<.35){
+          o.v=0;
+          if(kind==='stop'){o.state='dwell';o.dwell=tn.view==='ir'?3:2.2;o.lastStop=o.station;}
+          else if(kind==='end'){o.state='dwell';o.dwell=5;}
+        }
+      }
+      // Signal aspects: red when the block beyond is occupied, yellow when the next
+      // block after it is, green otherwise.
+      const occ=(dir,a,b)=>list.some(tn=>{const o=tn.ops;if(line.double&&o.dir!==dir)return false;const lo=Math.min(o.s,o.rear),hi=Math.max(o.s,o.rear);return hi>Math.min(a,b)&&lo<Math.max(a,b);});
+      let changed=false;
+      line.masts.forEach((m,i)=>{
+        const k=signals.indexOf(m.s),n1=signals[k+m.dir],n2=signals[k+2*m.dir];
+        let asp=2;
+        if(n1!=null&&occ(m.dir,m.s,n1))asp=0;else if(n2!=null&&occ(m.dir,n1,n2))asp=1;
+        if(asp!==m.aspect){m.aspect=asp;line.lampMesh.setColorAt(i,SIG_COL[asp]);changed=true;}
+      });
+      if(changed)line.lampMesh.instanceColor.needsUpdate=true;
+    }
+  }
+  const SIG_COL=[new THREE.Color(0xff3b30),new THREE.Color(0xffc21a),new THREE.Color(0x3ddc63)];
   // A road end that meets no road at its own level (an expressway stopping at a town where
   // the local roads run at ground level, for example) gets a slip road down or up to the
   // nearest road, so every road end joins the network.
@@ -1303,6 +1469,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       grp.add(piers(pts,2.4,0xbcbcb3,isRail ? .12 : .15));
       if(!isRail)roadPaths.push({id:it.id,name:it.name,pts,width:S.w,lanes:it.lanes||2,cls:it.kind==='nh'?'nh':it.kind==='sx'?'sx':it.kind==='rural'?'rural':it.status==='build'?'build':it.kind,
         limit:it.kind==='sx'?2.6:it.kind==='nh'?2.3:it.kind==='rural'?1.5:it.kind==='ring'?2.1:2.4,closed:!it.ends});
+      const trainsBefore=trains.length;
       if (NET_TRAINS[it.id]){
         addFreight(grp,pts,NET_TRAINS[it.id]);
         const train=trains.at(-1);
@@ -1311,6 +1478,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
       if (it.kind === 'rail' && it.status !== 'build') addCatenary(grp, pts, S.w);
       for(const [id,livery,side,cars] of IR_SERVICES)if(id===it.id)addIndianTrain(grp,pts,livery,it.tracks>=2?side*S.w/4:0,cars);
+      if(isRail&&it.status!=='build'&&trains.length>trainsBefore)setupRailLine(grp,it,pts,S,trains.slice(trainsBefore));
     });
     // airports, logistics parks, helipads
     const gH = G('hubs');
@@ -2289,6 +2457,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }else lastRadarFrame=0;
     flow.value=t;moveFleet(t);
     if(trafficSim)trafficSim.update(paused||loading.isConnected?0:Math.min(delta,.3));
+    railOpsUpdate(paused||loading.isConnected?0:Math.min(delta,.3));
     for (const b of boats) for (let i = 0; i < b.count; i++) { const u = (b.off + i / b.count + t * b.v) % 1, p = b.curve.getPointAt(u), tg = b.curve.getTangentAt(u); mo.position.copy(p); mo.position.y += 0.05; mo.lookAt(p.x + tg.x, mo.position.y, p.z + tg.z); mo.updateMatrix(); b.m.setMatrixAt(i, mo.matrix); b.c.setMatrixAt(i, mo.matrix); b.m.instanceMatrix.needsUpdate = true; b.c.instanceMatrix.needsUpdate = true; }
     for (const tr of traffic) for (const v of tr.list) {
       let u = (v.off + t * v.v * 0.05) % 1; if (v.dir < 0) u = 1 - u;
@@ -2300,9 +2469,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for (const tn of trains) {
       const phase=(tn.off+t*tn.v*.05)%2;
       const tail=(tn.carsN-1)*tn.gap;
-      const head=tn.schedule?scheduledHead(tn,t-(tn.started||0),tail):tail+(1-tail)*(phase<1?phase:2-phase);
+      const od=tn.ops?tn.ops.dir:1;
+      const head=tn.ops?tn.ops.s/tn.ops.line.len:tn.schedule?scheduledHead(tn,t-(tn.started||0),tail):tail+(1-tail)*(phase<1?phase:2-phase);
       for (let i = 0; i < tn.carsN; i++) {
-        const u = clamp(head-i*tn.gap,0,1), p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
+        const u = clamp(head-od*i*tn.gap,0,1), p = tn.curve.getPointAt(u), tg = tn.curve.getTangentAt(u);
+        if(od<0)tg.negate();
         if(tn.view===(railViews.includes(active)?active:'rail')&&!tn.blue&&i===Math.floor(tn.carsN/2)){
           railCenter.copy(p);railAxis.copy(tg);
         }
@@ -2363,7 +2534,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={railLines,railOpsUpdate,irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
