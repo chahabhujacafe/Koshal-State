@@ -48,6 +48,9 @@ const HIRAKUD=[
   [83.98312,21.69740],[83.98018,21.66443],[83.99107,21.65678],
 ].map(([lo,la])=>new THREE.Vector2(lonToX(lo),latToZ(la)));
 const TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+// Live train relay (tools/live-trains-worker). Empty until the relay is set up; live mode then
+// says that live data is not connected and draws nothing, never timetable or simulated positions.
+const LIVE_TRAINS_ENDPOINT = '';
 
 /* ------------------------------------------------------------- elevation sources */
 function etopoSampler() {
@@ -1164,7 +1167,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     ['rl-jv','vb',-1,8],  // Rourkela–Puri Vande Bharat through Jharsuguda and Sambalpur
     ['rl-st','lhb',1,12], // express on the Sambalpur–Talcher line
     ['rl-tm','lhb',1,12], // express south towards Rayagada
-    ['rl-kb','icf',1,10]  // Puri–Sonepur style express on the Khurda Road line
+    ['rl-lj','icf',1,10]  // Junagarh–Bhubaneswar style express on the Lanjigarh Road–Junagarh line (rl-kb is single track and already has a train)
   ];
   const IR_W=.2,IR_H=.22,IR_L=.46;
   const irParts={};
@@ -2478,6 +2481,8 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
   }.krOn .gmCanvas{cursor:crosshair}
   .krBox[hidden],.krChart[hidden]{display:none!important}
   .krBox details{font-size:12px;line-height:1.65}.krBox summary{cursor:pointer;color:#c0d7d0}
+  .krModes button{flex:1}.krModes button[aria-pressed=true]{background:#f9cf83;color:#12322f;border-color:#f9cf83}
+  .krLive{color:#9ff2c0!important}.krLive:empty{display:none}
   `});
   const button=(text,onclick)=>h('button',{type:'button',onclick},text);
   const launch=button(T('Koshal Rail Radar','କୋଶଲ ରେଲ୍ ନକ୍ସା')+'  ↗',()=>toggle(true));launch.className='krLaunch';
@@ -2498,13 +2503,52 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
   const back=button(T('All trains','ସବୁ ଟ୍ରେନ୍'),()=>{selected=null;search.value='';refresh()});
   const close=button(T('Exit','ବାହାର୍'),()=>toggle(false));
   const link=(label,href)=>h('a',{href,target:'_blank',rel:'noopener'},label);
+  /* live mode: Timetable | Live | Both. Live positions come only from the relay. */
+  let mode='timetable',live=[],liveState=LIVE_TRAINS_ENDPOINT?'idle':'off',liveAt=0,liveTimer=0;
+  const liveNote=h('small',{class:'krLive'});
+  const modeBtns=[['timetable',T('Timetable','ସମିଆ')],['live',T('Live','ଲାଇଭ୍')],['both',T('Both','ଦୁଇଟା')]].map(([k,l])=>{
+    const b=button(l,()=>{mode=k;modeBtns.forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(k!=='timetable')pollLive(true);setLiveNote();refresh();});
+    b.setAttribute('aria-pressed',String(k==='timetable'));return b;});
+  const modeRow=h('div',{class:'krRow krModes'},...modeBtns);
+  function setLiveNote(){
+    const t=liveAt?new Date(liveAt).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'}):'';
+    liveNote.textContent=mode==='timetable'?'':liveState==='off'?T('Live data is not connected yet, so no live trains are shown.','ଲାଇଭ୍ ଡାଟା ଏବେ ଯୋଡ଼ା ହେଇନାଇଁ।')
+      :liveState==='error'?T('Live source unavailable. Showing last known positions, marked stale','ଲାଇଭ୍ ଉତ୍ସ ମିଲୁନାଇଁ')+(t?' ('+t+' IST).':'.')
+      :liveState==='idle'?T('Connecting to live data…','ଲାଇଭ୍ ଡାଟା ଯୋଡ଼ୁଛେ…'):live.length+' '+T('live trains','ଲାଇଭ୍ ଟ୍ରେନ୍')+' · '+T('updated','ଅପଡେଟ୍')+' '+t+' IST';
+  }
+  async function pollLive(force){
+    if(!LIVE_TRAINS_ENDPOINT||mode==='timetable'||!enabled)return;
+    const stamp=Date.now();if(!force&&stamp-liveTimer<120000)return;liveTimer=stamp;
+    const wanted=[...new Set(marks.map(m=>m.s.num))].slice(0,15);
+    if(!wanted.length)return;
+    try{
+      const r=await fetch(LIVE_TRAINS_ENDPOINT.replace(/\/$/,'')+'/trains?n='+wanted.join(','),{mode:'cors'});
+      if(!r.ok)throw new Error(r.status);
+      const j=await r.json();
+      const prev=new Map(live.map(t=>[t.number,t]));
+      live=(j.trains||[]).map(t=>{const at=livePoint(t),old=prev.get(t.number);return {...t,target:at,shown:old?.shown||at,updatedMs:Date.parse(t.updated||j.fetchedAt)||Date.now()};}).filter(t=>t.target);
+      liveState='ok';liveAt=Date.now();
+    }catch(e){liveState='error';}
+    setLiveNote();
+  }
+  function livePoint(t){ // map-match a reported position onto the regional rail legs
+    const a=stations[t.station],b=stations[t.next];
+    if(a&&b&&!t.atStation&&t.progress!=null){
+      const leg=legs.get(key(t.station,t.next));
+      if(leg){const {points,dist}=leg,s=dist.at(-1)*(t.station<t.next?t.progress:1-t.progress);let j=1;while(j<dist.length-1&&dist[j]<s)j++;
+        const [x,y]=points[j-1],[u,v]=points[j],f=(s-dist[j-1])/(dist[j]-dist[j-1]||1);return [x+f*(u-x),y+f*(v-y)];}
+      return [a[0]+(b[0]-a[0])*t.progress,a[1]+(b[1]-a[1])*t.progress];
+    }
+    return a?[a[0],a[1]]:null;
+  }
   const download=h('a',{href:'#',download:'koshal-rail.json',onclick:e=>{
     const u=URL.createObjectURL(new Blob([JSON.stringify(regionalSnapshot())],{type:'application/json'}));
     e.currentTarget.href=u;setTimeout(()=>URL.revokeObjectURL(u),30000);
   }},T('Download regional data','ଡାଟା ନିଅନ୍'));
   const box=h('div',{class:'krBox',hidden:true},
     row(h('strong',null,T('Rail Radar','ରେଲ୍ ନକ୍ସା')),close),
-    h('small',null,T('Timetable estimates · No live GPS','ସମିଆ ହିସାବେ ଅନୁମାନ୍ · ଲାଇଭ୍ GPS ନାଇଁ')),
+    modeRow,liveNote,
+    h('small',null,T('Orange dots: timetable estimates, not live. Green rings: live positions from the railway data provider.','କମଳା: ସମିଆ ହିସାବେ ଅନୁମାନ୍। ସବୁଜ୍: ଲାଇଭ୍।')),
     row(day,output),minute,row(play,reset,back),search,status,list,
     h('details',null,h('summary',null,trains.length+' '+T('services','ଟ୍ରେନ୍')+' · '+Object.keys(stations).length+' '+T('stations','ଷ୍ଟେସନ୍')),
       T('Regional legs only. Times exclude delays and cancellations. Snapshot ','ଖାଲି ଅଞ୍ଚଲର୍ ରୁଟ୍। ଡାଟା '),asof,h('br'),
@@ -2576,7 +2620,7 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
   function toggle(on){
     enabled=on;stage.classList.toggle('krOn',on);chart.hidden=box.hidden=!on;card.hidden=true;
     panel.scrollTop=0;focus(on);previous=performance.now();
-    if(on){time=now();rate=1;selected=null;search.value='';refresh()}
+    if(on){time=now();rate=1;selected=null;search.value='';refresh();setLiveNote()}
   }
   const v=new THREE.Vector3(),major=['SBP','JSG','ROU','TIG','BLGR','BWIP','NPD','BRGA','KBJ'];
   function draw(){
@@ -2628,7 +2672,17 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
       dot(x,y,major.includes(k)?4:2.6,'#fff8dc');
       if(major.includes(k)||(closeUp&&selected?.calls.some(c=>c[0]===k)))label(x+7,y-7,p[2],'#fff9e7');
     }
-    for(const mark of marks){
+    if(mode!=='timetable'){
+      pollLive(false);
+      for(const t of live){
+        t.shown=[t.shown[0]+(t.target[0]-t.shown[0])*.06,t.shown[1]+(t.target[1]-t.shown[1])*.06]; // glide between reports
+        const [x,y]=project(t.shown),stale=liveState==='error'||Date.now()-t.updatedMs>15*60000;
+        ctx.beginPath();ctx.arc(x,y,9,0,2*Math.PI);ctx.lineWidth=3;ctx.strokeStyle=stale?'#9aa5a2':'#38f08a';ctx.stroke();
+        dot(x,y,4.5,stale?'#c9d1cf':'#eafff2');
+        label(x+11,y-9,(stale?T('LAST SEEN ','ଶେଷ୍ ')+t.number:'LIVE '+t.number)+(t.delay?' · +'+t.delay+' min':''),stale?'#c9d1cf':'#8ff7bb');
+      }
+    }
+    for(const mark of (mode==='live'?[]:marks)){
       const [x,y]=project(mark.point),sel=selected===mark.s;
       mark.xy=[x,y];dot(x,y,sel?10:7,sel?'#fff7cb':'#ffad51');dot(x,y,2.6,'#133b3b');
       if(sel||(!selected&&(w>600||closeUp)))label(x+9,y+13,mark.s.num,'#ffda95');
