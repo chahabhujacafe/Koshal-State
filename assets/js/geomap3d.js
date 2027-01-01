@@ -310,13 +310,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     return offset?stripFrame(pts,offset*2).L:pts;
   }
   function stamp(pts,radius){
-    const range=Math.ceil((radius+4)/Math.min(dx,dz));
+    const SOFT=6.5,range=Math.ceil((radius+SOFT)/Math.min(dx,dz));
     for(const p of pts){
       const c=Math.round((p.x+W_KM/2)/dx),r=Math.round((p.z+H_KM/2)/dz);
       for(let j=Math.max(0,r-range);j<=Math.min(SEG,r+range);j++)
         for(let i=Math.max(0,c-range);i<=Math.min(SEG,c+range);i++){
           const k=j*stride+i,d=Math.hypot(pos.getX(k)-p.x,pos.getZ(k)-p.z);
-          const a=clamp((radius+4-d)/4,0,1);
+          const a=clamp((radius+SOFT-d)/SOFT,0,1);
           corridor[k]=Math.max(corridor[k],a*a*(3-2*a));
         }
     }
@@ -328,7 +328,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       if(BULLET.length>1){
         const main=linePlan(BULLET,false);
         stamp(main.pts,2.5);
-        stamp(linePlan(western,true,main.sites.find(s=>s.name==='Hirakhand City')).pts,2.5);
+        const west=linePlan(western,true,main.sites.find(s=>s.name==='Hirakhand City'));
+        stamp(west.pts,2.5);
+        for(const [plan,second] of [[main,false],[west,true]])for(const atEnd of [false,true]){
+          const f=depotFrame(plan.pts,atEnd,second),spots=[];
+          for(let z=0;z<=f.len;z+=.6)for(let x=-f.half;x<=f.half;x+=.9)spots.push(f.at(x,z));
+          stamp(spots,1.2);
+        }
       }
       for(const it of NET_ITEMS){
         if(it.pts?.length>1)stamp(alignment(it.pts),2.7);
@@ -454,6 +460,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         }
       }
       for(const tn of trains){
+        if(tn.view==='ir')continue;
         if(tn.metro){
           tn.models=[];tn.scale=new THREE.Vector3(.22,.24,.44);
           tn.body=coaches(false,tn.carsN,false,true);
@@ -876,6 +883,81 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
 
   /* ---------- roads and rail plan: today's highways and railways, works in progress, proposals, airports and hubs */
+
+  /* ---------- network tidy: no loose ends.
+   * A road that leaves Koshal runs on to the edge of the relief instead of stopping in
+   * the neighbouring state. A road or line that stops short of the network is joined to
+   * the nearest road or line at a proper junction. Spurs to a sight (falls, fort, temple,
+   * dam, sanctuary) end in a turning loop with parking instead of a bare stub. */
+  const NET_DEST = new Set(['Khandadhar', 'Asurgarh', 'Ranipur-Jharial', 'Vikramkhol', 'Deulajhari', 'Karlapat', 'Patora', 'Harishankar', 'Pradhanpat']);
+  const NET_EXIT = { 'nh143:0': 1 }; // Birmitrapur: NH 143 goes on north into Jharkhand
+  function tidyNet(list) {
+    const KXl = KX, KZl = KZ, M = 0.012;
+    const isExit = (it, k) => { const n = it.path && (k ? it.path[it.path.length - 1] : it.path[0]); return NET_EXIT[it.id + ':' + k] || (typeof n === 'string' && (/ side$/.test(n) || /\(CG\)$/.test(n))); };
+    const endName = (it, k) => { const n = it.path && (k ? it.path[it.path.length - 1] : it.path[0]); return typeof n === 'string' ? n : ''; };
+    function toEdge(p, q) { // continue the bearing q -> p until the edge of the relief
+      const dx = p[0] - q[0], dy = p[1] - q[1]; let t = Infinity;
+      if (dx > 1e-9) t = Math.min(t, (BOX.lon1 - M - p[0]) / dx); if (dx < -1e-9) t = Math.min(t, (BOX.lon0 + M - p[0]) / dx);
+      if (dy > 1e-9) t = Math.min(t, (BOX.lat1 - M - p[1]) / dy); if (dy < -1e-9) t = Math.min(t, (BOX.lat0 + M - p[1]) / dy);
+      if (!isFinite(t) || t <= 0) return [Math.min(BOX.lon1 - M, Math.max(BOX.lon0 + M, p[0])), Math.min(BOX.lat1 - M, Math.max(BOX.lat0 + M, p[1]))];
+      return [p[0] + dx * t, p[1] + dy * t];
+    }
+    const km = (a, b) => Math.hypot((a[0] - b[0]) * KXl, (a[1] - b[1]) * KZl);
+    function nearestOn(p, pts) { // nearest point on a polyline, in km
+      let best = { d: Infinity, q: null };
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const ax = (a[0] - p[0]) * KXl, ay = (a[1] - p[1]) * KZl, vx = (b[0] - a[0]) * KXl, vy = (b[1] - a[1]) * KZl, L = vx * vx + vy * vy;
+        const t = L ? Math.max(0, Math.min(1, -(ax * vx + ay * vy) / L)) : 0, d = Math.hypot(ax + vx * t, ay + vy * t);
+        if (d < best.d) best = { d, q: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+      }
+      return best;
+    }
+    const lines = list.filter(it => it.pts && it.pts.length > 1 && !it.grid);
+    const closed = it => km(it.pts[0], it.pts[it.pts.length - 1]) < .05;
+    const roadKind = it => it.kind !== 'rail';
+    // 1. exits run on to the edge of the relief
+    for (const it of lines) {
+      it.ends = [{ type: 'free' }, { type: 'free' }];
+      if (closed(it) || it.ring) continue;
+      for (const k of [0, 1]) if (isExit(it, k)) {
+        const pts = it.pts, p = k ? pts[pts.length - 1] : pts[0], q = k ? pts[pts.length - 2] : pts[1];
+        const e = toEdge(p, q);
+        if (km(e, p) > 70) { // a long run through the next state: meet the line that already goes there
+          let best = null;
+          for (const o of lines) if (o !== it && roadKind(o) === roadKind(it) && !o.ring) { const n = nearestOn(p, o.pts); if (n.q && n.d < 25 && (!best || n.d < best.d)) best = { ...n, o }; }
+          if (best) { if (k) pts.push(best.q); else pts.unshift(best.q); it.ends[k] = { type: 'junction', to: best.o.id, added: true }; continue; }
+        }
+        if (km(e, p) > .3) { if (k) pts.push(e); else pts.unshift(e); }
+        it.ends[k] = { type: 'exit' };
+      }
+    }
+    // 2. everything else joins the network or ends at a sight
+    const grid = EXP.map(([name, stops]) => ({ id: 'grid-' + name, kind: 'xway', pts: stops.map(nodeLL).filter(Boolean) })).filter(g => g.pts.length > 1);
+    for (const it of lines) {
+      if (closed(it)) { it.ends = null; continue; }
+      for (const k of [0, 1]) {
+        if (it.ends[k].type === 'exit') continue;
+        const pts = it.pts, p = k ? pts[pts.length - 1] : pts[0];
+        const pool = (roadKind(it) ? [...lines.filter(o => roadKind(o)), ...grid] : lines.filter(o => !roadKind(o))).filter(o => o !== it);
+        let best = null;
+        for (const o of pool) {
+          const n = nearestOn(p, o.pts); if (!n.q) continue;
+          const w = n.d * (o.kind === 'rural' ? 1.5 : 1);
+          if (!best || w < best.w) best = { w, d: n.d, q: n.q, o };
+        }
+        const name = endName(it, k);
+        if (best && best.d < 1.2) { it.ends[k] = { type: 'junction', to: best.o.id }; continue; }
+        if (NET_DEST.has(name) && roadKind(it)) { it.ends[k] = { type: 'dest', name }; continue; }
+        if (best && best.d < 40) {
+          if (k) pts.push(best.q); else pts.unshift(best.q);
+          it.ends[k] = { type: 'junction', to: best.o.id, added: true };
+          continue;
+        }
+        it.ends[k] = { type: roadKind(it) ? 'dest' : 'free', name };
+      }
+    }
+  }
   const pickables = [];
   const NET_ITEMS = (() => {
     if (!window.KoshalNetResolve) return [];
@@ -883,6 +965,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     EXP.forEach(([name, stops, note]) => list.push({ id: 'grid-' + name, kind: 'xway', status: 'plan', lanes: 6, name: name + ' expressway', note, grid: true, phase: (window.KoshalNet.gridPhase || {})[name] }));
     if (BULLET.length) list.push({ id: 'bullet', kind: 'bullet', status: 'plan', name: 'Koshal bullet train', grid: true, phase: window.KoshalNet.bulletPhase, note: 'High-speed line from Bhawanipatna to Sundargarh through Hirakhand City, on a viaduct.' });
     list.push({id:'western',kind:'bullet',status:'plan',name:'Nuapada–Rourkela bullet train',grid:true,note:'Proposed corridor via Padampur, Hirakhand Central, Sonepur, Boudh, Athmallik and Deogarh.'});
+    tidyNet(list);
     return list;
   })();
   const NET_TRAFFIC = new Set(['biju', 'nh53', 'nh26', 'nh55', 'nh49', 'nh57', 'tel-valley', 'hirakud-bridge', 'east-spine', 'south-lateral', 'hk-ring', 'sbp-ring']);
@@ -960,17 +1043,193 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   };
   function tagPick(mesh, it) { if (it) { mesh.userData.item = it; pickables.push(mesh); } return mesh; }
   let netLabelsDone = false;
+  // Deck level of a road or line, so an ending road can ramp to meet it.
+  function levelOf(id){
+    if(!id)return null;
+    if(id.startsWith('grid-'))return 2.46;
+    const o=NET_ITEMS.find(x=>x.id===id);if(!o)return null;
+    return deckLevel(o);
+  }
+  // Today's highways, rural roads and the proposed state roads run on the ground on low
+  // embankments, as real roads do; only railways and the expressway grid ride on viaducts.
+  function deckLevel(it){
+    if(it.kind==='rail')return 3.42;
+    if(it.kind==='rural')return .44;
+    const g=STYLE(it).group;
+    return g==='hwy'?.34:.52;
+  }
+  // A road that ends at another road ramps to that road's deck; a spur to a sight comes
+  // down to the ground. No deck stops in mid-air.
+  function easeEnds(it,pts,level){
+    if(!it.ends)return;
+    const n=pts.length;
+    it.ends.forEach((e,k)=>{
+      if(!e||(e.type!=='junction'&&e.type!=='dest'))return;
+      const to=e.type==='dest'?.14:levelOf(e.to);
+      if(to==null||Math.abs(to-level)<.01)return;
+      const span=2.4+1.9*Math.abs(to-level);
+      let acc=0;
+      for(let j=0;j<n;j++){
+        const i=k?n-1-j:j,p=pts[i];
+        if(j){const q=pts[k?i+1:i-1];acc+=Math.hypot(p.x-q.x,p.z-q.z);}
+        if(acc>span)break;
+        const w=1-THREE.MathUtils.smoothstep(acc,0,span);
+        const ty=to<.3?heightAt(p.x,p.z,grade)+to:deckHeight(p.x,p.z,to);
+        p.y=THREE.MathUtils.lerp(p.y,ty,w*w*(3-2*w));
+      }
+    });
+  }
+  // End of a spur road at a sight: a turning loop, a car park with a few cars, a bus bay
+  // and a small visitor shelter, all on the ground.
+  function terminus(it,pts,k,S){
+    const g=new THREE.Group(),n=pts.length;
+    const end=k?pts[n-1]:pts[0],prev=k?pts[Math.max(0,n-4)]:pts[Math.min(n-1,3)];
+    const dir=new THREE.Vector3(end.x-prev.x,0,end.z-prev.z).normalize(),side=new THREE.Vector3(-dir.z,0,dir.x);
+    const R=1.05,c=end.clone().addScaledVector(dir,R);
+    const ground=(x,z)=>heightAt(x,z,grade)+.14;
+    const loop=[];
+    for(let i=0;i<=48;i++){
+      const a=Math.PI+Math.atan2(dir.z,dir.x)+i*Math.PI/24,x=c.x+Math.cos(a)*R,z=c.z+Math.sin(a)*R;
+      loop.push(new THREE.Vector3(x,ground(x,z),z));
+    }
+    g.add(roadStrip(loop,S.w*.82,S.tex,S.tile),skirts(loop,S.w*.82,.12,S.bank));
+    // car park beside the loop
+    const lotTex=canvasTex('carpark',128,128,(cx,w,hh)=>{
+      grain(cx,w,hh,'#4b4e52',900,26);cx.fillStyle='#e9e6dc';
+      for(let x=8;x<w;x+=16){cx.fillRect(x,6,2,44);cx.fillRect(x,78,2,44);}
+      cx.fillRect(0,62,w,3);
+    },false);
+    const lotC=c.clone().addScaledVector(side,R+1.05);
+    const lot=new THREE.Mesh(new THREE.BoxGeometry(1.7,.06,1.25),new THREE.MeshStandardMaterial({map:lotTex,roughness:.9}));
+    lot.position.set(lotC.x,ground(lotC.x,lotC.z)-.02,lotC.z);lot.rotation.y=Math.atan2(dir.x,dir.z);g.add(lot);
+    const cars=vehicleBatch(false,8,1.2),o=new THREE.Object3D(),col=new THREE.Color();
+    for(let i=0;i<8;i++){
+      const row=i<4?-.34:.34,off=(i%4-1.5)*.36;
+      o.position.copy(lotC).addScaledVector(side,off).addScaledVector(dir,row);o.position.y=lot.position.y+.09;
+      o.lookAt(o.position.clone().addScaledVector(dir,row<0?1:-1));o.scale.setScalar(.75);o.updateMatrix();
+      cars.setMatrixAt(i,o.matrix);cars.setColorAt(i,col.setHex(VEH_COL[(i*3)%VEH_COL.length]));
+    }
+    g.add(cars);
+    // visitor shelter: sandstone base, terracotta roof
+    const hut=c.clone().addScaledVector(side,-(R+.75));
+    const base=new THREE.Mesh(new THREE.BoxGeometry(.7,.22,.5),new THREE.MeshStandardMaterial({color:0xe8d3a8,roughness:.8}));
+    base.position.set(hut.x,ground(hut.x,hut.z)+.09,hut.z);base.rotation.y=Math.atan2(dir.x,dir.z);
+    const roof=new THREE.Mesh(new THREE.ConeGeometry(.55,.3,4),new THREE.MeshStandardMaterial({color:0xa7472a,roughness:.7}));
+    roof.position.set(hut.x,base.position.y+.26,hut.z);roof.rotation.y=base.rotation.y+Math.PI/4;roof.scale.set(1,1,.75);
+    g.add(base,roof);
+    occupied.push({points:loop,radius:.8});
+    g.traverse(m=>{if(m.isMesh)tagPick(m,it);});
+    return g;
+  }
+  /* ---------- Indian Railways services on today's lines: three Vande Bharat sets and three
+   * express trains. Models are built here (no openly licensed Vande Bharat or LHB model could
+   * be used): a raked-nose Vande Bharat driving car, a WAP-7 electric locomotive, and
+   * Vande Bharat, LHB and ICF coach liveries. Sizes follow the map's exaggerated scale. */
+  const IR_SERVICES=[ // [line id, livery, track side, cars]
+    ['rl-tr','vb',1,8],   // Durg–Visakhapatnam Vande Bharat through Kantabanji and Titlagarh
+    ['rl-hm','vbs',1,8],  // Rourkela Vande Bharat, saffron livery
+    ['rl-jv','vb',-1,8],  // Rourkela–Puri Vande Bharat through Jharsuguda and Sambalpur
+    ['rl-st','lhb',1,12], // express on the Sambalpur–Talcher line
+    ['rl-tm','lhb',1,12], // express south towards Rayagada
+    ['rl-kb','icf',1,10]  // Puri–Sonepur style express on the Khurda Road line
+  ];
+  const IR_W=.2,IR_H=.22,IR_L=.46;
+  const irParts={};
+  function irCoach(livery,count){
+    const key='irCoach-'+livery;
+    const map=canvasTex(key,512,160,g=>{
+      const L={vb:['#f3f5f7','#1b2a3a','#1f4fa0','#d7dce0'],vbs:['#ef7d22','#252b31','#60676e','#4d5359'],
+        lhb:['#b3302a','#d6dadd','#7a1f1b','#3d4247'],icf:['#2b4f9e','#f0e3c2','#1f3b78','#4a5058']}[livery];
+      g.fillStyle=L[0];g.fillRect(0,0,512,160);
+      g.fillStyle=L[3];g.fillRect(0,0,512,20);
+      g.fillStyle=L[1];g.fillRect(0,livery==='vbs'?40:36,512,livery==='vbs'?46:livery==='vb'?56:52);
+      const glassy=livery==='vb'||livery==='vbs';
+      for(let x=58;x<456;x+=(glassy?66:36)){
+        const gr=g.createLinearGradient(0,42,0,84);gr.addColorStop(0,'#8fb3c9');gr.addColorStop(1,'#152331');
+        g.fillStyle=gr;g.beginPath();g.roundRect(x,glassy?44:44,glassy?58:24,glassy?40:32,4);g.fill();
+      }
+      g.fillStyle=L[2];g.fillRect(0,livery==='vbs'?112:100,512,livery==='vbs'?20:12);
+      if(livery==='vb')g.fillRect(0,118,512,4);
+      for(const x of [10,466]){g.fillStyle=livery==='vbs'?'#5c636a':livery==='vb'?'#e1e6ea':L[0];g.fillRect(x,26,36,104);g.fillStyle='#142230';g.fillRect(x+6,40,24,40);}
+      g.fillStyle='#1b2026';g.fillRect(0,136,512,24);
+    },false);
+    const body=new THREE.BoxGeometry(.96,.93,.97,1,10,1),{position,uv}=body.attributes;
+    for(let i=0;i<position.count;i++){
+      const y=position.getY(i);
+      position.setX(i,position.getX(i)*(1-Math.max(0,Math.abs(y)-.31)**2*7));
+      if(i>=44)uv.setXY(i,.5,y>0?.99:.03);
+    }
+    body.translate(0,.5,0);body.computeVertexNormals();
+    const m=new THREE.InstancedMesh(body,new THREE.MeshStandardMaterial({map,roughness:.45,metalness:.2}),count);
+    m.castShadow=m.receiveShadow=true;m.frustumCulled=false;return m;
+  }
+  function irCab(livery){
+    if(irParts[livery])return irParts[livery];
+    const W=IR_W,H=IR_H,L=IR_L;
+    let mesh;
+    if(livery==='lhb'||livery==='icf'){ // WAP-7 electric locomotive
+      mesh=model((part,box)=>{
+        box(W,H*.5,L*.96,0xb3261e,0,H*.34,0);
+        box(W*1.01,H*.2,L*.94,0xf1ead8,0,H*.69,0);
+        box(W*.94,H*.1,L*.92,0x484d53,0,H*.84,0);
+        box(W*1.02,H*.04,L*.9,0x1f4fa0,0,H*.57,0);
+        for(const s of [-1,1]){
+          box(W*.78,H*.14,.006,0x17212b,0,H*.69,s*L*.48);
+          box(W*.92,H*.06,.01,0xf2c94c,0,H*.12,s*L*.485);
+          box(W*.3,.006,L*.24,0x2b2f33,0,H*.93,s*L*.22);
+          box(.006,H*.09,.006,0x2b2f33,0,H*.96,s*L*.22);
+        }
+        box(W*1.02,H*.14,L*.82,0x24282c,0,H*.04,0);
+      });
+    }else{ // Vande Bharat driving car, nose towards +z
+      const base=livery==='vbs'?0xef7d22:0xf3f5f7,band=livery==='vbs'?0x60676e:0x1f4fa0;
+      const sh=new THREE.Shape();
+      sh.moveTo(-L/2,.012);sh.lineTo(L/2-.03,.012);sh.lineTo(L/2,H*.2);
+      sh.quadraticCurveTo(L/2-.02,H*.52,L/2-.12,H*.86);sh.quadraticCurveTo(L/2-.17,H,L/2-.22,H);sh.lineTo(-L/2,H);sh.closePath();
+      const ex=new THREE.ExtrudeGeometry(sh,{depth:W*.9,bevelEnabled:true,bevelSize:W*.05,bevelThickness:W*.05,bevelSegments:2,curveSegments:10});
+      ex.rotateY(-Math.PI/2);ex.translate(W*.45,0,0);
+      const P=ex.attributes.position;
+      for(let i=0;i<P.count;i++){const z=P.getZ(i),t=Math.max(0,(z-(L/2-.2))/.2);P.setX(i,P.getX(i)*(1-.28*t*t));}
+      ex.computeVertexNormals();
+      mesh=model((part,box)=>{
+        part(ex,base,0,0,0);
+        const zEnd=L/2-.2,bl=zEnd+L/2,bc=(zEnd-L/2)/2;
+        box(W*1.02,H*.15,bl,livery==='vbs'?0x2a3440:0x22384a,0,H*.66,bc);
+        box(W*1.02,H*(livery==='vbs'?.12:.06),bl,band,0,H*(livery==='vbs'?.3:.35),bc);
+        const ang=Math.atan2(H*.34,.1);
+        part(new THREE.BoxGeometry(W*.78,.014,.13),0x101820,0,H*.72,L/2-.085,ang,0,0); // wraparound windscreen
+        box(W*.2,H*.05,.012,0xfff6d8,-W*.26,H*.3,L/2-.012);box(W*.2,H*.05,.012,0xfff6d8,W*.26,H*.3,L/2-.012); // headlamps
+        if(livery==='vb')box(W*.92,H*.05,.03,band,0,H*.44,L/2-.04);
+        box(W*1.02,H*.12,L*.8,0x24282c,0,H*.02,-.02);
+        box(W*.35,.006,L*.2,0x2b2f33,0,H*1.01,-L*.25);
+      });
+    }
+    mesh.userData.shared=true;mesh.castShadow=true;
+    return (irParts[livery]=mesh);
+  }
+  function addIndianTrain(group,pts,livery,lane,cars){
+    const curve=new THREE.CatmullRomCurve3(pts),len=curve.getLength();
+    const dummy=()=>{const m=new THREE.InstancedMesh(new THREE.BoxGeometry(.01,.01,.01),new THREE.MeshBasicMaterial(),cars);m.visible=false;return m;};
+    const m=dummy(),stripe=dummy();group.add(m,stripe);
+    const body=irCoach(livery,cars-2);group.add(body);
+    const cab=irCab(livery),models=[0,1].map(()=>{const c=cab.clone();group.add(c);return c;});
+    const fast=livery==='vb'||livery==='vbs';
+    trains.push({curve,m,stripe,carsN:cars,gap:(IR_L+.03)/len,v:(fast?82:60)/len,off:(trains.length*.291+.13)%2,lane,
+      models,body,scale:new THREE.Vector3(IR_W/.96,IR_H/.93,IR_L/.97),view:'ir'});
+  }
   function buildNetwork(G,hub) {
     NET_ITEMS.forEach(it => {
       if (it.grid || !it.pts || it.pts.length < 2) return;
       const S = STYLE(it), grp = G(S.group);
       const isRail=S.group==='railnet';
-      const level=isRail ? 3.42 : S.group==='plan' ? 1.58 : .83;
+      const level=deckLevel(it);
       if(hub&&it.id==='rp-hk'){localLine(grp,hub,false,it);return;}
       const pts=deckPath(it.pts,level);
+      easeEnds(it,pts,level);
+      if(it.ends)it.ends.forEach((e,k)=>{if(e.type==='dest')grp.add(terminus(it,pts,k,S));});
 
       grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
-      grp.add(skirts(pts,S.w,.21,S.bank));
+      grp.add(skirts(pts,S.w,level<1?level+.12:.21,S.bank));
       grp.add(piers(pts,2.4,0xbcbcb3,isRail ? .12 : .15));
       if(NET_TRAFFIC.has(it.id)||it.kind==='ring')addTraffic(grp,pts,S.w,it.ring?2.5:9);
       if (NET_TRAINS[it.id]){
@@ -980,6 +1239,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
 
       }
       if (it.kind === 'rail' && it.status !== 'build') addCatenary(grp, pts, S.w);
+      for(const [id,livery,side,cars] of IR_SERVICES)if(id===it.id)addIndianTrain(grp,pts,livery,it.tracks>=2?side*S.w/4:0,cars);
     });
     // airports, logistics parks, helipads
     const gH = G('hubs');
@@ -1311,6 +1571,110 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     return {pts,sites};
   }
 
+  /* ---------- bullet line termini: every end of a high-speed line runs on past the
+   * station into a stabling yard with a maintenance depot, instead of stopping in the air.
+   * Layout (in line direction): descending lead, ladder of points, six stabling roads,
+   * a covered inspection shed over two roads, a wash plant, offices, fence and floodlights. */
+  function depotFrame(pts,atEnd,second){
+    const n=pts.length,end=(atEnd?pts[n-1]:pts[0]).clone(),prev=atEnd?pts[Math.max(0,n-7)]:pts[Math.min(n-1,6)];
+    const dir=new THREE.Vector3(end.x-prev.x,0,end.z-prev.z).normalize(),side=new THREE.Vector3(-dir.z,0,dir.x);
+    const T=6,sp=second?.62:.8,lead=5.2,fan=3.8,yard=9.6;
+    const at=(x,z)=>new THREE.Vector3(end.x+side.x*x+dir.x*z,0,end.z+side.z*x+dir.z*z);
+    return {end,dir,side,T,sp,lead,fan,yard,len:lead+fan+yard+1.5,half:(T-1)/2*sp+1.6,at};
+  }
+  function bulletDepot(group,pts,stationName,atEnd,second){
+    const f=depotFrame(pts,atEnd,second),{T,sp,lead,fan,yard,at,dir}=f;
+    const g=new THREE.Group();g.name='depot-'+stationName;group.add(g);
+    const gy=(x,z)=>heightAt(x,z,grade)+.13;
+    const deckY=f.end.y;
+    const rot=Math.atan2(dir.x,dir.z);
+    const mats=new Map(),M=c=>{if(!mats.has(c))mats.set(c,new THREE.MeshStandardMaterial({color:c,roughness:.62,metalness:.08}));return mats.get(c);};
+    const boxAt=(x,z,w,h,l,c,lift=0)=>{const p=at(x,z),m=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),M(c));m.position.set(p.x,gy(p.x,p.z)+lift+h/2,p.z);m.rotation.y=rot;m.castShadow=m.receiveShadow=true;g.add(m);return m;};
+    // 1. lead track: the viaduct comes down to the yard
+    const leadPts=[];
+    for(let z=0;z<=lead+.01;z+=.35){
+      const p=at(0,z),k=THREE.MathUtils.smoothstep(z,.6,lead-.6);
+      p.y=THREE.MathUtils.lerp(deckY,gy(p.x,p.z),k);leadPts.push(p);
+    }
+    const w=second?.42:.55;
+    g.add(roadStrip(leadPts,w,TEX.rail(1),1.2),skirts(leadPts,w,.25,second?0x7eacb2:0xd9d4ca),piers(leadPts,1.6,0xcfcac0,.16));
+    // 2. ground pad (ballast) and fence
+    const padTex=canvasTex('depotPad',128,128,(c,W,H)=>grain(c,W,H,'#7d776c',2200,40));
+    const padL=fan+yard+1.2,padW=(T-1)*sp+2.6,pc=at(0,lead+padL/2-.3);
+    const pad=new THREE.Mesh(new THREE.BoxGeometry(padW,.08,padL),new THREE.MeshStandardMaterial({map:padTex,roughness:1}));
+    pad.position.set(pc.x,gy(pc.x,pc.z)-.06,pc.z);pad.rotation.y=rot;pad.receiveShadow=true;g.add(pad);
+    for(const s of [-1,1])boxAt(s*padW/2,lead+padL/2-.3,.03,.12,padL,0x9aa3a8);
+    boxAt(0,lead+padL-.3,padW,.12,.03,0x9aa3a8);
+    // 3. ladder and stabling roads
+    const roads=[];
+    for(let i=0;i<T;i++){
+      const x=(i-(T-1)/2)*sp,curve=new THREE.CubicBezierCurve3(at(0,lead),at(0,lead+fan*.5),at(x,lead+fan*.5),at(x,lead+fan));
+      const path=curve.getSpacedPoints(14);
+      for(let z=lead+fan+.5;z<=lead+fan+yard+.01;z+=.5)path.push(at(x,z));
+      for(const p of path)p.y=gy(p.x,p.z)+.02*i;
+      g.add(roadStrip(path,.34,TEX.rail(1),1.2));
+      roads.push(x);
+      // buffer stop at the end of each road
+      boxAt(x,lead+fan+yard+.15,.3,.14,.08,0xd23c2c);
+      boxAt(x,lead+fan+yard+.2,.34,.03,.1,0xf2f2ee,.14);
+    }
+    occupied.push({points:[at(0,0),at(0,lead),at(0,lead+fan),at(0,lead+fan+yard)],radius:f.half});
+    // 4. inspection and maintenance shed over the two outer roads
+    const shedX=(roads[T-1]+roads[T-2])/2,shedW=sp*2+.5,shedZ=lead+fan+yard-3.4,shedL=5.6;
+    for(const s of [-1,1])boxAt(shedX+s*shedW/2,shedZ,.06,.62,shedL,0xe9eef0);
+    boxAt(shedX,shedZ+shedL/2,shedW,.62,.06,0xe9eef0);
+    boxAt(shedX,shedZ,shedW,.05,shedL,0x3a5a72,.6);
+    for(let j=0;j<6;j++){ // north-light roof: rows of sloped glazing
+      const r=boxAt(shedX,shedZ-shedL/2+.47+j*.93,shedW-.04,.04,.6,0x86b6cf,.74);
+      r.rotateX(.5);
+      boxAt(shedX,shedZ-shedL/2+.2+j*.93,shedW-.04,.2,.05,0xf3f4f1,.66);
+    }
+    boxAt(shedX,shedZ-shedL/2-.02,shedW,.12,.06,0x1f6f8b,.5); // door header
+    // depot sign on the shed gable
+    const title=stationName.toUpperCase()+' HSR DEPOT';
+    const sign=canvasTex('depotSign'+title,512,64,c=>{c.fillStyle='#1f6f8b';c.fillRect(0,0,512,64);c.fillStyle='#fff';c.font='bold 40px sans-serif';c.textAlign='center';c.fillText(title,256,46,496);},false);
+    const sp2=at(shedX,shedZ-shedL/2-.06),pl=new THREE.Mesh(new THREE.PlaneGeometry(shedW*.9,.13),new THREE.MeshBasicMaterial({map:sign}));
+    pl.position.set(sp2.x,gy(sp2.x,sp2.z)+.5,sp2.z);pl.rotation.y=rot+Math.PI;g.add(pl);
+    // 5. wash plant gantries over road 0, offices, traction substation
+    for(const z of [lead+fan+.9,lead+fan+1.5]){boxAt(roads[0]-.24,z,.05,.42,.05,0x5d7b8a);boxAt(roads[0]+.24,z,.05,.42,.05,0x5d7b8a);boxAt(roads[0],z,.52,.06,.18,0x2a8fc7,.38);}
+    boxAt(-f.half+.55,lead+fan+2.2,.7,.5,1.4,0xf1e4c6);boxAt(-f.half+.55,lead+fan+2.2,.78,.05,1.48,0xa7472a,.5);
+    boxAt(-f.half+.55,lead+fan+4.2,.55,.9,.55,0xe9eef0);boxAt(-f.half+.55,lead+fan+4.2,.66,.08,.66,0x1f6f8b,.9); // control tower
+    for(let k=0;k<3;k++)boxAt(-f.half+.45,lead+fan+6+k*.5,.32,.28,.3,0x8d969c);
+    // 6. floodlight masts
+    for(const x of [-f.half+.25,f.half-.25])for(const z of [lead+fan+1,lead+fan+yard*.5,lead+fan+yard-.5]){
+      boxAt(x,z,.03,1.05,.03,0x9aa3ad);
+      const lamp=boxAt(x,z,.16,.05,.1,0xfff3c4,1.02);lamp.material=new THREE.MeshStandardMaterial({color:0xfff3c4,emissive:0xffe49a,emissiveIntensity:.7});
+    }
+    // 7. parked trainsets on four roads (one inside the shed)
+    const parked=[[0,8],[1,8],[2,8],[T-1,8]];
+    for(const [r,cars] of parked){
+      const blue=!second&&r%2===1,start=lead+fan+yard-.7-(r===T-1?1.2:0);
+      const pos=[];for(let i=0;i<cars;i++){const p=at(roads[r],start-i*1.02);p.y=gy(p.x,p.z)+.02*r;pos.push(p);}
+      depotTrains.push({g,pos,dir:dir.clone().negate(),blue,second,cars});
+    }
+    placeDepotTrains();
+  }
+  const depotTrains=[];
+  function placeDepotTrains(){
+    loaded.then(()=>{
+      for(const d of depotTrains.splice(0)){
+        let top=d.g;while(top.parent)top=top.parent;
+        if(released||top!==scene)continue;
+        const id=d.blue?'blueBullet':'bullet',scale=new THREE.Vector3(.39,.44,1.01),o=new THREE.Object3D();
+        const body=coaches(true,d.cars-2,d.blue,false,d.second);d.g.add(body);
+        d.pos.forEach((p,i)=>{
+          o.position.copy(p);o.lookAt(p.clone().add(d.dir));
+          if(i===0||i===d.cars-1){
+            if(!models.has(id))return;
+            const cab=models.get(id).clone(),size=models.get(id).geometry.boundingBox.getSize(new THREE.Vector3());
+            cab.scale.copy(scale).divide(size);cab.position.copy(o.position);cab.quaternion.copy(o.quaternion);
+            if(i)cab.rotateY(Math.PI);d.g.add(cab);
+          }else body.setMatrixAt(i-1,o.matrix.compose(o.position,o.quaternion,scale));
+        });
+        body.instanceMatrix.needsUpdate=true;
+      }
+    });
+  }
   function buildLine(group,names,second,hub){
     const {pts,sites}=linePlan(names,second,hub);
     const height=second?6.8:4.45;
@@ -1329,6 +1693,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     occupied.push({points:pts,radius:1.4});
     group.add(tagPick(roadStrip(pts,second?.55:1.25,second?TEX.rail(1):railTex(),second?1.2:6),NET_ITEMS.find(x=>x.id===(second?'western':'bullet'))));
     group.add(skirts(pts,second?.55:1.25,.32,second?0x7eacb2:0xd9d4ca),piers(pts,2.6,0xcfcac0,.22));
+    for(const atEnd of [false,true])bulletDepot(group,pts,sites[atEnd?sites.length-1:0].name,atEnd,second);
     addTrain(group,pts);
     const train=trains.at(-1);
     train.second=second;
@@ -1922,6 +2287,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
+  if(query.get('gmtest')==='1')window.__gm={irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
