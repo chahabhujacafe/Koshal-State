@@ -194,7 +194,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const expanded=stage.classList.toggle('gmExpanded');
     b.setAttribute('aria-expanded',String(expanded));
   });
-  legend.setAttribute('aria-expanded','false');tools.appendChild(legend);
+  legend.setAttribute('aria-expanded','false');legend.classList.add('gmBarIcon');legend.append(h('span',{text:T('Layers','ସ୍ତର')}));
   root.appendChild(stage);
   root.appendChild(h('p', { class: 'gmNote' }, T('Simulated traffic, flights and river cruises illustrate the network. Heights, vehicles and route widths are exaggerated. Elevation readings use the original terrain data. Today’s highways, railways and airports are drawn between the towns they pass, so positions are approximate. Proposed roads, rail lines, airports and hubs come from the portal’s roads and rail plan; alignments are illustrative. Tap a road or line for its details.',
     'ଉଚ୍ଚତା ବଢ଼ାଇ ଦେଖାହେଇଛେ। ରାସ୍ତା ଆର୍ ରେଲ୍ ପ୍ରସ୍ତାବ୍ ଲାଗି।')));
@@ -1270,7 +1270,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const cab=irCab(livery),models=[0,1].map(()=>{const c=cab.clone();group.add(c);return c;});
     const fast=livery==='vb'||livery==='vbs';
     trains.push({curve,m,stripe,carsN:cars,gap:(IR_L+.03)/len,v:(fast?82:60)/len,off:(trains.length*.291+.13)%2,lane,
-      models,body,scale:new THREE.Vector3(IR_W/.96,IR_H/.93,IR_L/.97),view:'ir'});
+      models,body,scale:new THREE.Vector3(IR_W/.96,IR_H/.93,IR_L/.97),view:'ir',kind:fast?'Vande Bharat':'Express'});
   }
   // Rail operations on today's lines. Every train on a running line gets its own state:
   // position, speed and direction. Trains run on the left-hand track in the direction
@@ -1371,6 +1371,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const cruise=tn.view==='ir'?(tn.v*len*.05):tn.flat?2.0:2.9;
       const frac=(k+.35)/(trainList.length+.2);
       tn.lane=double?-S.w/4:0;
+      tn.label=(tn.kind||(tn.flat?'Freight':'Passenger'))+' · '+(it.name||it.id).replace(/\s*\(.*\)$/,'');
       tn.ops={line,s:tail+frac*(len-2*tail)+tail*.5,v:0,dir:k%2?-1:1,dwell:2+k*1.5,vmax:cruise,acc:cruise/2.6,brk:cruise/2.2,
         tail,stopsAt:!tn.flat,lastStop:null,state:'dwell',station:null};
       line.trains.push(tn);
@@ -2751,6 +2752,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   canvas.addEventListener('pointerup', e => {
     if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
     if(radar.enabled){radar.pick(e);return}
+    { const rr=canvas.getBoundingClientRect(); if(pickMover(e.clientX-rr.left,e.clientY-rr.top))return; }
     const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
     ray.setFromCamera(mouse, camera);
     const vis = pickables.filter(m => { for (let o = m; o; o = o.parent) if (!o.visible) return false; return true; });
@@ -2827,11 +2829,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
 
   // Follow a vehicle without changing the map data, layer choices or simulation clock.
   const views=h('div',{class:'gmViews',role:'group','aria-label':T('Transport views','ଯାତାୟାତ୍')});
+  // Every view that can be followed. The toolbar shows the primary ones; corridor, river and dam
+  // choices sit in the small row that opens under the toolbar.
   const cameras=[
-    ['map',T('Map','ନକ୍ସା')],['city',T('City','ସହର୍'),'routes'],
+    ['map',T('Map','ନକ୍ସା')],['city',T('City','ସହର୍'),'routes'],['traffic',T('Traffic','ଗାଡ଼ି'),'traffic'],
     ['rail',T('Bullet','ବୁଲେଟ୍'),'rail'],['west',T('Nuapada','ନୂଆପଡ଼ା'),'rail'],['metro',T('Metro','ମେଟ୍ରୋ'),'railnet'],['local',T('Local','ରେଲ୍'),'railnet'],['air',T('Flight','ଉଡ଼ାନ୍'),'flights'],
-    ['ship',T('Cruise','ଡଙ୍ଗା'),'ferry'],['tel','Tel','ferry'],['dam',T('Dam','ବନ୍ଧ'),'monuments']
+    ['ship',T('Waterways','ଜଳପଥ'),'ferry'],['tel','Tel','ferry'],['dam',T('Dam','ବନ୍ଧ'),'monuments']
   ];
+  const PRIMARY=['map','traffic','rail','livetrains','local','metro','air','ship'];
+  const groupOf=k=>k==='west'?'rail':k==='tel'||k==='dam'?'ship':k==='city'?'traffic':k;
   let active='map',paused=false,simTime=0;
   const railCenter=new THREE.Vector3(),railAxis=new THREE.Vector3();
   const railViews=['rail','west','metro','local'];
@@ -2851,9 +2857,25 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
   }
   stops.onchange=()=>startService(active,stops.value);
-  railMenu.append(stops,overhead);stage.append(railMenu);
-  function selectView(key){
-    railMenu.hidden=!railViews.includes(key);
+  const subBtn=(key,label)=>h('button',{type:'button','data-sub':key,'aria-pressed':'false',onclick:()=>key.startsWith('cam:')?trafficCam(key.slice(4)):follow(key)},label);
+  const corridorRow=h('div',{class:'gmSubRow'},subBtn('rail',T('Bhawanipatna – Sundargarh','ଭବାନୀପାଟଣା – ସୁନ୍ଦରଗଡ଼')),subBtn('west',T('Nuapada – Rourkela','ନୂଆପଡ଼ା – ରାଉରକେଲା')));
+  const waterRow=h('div',{class:'gmSubRow'},subBtn('ship',T('Mahanadi cruise','ମହାନଦୀ')),subBtn('tel',T('Tel cruise','ତେଲ୍')),subBtn('dam',T('Hirakud dam','ହୀରାକୁଦ ବନ୍ଧ')));
+  const trafficRow=h('div',{class:'gmSubRow'},subBtn('cam:car',T('Follow a car','ଗାଡ଼ି ପଛେ')),subBtn('cam:highway',T('Highway','ରାଜପଥ')),subBtn('cam:driver',T('Driver view','ଚାଳକ')),subBtn('cam:bus',T('Bus','ବସ୍')),subBtn('cam:junction',T('Junction','ଛକ')),subBtn('city',T('Old flow view','ପୁରୁଣା')));
+  trafficRow.lastChild.remove();
+  railMenu.append(corridorRow,waterRow,trafficRow,stops,overhead);stage.append(railMenu);
+  function trafficCam(mode){
+    if(!layers.traffic)layerBox.children[layerDefs.findIndex(d=>d[0]==='traffic')].click();
+    selectView('map','traffic');
+    if(mode==='bus'){setCamera('car');const list=trafficSim?trafficSim.vehicles.filter(v=>v.state==='drive'&&/bus|coach|shuttle|school/.test(v.t.id)):[];camSubject=list[(Math.random()*list.length)|0]||camSubject;camMode='car';}
+    else setCamera(mode);
+    trafficRow.querySelectorAll('[data-sub]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.sub==='cam:'+mode)));
+    showFollow();
+  }
+  function selectView(key,shown=key){
+    const grp=groupOf(shown);
+    railMenu.hidden=!(railViews.includes(key)||grp==='ship'||grp==='traffic');
+    corridorRow.hidden=grp!=='rail';waterRow.hidden=grp!=='ship';trafficRow.hidden=grp!=='traffic';overhead.hidden=grp==='ship'||grp==='traffic';
+    railMenu.querySelectorAll('[data-sub]').forEach(b=>{if(!b.dataset.sub.startsWith('cam:'))b.setAttribute('aria-pressed',String(b.dataset.sub===key));});
     stops.hidden=key!=='rail'&&key!=='west';
     if(!stops.hidden){
       stops.replaceChildren(...(key==='rail'?BULLET:western).map(n=>h('option',{value:n,text:n==='Hirakhand City'?'Hirakhand Central':n})));
@@ -2863,12 +2885,17 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     if(key==='map'){sun.target.position.set(0,0,0);sun.position.copy(lightDir);}
     applyLayers();
     stage.classList.toggle('gmTracking',active!=='map');
-    views.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===key)));
+    views.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===grp)));
+    const on=views.querySelector('[data-view="'+grp+'"]');if(on&&views.scrollWidth>views.clientWidth)views.scrollTo({left:on.offsetLeft-views.clientWidth/2+on.offsetWidth/2,behavior:'smooth'});
+    if(shown!=='traffic'&&camMode!=='orbit'&&key!=='map')setCamera('orbit');
   }
   function follow(key){
     clearInterval(touring);touring=null;anim=null;controls.autoRotate=false;
     card.hidden=true;setHi(-1);tools.children[1].setAttribute('aria-pressed','false');
-    if(key==='map'){flyHome();return;}
+    if(key==='livetrains'){radar.toggle(true);radar.setMode('live');return;}
+    if(key==='traffic'){trafficCam('car');return;}
+    if(camMode!=='orbit')setCamera('orbit');
+    if(key==='map'){selectView('map');flyHome();return;}
     const layer=cameras.find(c=>c[0]===key)[2];
     if(!layers[layer])layerBox.children[layerDefs.findIndex(d=>d[0]===layer)].click();
     if(railViews.includes(key)){
@@ -2881,7 +2908,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     selectView(key);
   }
-  for(const [key,label] of cameras){
+  for(const key of PRIMARY){
+    const label=key==='livetrains'?T('Live trains','ଲାଇଭ୍ ଟ୍ରେନ୍'):cameras.find(c=>c[0]===key)[1];
     views.appendChild(h('button',{type:'button','data-view':key,'aria-pressed':String(key==='map'),onclick:()=>follow(key)},label));
   }
   const pause=tool('M8 5v14M16 5v14',T('Pause simulation','ଥମାଅନ୍'),b=>{
@@ -2890,7 +2918,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     b.title=label;b.setAttribute('aria-label',label);
     b.querySelector('path').setAttribute('d',paused?'M6 4l13 8-13 8z':'M8 5v14M16 5v14');
   });
-  views.appendChild(pause);stage.appendChild(views);
+  stage.appendChild(views);
   controls.addEventListener('start',()=>{anim=null;selectView('map');});
   controls.minDistance=15;
   function track(){
@@ -2926,19 +2954,19 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   /* shadows and night glow. Shadows switch on for close views (and every tracking view); the
      shadow box shrinks with the camera distance so a close look gets crisp shadows. Bloom runs only
      at evening and night, and only above the mobile and low quality levels. */
-  let composer=null,bloomPass=null,shadowFollow=true;
+  let composer=null,bloomPass=null,shadowFollow=true,GQ=TQ==='mobile'||TQ==='low'?'basic':'standard';
   function shadowsFor(distance){
-    const want=TQ!=='mobile'&&!radar.enabled&&(active!=='map'||distance<(sun.castShadow?120:95));
+    const want=GQ!=='basic'&&!radar.enabled&&(active!=='map'||distance<(sun.castShadow?120:95));
     if(want!==sun.castShadow){sun.castShadow=renderer.shadowMap.enabled=want;if(!want&&active==='map'){sun.target.position.set(0,0,0);sun.position.copy(lightDir);}}
     if(!want)return;
     if(active==='map'||shadowFollow){sun.target.position.copy(controls.target);sun.position.copy(controls.target).add(lightDir);}
     shadowFollow=true;
     const half=clamp(distance*.5,4,31),c=sun.shadow.camera;
     if(Math.abs(half-c.right)>half*.12){c.left=c.bottom=-half;c.right=c.top=half;c.updateProjectionMatrix();}
-    const size=TQ==='high'||TQ==='ultra'?2048:1024;
+    const size=GQ==='best'?2048:1024;
     if(sun.shadow.mapSize.x!==size){sun.shadow.mapSize.set(size,size);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
   }
-  function glowOn(){return DAY[dayKey].night&&TQ!=='mobile'&&TQ!=='low';}
+  function glowOn(){return DAY[dayKey].night&&GQ!=='basic';}
   function drawFrame(){
     if(!glowOn()){renderer.render(scene,camera);return;}
     if(!composer){
@@ -2978,7 +3006,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     flow.value=t;moveFleet(t);
     if(trafficSim)trafficSim.update(paused||loading.isConnected?0:Math.min(delta,.3)*simSpeed);
     railOpsUpdate(paused||loading.isConnected?0:Math.min(delta,.3)*simSpeed);
-    followCamera();
+    followCamera();updateFollow();
     for (const b of boats) for (let i = 0; i < b.count; i++) { const u = (b.off + i / b.count + t * b.v) % 1, p = b.curve.getPointAt(u), tg = b.curve.getTangentAt(u); mo.position.copy(p); mo.position.y += 0.05; mo.lookAt(p.x + tg.x, mo.position.y, p.z + tg.z); mo.updateMatrix(); b.m.setMatrixAt(i, mo.matrix); b.c.setMatrixAt(i, mo.matrix); b.m.instanceMatrix.needsUpdate = true; b.c.instanceMatrix.needsUpdate = true; }
     for (const tr of traffic) for (const v of tr.list) {
       let u = (v.off + t * v.v * 0.05) % 1; if (v.dir < 0) u = 1 - u;
@@ -3044,8 +3072,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     stage.classList.toggle('gmExpanded',on);legend.setAttribute('aria-expanded',String(on));
     applyLayers();flyHome();
   }});
-  const radarTab=h('button',{type:'button','data-view':'radar',onclick:()=>radar.toggle(true)},T('Rail Radar','ରେଲ୍ ନକ୍ସା'));
-  views.firstChild.after(radarTab);
+
   /* ---------- settings: time of day, quality, simulation speed, camera */
   const DAY={
     morning:{label:T('Morning','ସକାଳ'),bg:0x16384a,hemi:[0xdfefff,0x5a6650,1.05],sun:[0xfff0d6,2.1,[260,170,-60]],exp:1.04,night:false},
@@ -3113,19 +3140,140 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     camera.position.lerp(camV,.2);controls.target.lerp(camT,.25);camera.lookAt(controls.target);
   }
   const btnRow=(items,attr,fn)=>h('div',{class:'gmSetRow'},...items.map(([k,label])=>h('button',{type:'button',['data-'+attr]:k,'aria-pressed':'false',onclick:()=>fn(k)},label)));
+  const sect=(title,open,...kids)=>h('details',{class:'gmSect',open:open||null},h('summary',{text:title}),...kids);
+  const findVehicle=h('input',{type:'search',placeholder:T('Vehicle type or number plate','ଗାଡ଼ି ବା ନମ୍ବର୍'),'aria-label':T('Vehicle search','ଗାଡ଼ି ଖୁଜୁନ୍'),list:'gmVehTypes'});
+  const vehTypes=h('datalist',{id:'gmVehTypes'});
+  const findTrain=h('input',{type:'search',placeholder:T('Train number, name or station','ଟ୍ରେନ୍ ନମ୍ବର୍'),'aria-label':T('Train number search','ଟ୍ରେନ୍ ଖୁଜୁନ୍')});
+  const findNote=h('small',{class:'gmFindNote'});
+  const stationPick=h('select',{'aria-label':T('Station','ଷ୍ଟେସନ୍')});
+  const routePick=h('select',{'aria-label':T('Route','ରୁଟ୍')});
+  const liveStatus=h('small',{class:'gmLiveStatus'});
+  const GQ_LABEL=[['basic',T('Basic','ସାଧା')],['standard',T('Standard','ମଝି')],['best',T('Best','ଭଲ')]];
   const settingsBox=h('div',{class:'gmSettings',hidden:true},
-    h('strong',{text:T('View settings','ଦେଖିବା')}),
-    h('span',{class:'gmSetLabel',text:T('Time of day','ବେଳା')}),btnRow(Object.entries(DAY).map(([k,d])=>[k,d.label]),'day',setDay),
-    h('span',{class:'gmSetLabel',text:T('Camera','କ୍ୟାମେରା')}),btnRow([['orbit',T('Orbit','ଘୁରା')],['top',T('Top view','ଉପରୁ')],['drone',T('Drone','ଡ୍ରୋନ୍')],['car',T('Follow a car','ଗାଡ଼ି ପଛେ')],['driver',T('Driver view','ଚାଳକ')],['highway',T('Highway','ରାଜପଥ୍')],['train',T('Follow a train','ଟ୍ରେନ୍ ପଛେ')],['station',T('Station','ଷ୍ଟେସନ୍')],['junction',T('Junction','ଛକ')]],'cam',setCamera),
-    h('span',{class:'gmSetLabel',text:T('Simulation speed','ବେଗ୍')}),btnRow([['0.5','½×'],['1','1×'],['2','2×'],['4','4×']],'speed',k=>{simSpeed=+k;settingsBox.querySelectorAll('[data-speed]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.speed===k)));}),
-    h('span',{class:'gmSetLabel',text:T('Traffic and detail','ଗାଡ଼ି ସଂଖ୍ୟା')}),btnRow([['mobile',T('Phone','ଫୋନ୍')],['low',T('Low','କମ୍')],['medium',T('Medium','ମଝି')],['high',T('High','ବେଶି')],['ultra',T('Ultra','ଖୁବ୍ ବେଶି')]],'q',setQuality),
-    h('small',{text:T('Phone about 220 vehicles, Low 450, Medium 1,000, High 2,000, Ultra 4,000. The picture sharpens or softens itself to keep the motion smooth.','ଗାଡ଼ି ସଂଖ୍ୟା ବଦଲାଉ।')}));
+    h('strong',{text:T('Find and settings','ଖୋଜ ଆର୍ ସେଟିଂ')}),
+    sect(T('Find','ଖୋଜ'),true,
+      h('form',{class:'gmFind',onsubmit:e=>{e.preventDefault();searchVehicle(findVehicle.value);}},findVehicle,vehTypes,h('button',{type:'submit',text:T('Follow','ପଛେ')})),
+      h('form',{class:'gmFind',onsubmit:e=>{e.preventDefault();searchTrain(findTrain.value);}},findTrain,h('button',{type:'submit',text:T('Find','ଖୋଜ')})),
+      findNote,
+      h('label',{class:'gmSetLabel'},T('Station','ଷ୍ଟେସନ୍')),stationPick,
+      h('label',{class:'gmSetLabel'},T('Route','ରୁଟ୍')),routePick),
+    sect(T('Time of day','ବେଳା'),false,btnRow(Object.entries(DAY).map(([k,d])=>[k,d.label]),'day',setDay)),
+    sect(T('Camera','କ୍ୟାମେରା'),false,btnRow([['orbit',T('Orbit','ଘୁରା')],['top',T('Top view','ଉପରୁ')],['drone',T('Drone','ଡ୍ରୋନ୍')],['car',T('Follow a car','ଗାଡ଼ି ପଛେ')],['driver',T('Driver view','ଚାଳକ')],['highway',T('Highway','ରାଜପଥ୍')],['train',T('Follow a train','ଟ୍ରେନ୍ ପଛେ')],['station',T('Station','ଷ୍ଟେସନ୍')],['junction',T('Junction','ଛକ')]],'cam',setCamera)),
+    sect(T('Simulation','ଚଲାଚଲ୍'),false,
+      h('div',{class:'gmSetRow gmPauseRow'},pause,h('span',{text:T('Pause or resume','ଥମାଅନ୍ ବା ଚଲାଅନ୍')})),
+      h('span',{class:'gmSetLabel',text:T('Speed','ବେଗ୍')}),btnRow([['0.5','½×'],['1','1×'],['2','2×'],['4','4×']],'speed',k=>{simSpeed=+k;settingsBox.querySelectorAll('[data-speed]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.speed===k)));}),
+      h('span',{class:'gmSetLabel',text:T('Traffic density','ଗାଡ଼ି ସଂଖ୍ୟା')}),btnRow([['mobile',T('Phone','ଫୋନ୍')],['low',T('Low','କମ୍')],['medium',T('Medium','ମଝି')],['high',T('High','ବେଶି')],['ultra',T('Ultra','ଖୁବ୍ ବେଶି')]],'q',setQuality),
+      h('small',{text:T('Phone about 220 vehicles, Low 450, Medium 1,000, High 2,000, Ultra 4,000.','ଗାଡ଼ି ସଂଖ୍ୟା ବଦଲାଉ।')})),
+    sect(T('Graphics','ଛବି'),false,btnRow(GQ_LABEL,'gq',setGraphics),
+      h('small',{text:T('Basic has no shadows or glow. Standard adds sun shadows in close views and soft night glow. Best sharpens the shadows. The picture also sharpens or softens itself to keep the motion smooth.','ଛାଇ ଆର୍ ଆଲୁଅ।')})),
+    sect(T('Live tracking','ଲାଇଭ୍'),false,liveStatus,h('button',{type:'button',class:'gmWide',text:T('Open live trains','ଲାଇଭ୍ ଟ୍ରେନ୍ ଦେଖୁନ୍'),onclick:()=>{settingsBox.hidden=true;follow('livetrains');}})));
   stage.appendChild(settingsBox);
   const gear=tool('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',T('View settings','ଦେଖିବା'),b=>{
     settingsBox.hidden=!settingsBox.hidden;b.setAttribute('aria-expanded',String(!settingsBox.hidden));
+    if(!settingsBox.hidden){fillPickers();liveStatus.textContent=radar.liveText;}
   });
-  gear.setAttribute('aria-expanded','false');tools.appendChild(gear);
-  settingsBox.querySelectorAll('[data-day=afternoon],[data-cam=orbit],[data-speed="1"]').forEach(b=>b.setAttribute('aria-pressed','true'));settingsBox.querySelector('[data-q='+TQ+']')?.setAttribute('aria-pressed','true');
+  gear.setAttribute('aria-expanded','false');gear.classList.add('gmBarIcon');gear.append(h('span',{text:T('Settings','ସେଟିଂ')}));
+  views.append(legend,gear);
+  settingsBox.querySelectorAll('[data-day=afternoon],[data-cam=orbit],[data-speed="1"],[data-gq='+GQ+']').forEach(b=>b.setAttribute('aria-pressed','true'));
+  // Station and route pickers are filled on first open, once the network has been built.
+  let pickersFor=null;
+  function fillPickers(){
+    if(pickersFor===railLines.length+':'+roadPaths.length+':'+busLines.length)return;
+    pickersFor=railLines.length+':'+roadPaths.length+':'+busLines.length;
+    const opt=(v,t)=>h('option',{value:v,text:t});
+    const st=new Map();
+    for(const n of BULLET)st.set(n,'b:'+n);for(const n of western)st.set(n,'b:'+n);
+    for(const l of railLines)for(const x of l.stops)if(!st.has(x.name))st.set(x.name,'r:'+l.id+':'+x.s.toFixed(2));
+    stationPick.replaceChildren(opt('',T('Choose a station…','ଷ୍ଟେସନ୍ ବାଛୁନ୍…')),...[...st].sort((a,b)=>a[0].localeCompare(b[0])).map(([n,v])=>opt(v,n==='Hirakhand City'?'Hirakhand Central':n)));
+    const rt=[];
+    rt.push(opt('',T('Choose a route…','ରୁଟ୍ ବାଛୁନ୍…')));
+    const grp=(label,items)=>{const g=h('optgroup',{label});g.append(...items);return g;};
+    rt.push(grp(T('Bullet corridors','ବୁଲେଟ୍'),bulletPaths.map((b,i)=>opt('bp:'+i,i?T('Nuapada – Rourkela','ନୂଆପଡ଼ା – ରାଉରକେଲା'):T('Bhawanipatna – Sundargarh','ଭବାନୀପାଟଣା – ସୁନ୍ଦରଗଡ଼')))));
+    rt.push(grp(T('Railway lines','ରେଲ୍'),railLines.map(l=>opt('rl:'+l.id,l.name||l.id))));
+    rt.push(grp(T('Bus lines','ବସ୍'),busLines.map((b,i)=>opt('bus:'+i,b.name))));
+    const seen=new Set(),roads=roadPaths.filter(r=>/xway|nh|sx|ring|corr/.test(r.cls)&&r.name&&!/slip|rest|grid/.test(r.id)&&!seen.has(r.name)&&seen.add(r.name));
+    rt.push(grp(T('Roads','ରାସ୍ତା'),roads.sort((a,b)=>a.name.localeCompare(b.name)).map(r=>opt('rd:'+r.id,r.name))));
+    routePick.replaceChildren(...rt);
+    vehTypes.replaceChildren(...[...new Set((trafficSim?.vehicles||[]).map(v=>v.t.name))].sort().map(n=>h('option',{value:n})));
+  }
+  const fitPts=pts=>{const b=new THREE.Box3();for(const p of pts)b.expandByPoint(new THREE.Vector3(p.x,p.y||0,p.z));const c=b.getCenter(new THREE.Vector3()),sz=b.getSize(new THREE.Vector3());
+    setCamera('orbit');selectView('map');flyTo(c.x,c.y,c.z,clamp(Math.max(sz.x,sz.z)*1.25,45,620));};
+  stationPick.onchange=()=>{
+    const v=stationPick.value;if(!v)return;setCamera('orbit');selectView('map');closeSettings();
+    if(v.startsWith('b:')){const ll=placeLL(v.slice(2));if(ll)flyTo(lonToX(ll[0]),yAt(ll[0],ll[1]),latToZ(ll[1]),45);return;}
+    const [,id,sv]=v.split(':'),l=railLines.find(x=>x.id===id);if(!l)return;
+    const u=clamp(+sv/l.len,0,1),p=l.curve.getPointAt(u);flyTo(p.x,p.y,p.z,42);
+  };
+  routePick.onchange=()=>{
+    const [k,id]=routePick.value.split(':');if(!k)return;closeSettings();
+    if(k==='bp')fitPts(bulletPaths[+id].pts);
+    else if(k==='rl'){const l=railLines.find(x=>x.id===id);if(l)fitPts(l.curve.getSpacedPoints(40));}
+    else if(k==='bus'){const b=busLines[+id];if(b)fitPts(b.stops);}
+    else if(k==='rd'){const r=roadPaths.find(x=>x.id===id);if(r)fitPts(r.pts);}
+  };
+  // Tap a vehicle or a train in a close view to follow it.
+  const pickV=new THREE.Vector3(),pickT=new THREE.Vector3();
+  function pickMover(cx,cy){
+    if(camera.position.distanceTo(controls.target)>110)return false;
+    const r=canvas.getBoundingClientRect(),best={d:16,v:null,t:null};
+    const test=(p,what,isTrain)=>{pickV.copy(p).project(camera);if(pickV.z>1)return;const x=(pickV.x+1)/2*r.width,y=(1-pickV.y)/2*r.height,d=Math.hypot(x-cx,y-cy);if(d<best.d){best.d=d;best.v=isTrain?null:what;best.t=isTrain?what:null;}};
+    if(trafficSim&&layers.traffic)for(const v of trafficSim.vehicles){if(v.state!=='drive'||!v.ln)continue;trafficSim.posOn(v.ln,v.s,v.lat,pickT,pickV);test(pickT.clone(),v,false);}
+    for(const tn of trains){if(!tn.ops)continue;const u=clamp(tn.ops.s/tn.ops.line.len,0,1);test(tn.curve.getPointAt(u),tn,true);}
+    if(best.v){followVehicle(best.v);return true;}
+    if(best.t){followTrain(best.t);return true;}
+    return false;
+  }
+  function setGraphics(k){GQ=k;settingsBox.querySelectorAll('[data-gq]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.gq===k)));}
+  /* number plates: simulated Indian-style registrations, stable for each vehicle in this session */
+  const RTO=['OD-15','OD-17','OD-03','OD-16','OD-23','OD-14','OD-08','OD-26','OD-31','OD-27','OD-28'];
+  const plateOf=v=>{if(!v.plate){let x=(trafficSim.vehicles.indexOf(v)+1)*2654435761>>>0;const L='ABCDEFGHJKLMNPRSTUVWXYZ';
+    v.plate=RTO[x%RTO.length]+' '+L[(x>>>5)%L.length]+L[(x>>>11)%L.length]+' '+String(1000+(x>>>3)%9000);}return v.plate;};
+  const kmh=v=>Math.round(Math.max(0,v.v)*33);
+  function searchVehicle(q){
+    q=q.trim().toLowerCase();if(!q||!trafficSim)return;
+    const norm=x=>x.toLowerCase().replace(/[^a-z0-9]/g,'');
+    let list=trafficSim.vehicles.filter(v=>v.state==='drive'&&v.ln&&norm(plateOf(v)).includes(norm(q)));
+    if(!list.length)list=trafficSim.vehicles.filter(v=>v.state==='drive'&&v.ln&&(v.t.name.toLowerCase().includes(q)||v.t.id===q));
+    if(!list.length){findNote.textContent=T('No moving vehicle matches that. Try a type such as ambulance, auto-rickshaw or bus, or a plate such as OD-15.','ମିଲଲା ନାଇଁ।');return;}
+    // the nearest match to what the camera is looking at
+    const p=new THREE.Vector3(),tg=new THREE.Vector3();
+    list.sort((a,b)=>{trafficSim.posOn(a.ln,a.s,a.lat,p,tg);const da=p.distanceToSquared(controls.target);trafficSim.posOn(b.ln,b.s,b.lat,p,tg);return da-p.distanceToSquared(controls.target);});
+    followVehicle(list[0]);findNote.textContent='';
+  }
+  // On a phone the panel covers the view, so it folds away once something is chosen.
+  const closeSettings=()=>{if(canvas.clientWidth<900){settingsBox.hidden=true;gear.setAttribute('aria-expanded','false');}};
+  function followVehicle(v){closeSettings();
+    if(!layers.traffic)layerBox.children[layerDefs.findIndex(d=>d[0]==='traffic')].click();
+    selectView('map','traffic');setCamera('car');camSubject=v;camMode='car';showFollow();
+  }
+  function followTrain(tn){closeSettings();
+    selectView('map');setCamera('train');camSubject=tn;camMode='train';showFollow();
+  }
+  function searchTrain(q){
+    q=q.trim();if(!q)return;
+    const lower=q.toLowerCase(),sims=trains.filter(t=>t.ops&&t.label&&t.label.toLowerCase().includes(lower));
+    if(sims.length&&!/^\d{3,5}$/.test(q)){findNote.textContent='';followTrain(sims[0]);return;}
+    settingsBox.hidden=true;gear.setAttribute('aria-expanded','false');radar.find(q);
+  }
+  // follow card: what is being followed, with a way out
+  const followCard=h('div',{class:'gmFollow',hidden:true});stage.appendChild(followCard);
+  let followShown=null;
+  function showFollow(){
+    followShown=camSubject;followCard.hidden=!camSubject;if(!camSubject)return;
+    followCard.replaceChildren(h('b'),h('span'),h('button',{type:'button',text:T('Stop following','ଛାଡ଼ୁନ୍'),onclick:()=>{setCamera('orbit');followCard.hidden=true;}}));
+    updateFollow(true);
+  }
+  let followTick=0;
+  function updateFollow(force){
+    if(followCard.hidden)return;
+    if(!camSubject||camSubject!==followShown){followCard.hidden=true;return;}
+    const now=performance.now();if(!force&&now-followTick<500)return;followTick=now;
+    const [b,sp]=followCard.children;
+    if(camSubject.ops){const o=camSubject.ops,next=o.stopsAt?(o.dir>0?o.line.stops.find(st=>st.s>o.s+.05):[...o.line.stops].reverse().find(st=>st.s<o.s-.05)):null;
+      b.textContent=(camSubject.label||T('Train','ଟ୍ରେନ୍'))+' · '+T('simulated','ଅନୁକରଣ');
+      sp.textContent=(o.state==='dwell'?T('At the platform','ପ୍ଲାଟଫର୍ମେ'):Math.round(o.v*32)+' km/h')+(next?.name?' · '+T('next','ଆଗକୁ')+' '+next.name:'');}
+    else{b.textContent=camSubject.t.name+' · '+plateOf(camSubject);sp.textContent=kmh(camSubject)+' km/h · '+T('simulated vehicle','ଅନୁକରଣ ଗାଡ଼ି');}
+  }settingsBox.querySelector('[data-q='+TQ+']')?.setAttribute('aria-pressed','true');
   // dynamic resolution: drop the pixel ratio when frames run slow, raise it when there is headroom
   const DPR_MAX=Math.min(window.devicePixelRatio||1,1.75);let dpr=DPR_MAX,frameAvg=16,dprCheck=0;
   function adaptResolution(delta){
@@ -3258,7 +3406,24 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
   @media(max-width:900px){.gmSettings{right:8px;left:8px;width:auto;top:60px}}
   .krOn .gmLabels,.krOn .gmCard,.krOn .gmReadout,.krOn .gmLoading,.krOn .gmPanel>:not(.krBox){display:none!important}
   .krOn .gmPanel{display:block;z-index:5}
-  .krOn .gmViews,.krOn .gmTools button:nth-child(3),.krOn .gmTools button:last-child{display:none!important}
+  .krOn .gmViews,.krOn .gmTools button:nth-child(3){display:none!important}
+  .gmSect{border-top:1px solid #ffffff1a;padding-top:8px}.gmSect>summary{cursor:pointer;font-weight:700;font-size:13px;list-style:none;display:flex;justify-content:space-between}
+  .gmSect>summary::after{content:'+';color:#9fc4bb}.gmSect[open]>summary::after{content:'–'}.gmSect[open]{display:grid;gap:7px}
+  .gmFind{display:flex;gap:6px}.gmFind input,.gmSettings select{flex:1;min-width:0;font:inherit;font-size:12.5px;padding:7px 9px;border-radius:9px;border:1px solid #ffffff38;background:#0d2f2b;color:#fff}
+  .gmSettings select{width:100%}.gmFind button,.gmWide{font:inherit;font-size:12px;font-weight:700;cursor:pointer;border:0;border-radius:9px;background:#f9cf83;color:#12322f;padding:7px 11px}
+  .gmFindNote{color:#ffd9a6!important}.gmPauseRow{align-items:center}.gmPauseRow .gmTool{width:32px;height:32px;display:grid;place-items:center;border-radius:9px;border:1px solid #ffffff38;background:#153e39;color:#fff;cursor:pointer}
+  .gmRailMenu .gmSubRow{display:flex;gap:4px;flex-wrap:wrap}.gmRailMenu [hidden]{display:none!important}
+  .gmSettings select{appearance:auto;color-scheme:dark;background:#0d2f2b!important;color:#fff!important}
+  .gmStage:has(.gmFollow:not([hidden])) .gmReadout{display:none}
+  .gmRailMenu select{color-scheme:dark;background:#06201dd9!important;color:#fff!important;border:1px solid #ffffff30!important;border-radius:18px!important;font:700 .74rem DM,Kosli,sans-serif}
+  @media(max-width:700px){.gmViews{overflow-x:auto;scrollbar-width:none;justify-content:flex-start}.gmViews::-webkit-scrollbar{display:none}}
+  .gmRailMenu .gmSubRow button{font:700 .74rem DM,Kosli,sans-serif;cursor:pointer;border:1px solid #ffffff30;border-radius:18px;background:#06201dd9;color:#eaf4ed;padding:6px 11px}
+  .gmRailMenu .gmSubRow button[aria-pressed=true]{background:#ffd27a;color:#092c26;border-color:#ffd27a}
+  .gmViews .gmBarIcon{display:flex!important;align-items:center;gap:5px;width:auto!important;padding:0 11px 0 9px!important;border-radius:22px!important;height:34px;color:#eaf4ed;background:transparent!important}
+  .gmViews .gmBarIcon svg{width:16px;height:16px}.gmViews .gmBarIcon[aria-expanded=true]{background:#ffd27a!important;color:#092c26}
+  .gmFollow{position:absolute;left:50%;bottom:62px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;background:#06201de6;border:1px solid #ffffff30;border-radius:16px;padding:8px 10px 8px 14px;color:#f1fbf7;font-size:12.5px;z-index:4;max-width:calc(100% - 20px)}
+  .gmFollow[hidden]{display:none}.gmFollow b{font-size:13px}.gmFollow span{color:#b9d3cd}.gmFollow button{font:inherit;font-weight:700;font-size:12px;cursor:pointer;border:0;border-radius:10px;background:#f9cf83;color:#12322f;padding:6px 10px}
+  @media(max-width:700px){.gmViews .gmBarIcon span{display:none}.gmViews .gmBarIcon{padding:0 8px!important}.gmFollow{flex-wrap:wrap;bottom:54px}}
   @media(max-width:900px){
     .gmStage.krOn{height:auto;max-height:none;overflow:auto}
     .gmStage.krOn .gmPanel{position:relative;inset:auto;width:100%;max-height:none;padding:12px;order:5}
@@ -3475,7 +3640,11 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
       if(sel||(!selected&&(w>600||closeUp)))label(x+9,y+13,mark.s.num,'#ffda95');
     }
   }
-  return {toggle,draw,get enabled(){return enabled},pick(e){
+  return {toggle,draw,get enabled(){return enabled},
+    find(q){if(!enabled)toggle(true);selected=null;search.value=q;refresh();},
+    setMode(k){const b=modeBtns[['timetable','live','both'].indexOf(k)];if(b)b.click();},
+    get liveText(){return liveState==='off'?T('Live data is not connected yet. Timetable and simulated trains are shown, marked as such.','ଲାଇଭ୍ ଡାଟା ଏବେ ଯୋଡ଼ା ହେଇନାଇଁ।'):liveState==='error'?T('Live source unavailable; last known positions are marked stale.','ଲାଇଭ୍ ଉତ୍ସ ମିଲୁନାଇଁ'):liveState==='ok'?live.length+' '+T('live trains from the relay','ଲାଇଭ୍ ଟ୍ରେନ୍'):T('Connecting to live data…','ଯୋଡ଼ୁଛେ…');},
+    pick(e){
     const r=canvas.getBoundingClientRect();
     const dist=m=>Math.hypot(e.clientX-r.left-m.xy[0],e.clientY-r.top-m.xy[1]);
     const nearest=marks.filter(m=>m.xy&&dist(m)<16).sort((a,b)=>dist(a)-dist(b))[0];
