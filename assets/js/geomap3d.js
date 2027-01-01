@@ -3117,6 +3117,14 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     if(mode==='car'||mode==='driver'){const list=trafficSim?trafficSim.vehicles.filter(v=>v.state==='drive'&&v.v>.3&&v.t.L<1):[];camSubject=list[(Math.random()*list.length)|0]||null;}
     if(mode==='train'){const list=trains.filter(t=>t.ops&&t.view==='ir');camSubject=list[(Math.random()*list.length)|0]||null;}
     if(mode==='highway'){const list=trafficSim?trafficSim.vehicles.filter(v=>v.state==='drive'&&v.v>.5&&v.ln&&(v.ln.e.cls==='xway'||v.ln.e.cls==='sx')):[];camSubject=list[(Math.random()*list.length)|0]||null;}
+    if(mode==='metro'){camMode='orbit';follow('metro');return;}
+    if(mode==='live'){
+      const list=radar.liveTrains||[];
+      if(!list.length){camMode='orbit';camSubject=null;followCard.hidden=false;followShown=null;
+        followCard.replaceChildren(h('b',{text:T('No live train to follow','ଲାଇଭ୍ ଟ୍ରେନ୍ ନାଇଁ')}),h('span',{text:T('Live data is not connected yet, so there is no verified train position. Simulated trains are never shown as live.','ଲାଇଭ୍ ଡାଟା ଏବେ ଯୋଡ଼ା ହେଇନାଇଁ।')}),
+          h('button',{type:'button',text:T('Open live trains','ଲାଇଭ୍ ଟ୍ରେନ୍'),onclick:()=>{followCard.hidden=true;follow('livetrains');}}));return;}
+      const c=controls.target;list.sort((a,b)=>Math.hypot(lonToX(a.shown[0])-c.x,latToZ(a.shown[1])-c.z)-Math.hypot(lonToX(b.shown[0])-c.x,latToZ(b.shown[1])-c.z));
+      camSubject={live:list[0].number};controls.minDistance=2;showFollow();return;}
     if(mode==='top'){const d=Math.max(30,camera.position.distanceTo(controls.target));controls.minDistance=1;camera.position.set(controls.target.x,controls.target.y+d,controls.target.z+.01);}
     if(mode==='station'){const stops=railLines.flatMap(l=>l.stops.map(st=>({l,st})));const k=stops[(Math.random()*stops.length)|0];
       if(k){const p=k.l.curve.getPointAt(k.st.s/k.l.len),tg=k.l.curve.getTangentAt(k.st.s/k.l.len);controls.minDistance=.5;controls.target.copy(p);camera.position.set(p.x-tg.z*2.2+tg.x*1.6,p.y+1.3,p.z+tg.x*2.2+tg.z*1.6);}}
@@ -3124,8 +3132,17 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       if(n){controls.minDistance=.5;controls.target.copy(n.p);camera.position.set(n.p.x+3.2,n.p.y+5.2,n.p.z+3.6);}}
     if((mode==='car'||mode==='driver'||mode==='train'||mode==='highway')&&!camSubject)setCamera('orbit');
   }
+  let livePollAt=0;
   function followCamera(){
     if(camMode==='orbit'||camMode==='drone'||camMode==='top'||camMode==='station'||camMode==='junction'||!camSubject)return;
+    if(camMode==='live'){
+      const t=(radar.liveTrains||[]).find(x=>x.number===camSubject.live);if(!t){setCamera('orbit');return;}
+      if(performance.now()-livePollAt>120000){livePollAt=performance.now();radar.pollFollow();}
+      t.shown=[t.shown[0]+(t.target[0]-t.shown[0])*.02,t.shown[1]+(t.target[1]-t.shown[1])*.02];
+      camT.set(lonToX(t.shown[0]),yAt(t.shown[0],t.shown[1])+.6,latToZ(t.shown[1]));
+      camV.copy(camT).add(new THREE.Vector3(-4,5,6));
+      camera.position.lerp(camV,.08);controls.target.lerp(camT,.12);camera.lookAt(controls.target);return;
+    }
     if(camMode==='train'){
       const o=camSubject.ops,u=clamp(o.s/o.line.len,0,1),p=camSubject.curve.getPointAt(u),tg=camSubject.curve.getTangentAt(u);if(o.dir<0)tg.negate();
       p.x+=-tg.z*camSubject.lane;p.z+=tg.x*camSubject.lane;
@@ -3158,7 +3175,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       h('label',{class:'gmSetLabel'},T('Station','ଷ୍ଟେସନ୍')),stationPick,
       h('label',{class:'gmSetLabel'},T('Route','ରୁଟ୍')),routePick),
     sect(T('Time of day','ବେଳା'),false,btnRow(Object.entries(DAY).map(([k,d])=>[k,d.label]),'day',setDay)),
-    sect(T('Camera','କ୍ୟାମେରା'),false,btnRow([['orbit',T('Orbit','ଘୁରା')],['top',T('Top view','ଉପରୁ')],['drone',T('Drone','ଡ୍ରୋନ୍')],['car',T('Follow a car','ଗାଡ଼ି ପଛେ')],['driver',T('Driver view','ଚାଳକ')],['highway',T('Highway','ରାଜପଥ୍')],['train',T('Follow a train','ଟ୍ରେନ୍ ପଛେ')],['station',T('Station','ଷ୍ଟେସନ୍')],['junction',T('Junction','ଛକ')]],'cam',setCamera)),
+    sect(T('Camera','କ୍ୟାମେରା'),false,btnRow([['orbit',T('Orbit','ଘୁରା')],['top',T('Top view','ଉପରୁ')],['drone',T('Drone','ଡ୍ରୋନ୍')],['car',T('Follow a car','ଗାଡ଼ି ପଛେ')],['driver',T('Driver view','ଚାଳକ')],['highway',T('Highway','ରାଜପଥ୍')],['train',T('Follow a train','ଟ୍ରେନ୍ ପଛେ')],['station',T('Station','ଷ୍ଟେସନ୍')],['junction',T('Junction','ଛକ')],['metro',T('Metro','ମେଟ୍ରୋ')],['live',T('Live train','ଲାଇଭ୍ ଟ୍ରେନ୍')]],'cam',setCamera)),
     sect(T('Simulation','ଚଲାଚଲ୍'),false,
       h('div',{class:'gmSetRow gmPauseRow'},pause,h('span',{text:T('Pause or resume','ଥମାଅନ୍ ବା ଚଲାଅନ୍')})),
       h('span',{class:'gmSetLabel',text:T('Speed','ବେଗ୍')}),btnRow([['0.5','½×'],['1','1×'],['2','2×'],['4','4×']],'speed',k=>{simSpeed=+k;settingsBox.querySelectorAll('[data-speed]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.speed===k)));}),
@@ -3269,6 +3286,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     if(!camSubject||camSubject!==followShown){followCard.hidden=true;return;}
     const now=performance.now();if(!force&&now-followTick<500)return;followTick=now;
     const [b,sp]=followCard.children;
+    if(camSubject.live){const t=(radar.liveTrains||[]).find(x=>x.number===camSubject.live);if(!t){followCard.hidden=true;return;}
+      const stale=radar.liveStale||Date.now()-t.updatedMs>15*60000,at=new Date(t.updatedMs).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Kolkata'});
+      b.textContent=t.number+' '+(t.name||'')+' · '+(stale?T('LAST SEEN','ଶେଷ ଦେଖା'):T('LIVE','ଲାଇଭ୍'));
+      sp.textContent=(t.delay!=null?(t.delay>0?t.delay+' '+T('min late','ମିନିଟ୍ ଡେରି'):T('on time','ଠିକ୍ ସମିଆ'))+' · ':'')+(t.next?T('next','ଆଗକୁ')+' '+t.next+' · ':'')+T('reported','ଖବର୍')+' '+at+' IST';return;}
     if(camSubject.ops){const o=camSubject.ops,next=o.stopsAt?(o.dir>0?o.line.stops.find(st=>st.s>o.s+.05):[...o.line.stops].reverse().find(st=>st.s<o.s-.05)):null;
       b.textContent=(camSubject.label||T('Train','ଟ୍ରେନ୍'))+' · '+T('simulated','ଅନୁକରଣ');
       sp.textContent=(o.state==='dwell'?T('At the platform','ପ୍ଲାଟଫର୍ମେ'):Math.round(o.v*32)+' km/h')+(next?.name?' · '+T('next','ଆଗକୁ')+' '+next.name:'');}
@@ -3642,6 +3663,8 @@ function regionalRail({stage,panel,canvas,card,camera,controls,yAt,flyTo,T,focus
   }
   return {toggle,draw,get enabled(){return enabled},
     find(q){if(!enabled)toggle(true);selected=null;search.value=q;refresh();},
+    get liveTrains(){return live},get liveStale(){return liveState==='error'},
+    pollFollow(){if(!LIVE_TRAINS_ENDPOINT||!marks.length)return;const was=enabled,m=mode;enabled=true;if(mode==='timetable')mode='both';pollLive(false).finally(()=>{enabled=was;mode=m;});},
     setMode(k){const b=modeBtns[['timetable','live','both'].indexOf(k)];if(b)b.click();},
     get liveText(){return liveState==='off'?T('Live data is not connected yet. Timetable and simulated trains are shown, marked as such.','ଲାଇଭ୍ ଡାଟା ଏବେ ଯୋଡ଼ା ହେଇନାଇଁ।'):liveState==='error'?T('Live source unavailable; last known positions are marked stale.','ଲାଇଭ୍ ଉତ୍ସ ମିଲୁନାଇଁ'):liveState==='ok'?live.length+' '+T('live trains from the relay','ଲାଇଭ୍ ଟ୍ରେନ୍'):T('Connecting to live data…','ଯୋଡ଼ୁଛେ…');},
     pick(e){
