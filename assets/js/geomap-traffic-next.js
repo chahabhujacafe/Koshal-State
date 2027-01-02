@@ -126,7 +126,11 @@ function vehicleGeometry(t) {
     if (body === 'conv') { B(W * .84, H * .2, .012, 0, H * .62, L * .06, glass); B(W * .8, H * .05, L * .3, 0, H * .52, -L * .16, 0x2a1d17); }
     else {
       fixed.push(colored(sideShape(S.glass, L, H, W * .86, W * .05), glass));
-      const [rz, rl, ry] = S.roof; B(W * .78, H * .035, L * rl, 0, H * ry + H * .01, L * rz, 0xffffff, paint);
+      const [rz, rl, ry] = S.roof; B(W * .86, H * .07, L * (rl + .05), 0, H * ry + H * .025, L * rz, 0xffffff, paint);
+      // pillars between the side windows, in body colour
+      const gz = S.glass.map(q => q[0]), gmin = Math.min(...gz), gmax = Math.max(...gz), gy0 = S.glass[0][1], gy1 = ry;
+      B(W * .875, H * (gy1 - gy0) * .92, L * .035, 0, H * (gy0 + gy1) / 2, L * (rz + (rl / 2) * .05), 0xffffff, paint);
+      if (key === 'suv' || key === 'mpv') B(W * .875, H * (gy1 - gy0) * .9, L * .04, 0, H * (gy0 + gy1) / 2, L * (gmin + .06), 0xffffff, paint);
     }
     if (body === 'pickup') { B(W * .9, H * .05, L * .44, 0, H * .6, -L * .27, 0x24272b); for (const sx of [-1, 1]) B(W * .05, H * .12, L * .44, sx * W * .44, H * .64, -L * .27, 0xffffff, paint); }
     B(W * .92, H * .06, L * .86, 0, H * .25, 0, 0x16181b); // sills and underbody
