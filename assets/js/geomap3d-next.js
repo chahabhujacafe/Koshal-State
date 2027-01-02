@@ -2309,6 +2309,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for(let i=0;i<60;i++){g.fillStyle=['#e85d8a','#f4c542','#f7f2e8','#c33b2f'][i%4];g.fillRect(w*.3+Math.random()*w*.4,Math.random()*hh,2,2);}
     g.fillStyle='#d9d3c3';g.fillRect(0,0,3,hh);g.fillRect(w-3,0,3,hh);
   });}
+  let _hedgeMat=null;
+  function hedgeMat(){return _hedgeMat||(_hedgeMat=new THREE.MeshStandardMaterial({color:0x2f6a29,roughness:.95,polygonOffset:true,polygonOffsetFactor:-6}));}
   function gardenJob(rp){
     if(!rp||!(rp.median>0)||!rp.grp)return;
     supportJobs.push(()=>{
@@ -2333,17 +2335,20 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         if(rp.cls==='xway'){let a2=0;for(let i=1;i<run.length-1;i++){a2+=run[i].distanceTo(run[i-1]);if(a2<1.1)continue;a2=0;lamps.push([run[i],Math.atan2(run[i+1].x-run[i-1].x,run[i+1].z-run[i-1].z)]);}}
         const strip=roadStrip(run,w,gardenTex(),.8);strip.material.polygonOffsetFactor=-4;strip.receiveShadow=true;g.add(strip);
         g.add(skirts(run,w,.045,0xd9d3c3));
+        // a clipped hedge down the middle, with small shrubs on either side of it
+        const top=run.map(q=>q.clone().setY(q.y+.05)),hedge=roadStrip(top,w*.3,null,1);hedge.material=hedgeMat();g.add(hedge,skirts(top,w*.3,.05,0x2f5a26));
         let acc=0,k=0;
-        for(let i=1;i<run.length;i++){acc+=run[i].distanceTo(run[i-1]);if(acc<.34)continue;acc=0;k++;
-          (k%3===0?flowers:bushes).push(run[i]);}
+        for(let i=1;i<run.length-1;i++){acc+=run[i].distanceTo(run[i-1]);if(acc<.16)continue;acc=0;k++;
+          const q=run[i],nx=-(run[i+1].z-run[i-1].z),nz=run[i+1].x-run[i-1].x,nl=Math.hypot(nx,nz)||1,off=(k%2?1:-1)*w*.32;
+          (k%4===0?flowers:bushes).push(new THREE.Vector3(q.x+nx/nl*off,q.y,q.z+nz/nl*off));}
       }
       const o=new THREE.Object3D(),col=new THREE.Color();
       const make=(list,geo,mat,tint)=>{if(!list.length)return;const m=new THREE.InstancedMesh(geo,mat,list.length);
         list.forEach((p,i)=>{const s=.75+Math.random()*.5;o.position.set(p.x,p.y,p.z);o.rotation.set(0,Math.random()*6.28,0);o.scale.set(s,s*(.8+Math.random()*.4),s);o.updateMatrix();m.setMatrixAt(i,o.matrix);m.setColorAt(i,col.setHex(tint()));});
         m.castShadow=true;g.add(m);};
-      const bushGeo=new THREE.IcosahedronGeometry(w*.34,1);bushGeo.scale(1,.75,1);bushGeo.translate(0,w*.22,0);
+      const bushGeo=new THREE.IcosahedronGeometry(w*.11,1);bushGeo.scale(1,.8,1);bushGeo.translate(0,w*.07,0);
       make(bushes,bushGeo,new THREE.MeshStandardMaterial({roughness:.9,flatShading:false}),()=>[0x2f6b2a,0x3c7d32,0x2a5e27,0x467f36][Math.random()*4|0]);
-      const flowerGeo=new THREE.IcosahedronGeometry(w*.27,1);flowerGeo.translate(0,w*.2,0);
+      const flowerGeo=new THREE.IcosahedronGeometry(w*.09,1);flowerGeo.translate(0,w*.07,0);
       make(flowers,flowerGeo,new THREE.MeshStandardMaterial({roughness:.8}),()=>[0xe0568a,0xf2c23c,0xf3efe4,0xd2452f,0x9b59c9][Math.random()*5|0]);
       if(lamps.length){ // twin-arm median lighting columns
         const parts=[new THREE.CylinderGeometry(.011,.016,.62,6).translate(0,.31,0),new THREE.BoxGeometry(.5,.014,.014).translate(0,.62,0),
