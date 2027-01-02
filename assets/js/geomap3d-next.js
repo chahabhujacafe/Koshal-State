@@ -1506,8 +1506,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const tex=canvasTex('irBoard'+title,256,64,c=>{c.fillStyle='#f4c31b';c.fillRect(0,0,256,64);c.strokeStyle='#111';c.lineWidth=5;c.strokeRect(3,3,250,58);c.fillStyle='#111';c.font='bold 30px sans-serif';c.textAlign='center';c.fillText(title,128,43,236);},false);
       for(const sd of [1,-1]){
         const bp=p.clone().addScaledVector(side,sd*(S.w/2+.2)).addScaledVector(tg,.75);
-        const board=new THREE.Mesh(new THREE.PlaneGeometry(.36,.09),new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide}));
-        board.position.set(bp.x,p.y+.3,bp.z);board.rotation.y=rot+Math.PI/2;grp.add(board);
+        // two one-sided faces back to back, so the name reads the right way round from both sides
+        const bm=new THREE.MeshBasicMaterial({map:tex});
+        for(const flip of [0,Math.PI]){const board=new THREE.Mesh(new THREE.PlaneGeometry(.36,.09),bm);
+          board.position.set(bp.x,p.y+.3,bp.z);board.rotation.y=rot+Math.PI/2+flip;grp.add(board);}
         if(!twoSided)break;
       }
     }
@@ -1915,7 +1917,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const gy0=heightAt(sgrp.position.x,sgrp.position.z),ph=Math.max(.03,y-gy0+.03); // a kerbside platform down to the ground
       const base=new THREE.Mesh(new THREE.BoxGeometry(big?.76:.26,ph,len+.06),new THREE.MeshStandardMaterial({color:0xc9c3b4,roughness:.9}));base.position.set(c.x,y+.03-ph/2,c.z);grpS.add(base);
       for(const dz of big?[-.7,-.35,0,.35,.7]:[-.2,.2])for(const dx of big?[-.3,.3]:[-.08]){const post=new THREE.Mesh(new THREE.BoxGeometry(.015,.2,.015),new THREE.MeshStandardMaterial({color:0x44505a}));post.position.set(c.x+dx,y+.11,c.z+dz);grpS.add(post);}
-      const sg=new THREE.Mesh(new THREE.PlaneGeometry(.18,.09),new THREE.MeshBasicMaterial({map:signTex,side:THREE.DoubleSide}));sg.position.set(c.x+(big?.38:.14),y+.3,c.z+len/2);grpS.add(sg);
+      for(const flip of [0,Math.PI]){const sg=new THREE.Mesh(new THREE.PlaneGeometry(.18,.09),new THREE.MeshBasicMaterial({map:signTex}));sg.position.set(c.x+(big?.38:.14),y+.3,c.z+len/2);sg.rotation.y=flip;grpS.add(sg);}
       if(big){const tt=canvasTex('busTerm',512,64,g=>{g.fillStyle='#12322f';g.fillRect(0,0,512,64);g.fillStyle='#f9cf83';g.font='bold 28px sans-serif';g.textAlign='center';g.fillText('HIRAKHAND CENTRAL BUS TERMINAL · ବସ୍ ଷ୍ଟାଣ୍ଡ',256,42,496);},false);
         const tb=new THREE.Mesh(new THREE.PlaneGeometry(1.4,.12),new THREE.MeshBasicMaterial({map:tt,side:THREE.DoubleSide}));tb.position.set(c.x+.36,y+.32,c.z);tb.rotation.y=Math.PI/2;grpS.add(tb);}
     }
@@ -3285,7 +3287,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
          !(camDist>230?it.el.matches('.gmLabDist'):it.el.matches('.gmLabTown'))){
         it.el.style.display='none';continue;
       }
-      v3.set(lonToX(it.lon), yAt(it.lon, it.lat) + it.lift + lift(), latToZ(it.lat)).project(camera);
+      v3.set(lonToX(it.lon), yAt(it.lon, it.lat) + it.lift + lift(), latToZ(it.lat));
+      // in close and driving views, names of places far beyond the horizon only crowd the sky
+      if (camDist < 60 && Math.hypot(v3.x - camera.position.x, v3.z - camera.position.z) > 45) { it.el.style.display = 'none'; continue; }
+      v3.project(camera);
       const vis = v3.z < 1 && v3.x > -1.1 && v3.x < 1.1 && v3.y > -1.1 && v3.y < 1.1;
       it.el.style.display = vis ? '' : 'none';
       if (vis) it.el.style.transform = `translate(${((v3.x + 1) / 2 * w).toFixed(1)}px,${((1 - v3.y) / 2 * hgt).toFixed(1)}px)`;
@@ -3640,7 +3645,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     afternoon:{label:T('Afternoon','ଦିନ୍'),bg:0x0b2624,hemi:[0xe9f3ff,0x52604e,1.15],sun:[0xfff4e0,2.4,[-260,320,-180]],exp:1.08,night:false},
     golden:{label:T('Golden hour','ସଞ୍ଜ ଆଗେ'),bg:0x2a2218,hemi:[0xffe1bd,0x5a4a38,.85],sun:[0xffb066,2.2,[-320,110,60]],exp:1.02,night:false},
     evening:{label:T('Evening','ସଞ୍ଜ'),bg:0x232a48,hemi:[0x9fb0e0,0x4a4048,.78],sun:[0xff8a5c,1.05,[-340,40,120]],exp:1.02,night:true},
-    night:{label:T('Night','ରାତି'),bg:0x040a13,hemi:[0x4a5a8a,0x1a1d24,.22],sun:[0x9fb4ff,.3,[120,300,-200]],exp:.92,night:true}
+    night:{label:T('Night','ରାତି'),bg:0x0b1626,hemi:[0x6a7cb0,0x262a34,.46],sun:[0xa8bcff,.55,[120,300,-200]],exp:1,night:true}
   };
   let dayKey='afternoon',simSpeed=1,camMode='orbit',camSubject=null;
   const camV=new THREE.Vector3(),camT=new THREE.Vector3();
