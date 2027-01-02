@@ -1,3 +1,4 @@
+const {aircraftLibrary,fleet}=await import(window.KoshalAircraftURL||new URL('./aircraft.js',import.meta.url).href);
 /* Hirakhand City in 3D, and Hira Rush: an arcade street race through it.
  * Original, procedural three.js scene for the Koshal portal. The layout follows the portal's own
  * capital master plan: a civic centre around a public garden, an inner and an outer ring road,
@@ -4793,7 +4794,7 @@ function createCity(canvas, opts = {}) {
     city.updateNeighbourhoods();
     city.reflectBay?.(); city.reflectCourts?.(); if (mirror) mirror(); if (composer) { bloom.strength = 0.14 + 0.5 * (city.night || 0); composer.render(); } else renderer.render(scene, camera); };
   city.resize = (w, hh) => { lastSize = [w, hh]; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); if (composer) composer.setSize(w, hh); };
-  city.destroy = () => { city.disposePavilion?.(); city.disposeForest?.(); city.disposeNeighbourhoods?.(); city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
+  city.destroy = () => { city.disposeAircraft?.(); city.disposePavilion?.(); city.disposeForest?.(); city.disposeNeighbourhoods?.(); city.disposeMarina?.(); city.disposeBay?.(); city.disposeCourts?.(); renderer.dispose(); pmrem.dispose(); if (envRT) envRT.dispose(); scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); renderer.forceContextLoss && renderer.forceContextLoss(); };
   applyLight(true);
   return city;
 }
@@ -5407,8 +5408,8 @@ function buildAirport(city, Q) {
   const gold = frameMat(0xb58027, -3), creamF = frameMat(0xfff3d6, -4);
   [[545, 12, gold], [530, 8, creamF]].forEach(([r, w, m]) => { put(flatStrip(2 * r + w, w), m, 0, 0.21, -r); const half2 = (2 * r + w) / 2 - 30; put(flatStrip(half2, w), m, -30 - half2 / 2, 0.21, r); put(flatStrip(half2, w), m, 30 + half2 / 2, 0.21, r); put(flatStrip(w, 2 * r - w), m, -r, 0.21, 0); put(flatStrip(w, 2 * r - w), m, r, 0.21, 0); });
   // runways and taxiways along v, on the far side from the city
-  A.rw.forEach((c, i) => { const q = i ? 1100 : 720; put(flatStrip(60, A.len).rotateY(Math.PI / 2), M.runway, ...[0, 0.24, -q]); });
-  [620, 910].forEach((q) => put(flatStrip(26, A.len - 160, (A.len - 160) / 50).rotateY(Math.PI / 2), M.taxiway, 0, 0.22, -q));
+  A.rw.forEach((c, i) => { const q = i ? 1100 : 720; put(flatStrip(60, A.len/A.S).rotateY(Math.PI / 2), M.runway, ...[0, 0.24, -q]); });
+  [620, 910].forEach((q) => put(flatStrip(26, A.len/A.S - 160, (A.len/A.S - 160) / 50).rotateY(Math.PI / 2), M.taxiway, 0, 0.22, -q));
   [-1300, -650, 0, 650, 1300].forEach((p) => put(flatStrip(24, 560, 560 / 50), M.taxiway, p, 0.23, -(540 + 280)));
   // landside loop road round the hub
   const loopPts = []; { const hs = 170, rc = 40; for (let k = 0; k < 4; k++) { const cx = (k === 0 || k === 3 ? 1 : -1) * (hs - rc), cz = (k < 2 ? 1 : -1) * (hs - rc), a0 = [0, 90, 180, 270][k]; for (let j = 0; j <= 8; j++) { const a = (a0 + j * 90 / 8) * D2R; loopPts.push([cx + Math.cos(a) * rc, cz + Math.sin(a) * rc]); } } }
@@ -5444,6 +5445,12 @@ function buildAirport(city, Q) {
       const [tx, tz] = base(6 * S + 30, 0); gates.push([tx, tz, Math.atan2(-ax, ay)]);
     });
   });
+  // Perpendicular gates at each inner elbow share apron space. Keep one
+  // stand there, with room for the entire wingspan and its bridge.
+  for(let i=gates.length-1;i>0;i--){
+    const [x,z]=gates[i];
+    if(gates.slice(0,i).some(([u,v])=>Math.hypot(u-x,v-z)<43))gates.splice(i,1);
+  }
   // parked aircraft at the gates (nose towards the terminal) and short jet bridges
   const jb = []; airlineFleet(grp, gates.map(([x, z, yaw]) => [x, 3.4, z, yaw]), (i) => (i * 7 + (i >> 2)) % 5, 1, Q.shadows);
   gates.forEach(([x, z, yaw], i) => { const fx = Math.sin(yaw), fz = Math.cos(yaw); beamGeo([x + fx * 18 + fz * 3, 4.6, z + fz * 18 - fx * 3], [x + fx * 28 + fz * 3, 4.6, z + fz * 28 - fx * 3], 3.2, jb); });
@@ -5654,23 +5661,60 @@ export function airportStudy(){
 
 function T_sapPave(city) { return city.T.saptaPave; }
 
-function buildAircraft(city, Q) {
-  const { scene, ground, mats } = city, h = ground.h, A = AIRPORT, geo = planeGeometry();
-  const flying = [new THREE.Mesh(geo, mats.plane), new THREE.Mesh(geo, mats.plane), new THREE.Mesh(geo, mats.plane)];
-  flying.forEach((f) => { f.castShadow = Q.shadows; scene.add(f); });
-  const { u, v, rw, len } = A, yawV = Math.atan2(v[0], v[1]);
-  city.movers.push(() => {
-    const t = city.time;
-    { const c = (t + 5) % 95, f = flying[0], [cx, cz] = rw[0], sx = cx - v[0] * len / 2 + v[0] * 80, sz = cz - v[1] * len / 2 + v[1] * 80; let s = 0, y = 0, pitch = 0;
-      if (c >= 10) { const tt = c - 10, tlo = 34; if (tt < tlo) s = 1.1 * tt * tt; else { const slo = 1.1 * tlo * tlo, vlo = 2.2 * tlo, dt2 = tt - tlo; s = slo + vlo * dt2 + 0.4 * dt2 * dt2; y = Math.min(900, (s - slo) * Math.tan(8 * D2R)); pitch = Math.min(9, dt2 * 3) * D2R; } }
-      const x = sx + v[0] * s, z = sz + v[1] * s; f.position.set(x, h(x, z) + 3.4 + y, z); f.rotation.set(0, yawV, 0); f.rotateX(-pitch); city.planePos = f.position; }
-    { const c = (t + 52) % 95, f = flying[1], [cx, cz] = rw[1], ex = cx + v[0] * len / 2, ez = cz + v[1] * len / 2; let s, y = 0, pitch = 0;
-      if (c < 60) { const dist = (60 - c) * 72; s = -dist; y = dist * Math.tan(3 * D2R); pitch = -2 * D2R; } else { const tt = c - 60; s = tt < 25 ? 72 * tt - 1.3 * tt * tt : 72 * 25 - 1.3 * 625 + (tt - 25) * 7; }
-      const x = ex - v[0] * (s + 400), z = ez - v[1] * (s + 400); f.position.set(x, h(x, z) + 3.4 + y, z); f.rotation.set(0, yawV + Math.PI, 0); f.rotateX(pitch); f.visible = c < 100; }
-    { const f = flying[2], k = (Math.sin(t * 0.02) + 1) / 2, p = lerp(-1200, 1200, k), [x, z] = A.at(620, p), dir = Math.cos(t * 0.02) >= 0 ? 0 : Math.PI; f.position.set(x, h(x, z) + 3.4, z); f.rotation.set(0, yawV + dir, 0); }
+function buildAircraft(city,Q){
+  const A=AIRPORT,library=aircraftLibrary(()=>{city.aircraftVersion=(city.aircraftVersion||0)+1}),level=city.ground.h(...A.cta)+.26*A.S;
+  const point=(q,p,y)=>{const [x,z]=A.at(q,p);return new THREE.Vector3(x,level+y,z)};
+  // Two disjoint circuits. Both runway rolls run southeast; the turns
+  // curve away from one another, with the city-side return above the skyline.
+  function circuit(q,width,alt){
+    const pts=[],half=3010,rad=width/2;
+    for(let p=-half;p<half;p+=70){
+      const y=alt*smooth(280,half,Math.abs(p));
+      pts.push(point(q,p,y));
+    }
+    for(let i=0;i<48;i++){
+      const a=i*Math.PI/48;
+      pts.push(point(q+rad*(1-Math.cos(a)),half+Math.abs(rad)*Math.sin(a),alt));
+    }
+    for(let p=half;p>-half;p-=70)pts.push(point(q+width,p,alt));
+    for(let i=0;i<48;i++){
+      const a=i*Math.PI/48;
+      pts.push(point(q+rad*(1+Math.cos(a)),-half-Math.abs(rad)*Math.sin(a),alt));
+    }
+    return new THREE.CatmullRomCurve3(pts,true);
+  }
+  const paths=[circuit(720,-3850,535),circuit(1100,2470,400),
+    new THREE.CatmullRomCurve3(Array.from({length:72},(_,i)=>{
+      const a=i*TAU/72;return point(-3200+1580*Math.sin(a),460+1980*Math.cos(a),204+31*Math.sin(2*a));
+    }),true)];
+  paths.forEach(path=>{path.arcLengthDivisions=1800;path.updateArcLengths()});
+  const schedule=[[0,0],[1,.09],[0,1/3],[1,.59],[0,2/3],[2,.18]];
+  const geo=planeGeometry(),forward=new THREE.Vector3(),right=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+  const flying=city.flying=fleet.map((spec,i)=>{
+    const plane=new THREE.Group(),fallback=new THREE.Mesh(geo,city.mats.plane);
+    const length=spec.length*A.S;
+    fallback.scale.setScalar(length/54);fallback.position.y=length*.066;
+    plane.add(fallback);city.scene.add(plane);
+    library.mount(plane,i,length,fallback);
+    return {...spec,plane,length};
   });
-  city.trackers.plane = () => city.planePos ? city.planePos.clone() : new THREE.Vector3(A.cta[0], 0, A.cta[1]);
+  function advance(){
+    flying.forEach(({plane},i)=>{
+      const [lane,slot]=schedule[i],route=paths[lane];
+      const u=(slot+city.time/[224,204,152][lane])%1;
+      route.getPointAt(u,plane.position);
+      route.getTangentAt(u,forward);
+      const turn=right.crossVectors(forward,route.getTangentAt((u+.007)%1)).dot(up);
+      plane.lookAt(plane.position.clone().add(forward));
+      plane.rotateZ(clamp(-turn*3,-.37,.37));
+      if(plane.userData.rotor)plane.userData.rotor.rotation.y=city.time*25;
+    });
+  }
+  advance();city.movers.push(advance);
+  city.disposeAircraft=library.dispose;
+  city.trackers.plane=()=>flying[0].plane.position.clone();
 }
+
 
 /* ---------------------------------------------------------------- Central station */
 function buildStation(city, Q) {
@@ -6602,6 +6646,7 @@ function tourShots(city,L) {
       setSite(i){
         this.site=Number.isInteger(i)&&i>=0&&i<sites.length?i:0;
         const no=this.site+1;
+        if(id==='flights')this.heading=sites[this.site].name;
         if(id==='architecture')this.heading=sites[this.site].name;
         this.sub=no+' / '+this.count+'  ·  '+describe(sites[this.site],this.site);
       },
@@ -6611,6 +6656,16 @@ function tourShots(city,L) {
     return shot;
   }
   const neighbours=[];
+  if(city.flying)neighbours.push(series('flights',L?'ଉଡ଼ାଜାହାଜ୍':'Aircraft',L?'ଆଗର୍ ଉଡ଼ାଜାହାଜ୍':'Next aircraft',city.flying,
+    s=>s.name,(s,t)=>{
+      const {plane,length}=s,dir=plane.getWorldDirection(V(0,0,0));dir.y=0;dir.normalize();
+      const side=V(dir.z,0,-dir.x),k=length*framing(),a=lerp(.55,1.38,ease(t));
+      const l=plane.position.clone();l.y+=length*.125;
+      const p=l.clone().addScaledVector(dir,-2.15*k*Math.cos(a)).addScaledVector(side,2.15*k*Math.sin(a));
+      p.y+=k*.74;
+      return {p,l};
+    },18));
+
   if(city.courts?.length)neighbours.push(series('riverside',L?'ବଗିଚା ପଡ଼ା':'Garden societies',L?'ଆଗର୍ ପଡ଼ା':'Next society',city.courts,
     s=>L?(s.bank?'ନଏଦ୍ କୂଲର୍ ପଡ଼ା':'ବଗିଚା ଚାରିକୁତି ଘର୍'):(s.bank?'Waterfront gardens':'Ring road gardens'),
     ({x,z,r,face},t)=>{
@@ -6758,6 +6813,11 @@ function mountCity(root, opts = {}) {
     const shot=shots[shotI];
     still="";
     caption.replaceChildren(el('strong',null,shot.heading||shot.name),el('span',null,shot.sub));
+    if(shot.id==='flights'){
+      const dot=el('i',null);
+      dot.style.cssText='display:inline-block;width:.53em;height:.53em;border:2px solid white;border-radius:50%;margin-right:.35em;background:'+fleet[shot.site].color;
+      caption.firstChild.prepend(dot);caption.lastChild.textContent=(shot.site+1)+' / '+shot.count;
+    }
     caption.classList.add('hkShow');
     if(cycling){
       if(shot.night)city.setHour(20.6);
@@ -6869,7 +6929,7 @@ function mountCity(root, opts = {}) {
     const now=performance.now(), elapsed=Math.min(.75,(now-last)/1000);last=now;
     if(!visible||document.hidden||root.hidden||dock?.covered)return;
     // Hold a paused frame until the time, size or stop changes.
-    const key=paused?[shotI,shotT,city.hour,city.neighbourhoodVersion,canvas.width,canvas.height].join('/'):'';
+    const key=paused?[shotI,shotT,city.hour,city.neighbourhoodVersion,city.aircraftVersion,canvas.width,canvas.height].join('/'):'';
     if(paused&&key===still)return;
     still=key;
     const dt=paused?0:Math.min(.05,elapsed);

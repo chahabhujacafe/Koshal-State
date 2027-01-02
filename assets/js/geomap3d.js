@@ -1,3 +1,4 @@
+const {aircraftLibrary,fleet}=await import(window.KoshalAircraftURL||new URL('./aircraft.js',import.meta.url).href);
 /* Koshal 3D geomap
  * Interactive terrain model of the proposed Koshal state.
  * Elevation: live SRTM-derived Terrain Tiles (AWS Open Data, Terrarium encoding) when the
@@ -407,7 +408,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const models=new Map(),loader=new GLTFLoader();
   let released=false;
   function releaseModels(){
-    released=true;
+    aircraft.dispose(); released=true;
     for(const mesh of models.values()){
       mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose();
     }
@@ -618,15 +619,21 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
     });
   }
+  const aircraft=aircraftLibrary();
+  let airIndex=0;
+  // Common 112-second cycle. Slots are separated in plan as well as by
+  // altitude, including the return legs, runway rolls and turnarounds.
+  const flightPlan=[['hk','jrg',92],['jrg','rkl',109],['utk','hk',114],
+    ['gtm','jmd',346],['rkl','utk',44],['stb','tsr',345]];
   function buildFlights(group){
     const ports=new Map(NET_ITEMS.filter(it=>it.kind==='air'&&it.ll).map(it=>[it.id.slice(2),it]));
-    const point=it=>new THREE.Vector3(lonToX(it.ll[0]),yAt(...it.ll)+lift()+.12+.13,latToZ(it.ll[1]));
+    const point=it=>new THREE.Vector3(lonToX(it.ll[0]),yAt(...it.ll)+lift()+.12+.015,latToZ(it.ll[1]));
     function runway(it,direction){
       const angle=(it.hdg??(30+(it.id.charCodeAt(2)%5)*25))*Math.PI/180;
       const axis=new THREE.Vector3(Math.sin(angle),0,-Math.cos(angle));
       return axis.multiplyScalar(axis.dot(direction)<0?-1:1);
     }
-    for(const [from,to,phase] of [['hk','jrg',.26],['jrg','rkl',.59],['utk','hk',.72],['gtm','jmd',.42],['rkl','utk',.16]]){
+    for(const [i,[from,to,slot]] of flightPlan.entries()){
       if(!ports.has(from)||!ports.has(to))continue;
       const a=point(ports.get(from)),b=point(ports.get(to)),length=a.distanceTo(b);
       const dir=b.clone().sub(a),start=runway(ports.get(from),dir),end=runway(ports.get(to),dir);
@@ -636,14 +643,18 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       for(let i=1;i<=100;i++){
         const u=i/100,p=path.getPoint(u);
         p.y+=Math.sin(Math.PI*u)*(14+ex*.6+length*.035)*Math.min(1,Math.min(u,1-u)*14);
+        p.y=Math.max(p.y,heightAt(p.x,p.z)+.45+3*THREE.MathUtils.smoothstep(Math.min(u,1-u),0,.07));
         route.push(p);
       }
       route.push(b.clone(),b.clone().addScaledVector(end,.8));
-      const plane=airliner();plane.name=from+' – '+to;group.add(plane);
+      const plane=new THREE.Group(),fallback=airliner(),span=[4.9,4,3.45,4.2,3.45,2.8][i];
+      fallback.scale.setScalar(span/5);fallback.position.y=span*.09;
+      group.add(plane);plane.add(fallback);
+      aircraft.mount(plane,i,span,fallback);
       const guide=new THREE.Line(new THREE.BufferGeometry().setFromPoints(route),
         new THREE.LineDashedMaterial({color:0xffebbd,dashSize:1.3,gapSize:1.1,opacity:.56,transparent:true,depthWrite:false}));
       guide.computeLineDistances();group.add(guide);
-      flights.push({plane,route:new THREE.CatmullRomCurve3(route),phase,duration:16+length/7});
+      flights.push({plane,route:new THREE.CatmullRomCurve3(route),phase:slot/256,duration:56});
     }
   }
   function cruiseShip(){
@@ -786,7 +797,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       plane.rotateY(Math.PI*THREE.MathUtils.smoothstep(f,.92,1));
       const air=THREE.MathUtils.smoothstep(Math.min(leg,1-leg),roll,.12);
       plane.rotateZ(.12*Math.sin(Math.PI*u)*dir*air);
-      plane.scale.setScalar(.32+(far-.32)*air);
+      plane.scale.setScalar(.135+(far-.135)*air);
+      if(plane.userData.rotor)plane.userData.rotor.rotation.y=time*25;
     }
     for(const {ship,river,phase} of cruises){
       const k=(time*2.6/river.getLength()+phase)%2,dir=k<1?1:-1;
@@ -2157,7 +2169,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for (let i = 0; i < (it.size || 1) + 1; i++) { // parked aircraft
       const pl = new THREE.Group(), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.28, 3, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
       body.rotation.z = Math.PI / 2; pl.add(body); const wing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.32), new THREE.MeshStandardMaterial({ color: 0xdadde0 })); pl.add(wing);
-      pl.position.set(1.15, 0.05, (i - (it.size || 1) / 2) * 0.34); g.add(pl);
+      pl.scale.setScalar(.76);pl.position.set(1.15, 0.05, (i - (it.size || 1) / 2) * 0.34); g.add(pl);
     }
     g.rotation.y = -((it.hdg != null ? it.hdg : 30 + (it.id.charCodeAt(2) % 5) * 25) * Math.PI / 180); return g; // runway heading, degrees from north
   }
@@ -3028,7 +3040,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const waterRow=h('div',{class:'gmSubRow'},subBtn('ship',T('Mahanadi cruise','ମହାନଦୀ')),subBtn('tel',T('Tel cruise','ତେଲ୍')),subBtn('dam',T('Hirakud dam','ହୀରାକୁଦ ବନ୍ଧ')));
   const trafficRow=h('div',{class:'gmSubRow'},subBtn('cam:car',T('Follow a car','ଗାଡ଼ି ପଛେ')),subBtn('cam:highway',T('Highway','ରାଜପଥ')),subBtn('cam:driver',T('Driver view','ଚାଳକ')),subBtn('cam:bus',T('Bus','ବସ୍')),subBtn('cam:junction',T('Junction','ଛକ')),subBtn('city',T('Old flow view','ପୁରୁଣା')));
   trafficRow.lastChild.remove();
-  railMenu.append(corridorRow,waterRow,trafficRow,stops,overhead);stage.append(railMenu);
+  const airPicker=h('select',{'aria-label':T('Aircraft','ଉଡ଼ାଜାହାଜ୍')},
+    ...fleet.map((s,i)=>h('option',{value:String(i),text:s.name})));
+  const airNumber=Number(new URLSearchParams(location.hash.split('?')[1]).get('air'));
+  airIndex=Number.isInteger(airNumber)&&airNumber>=1&&airNumber<=6?airNumber-1:0;
+  airPicker.value=String(airIndex);
+  const paintChip=()=>{airPicker.style.borderLeft='9px solid '+fleet[airIndex].color};
+  airPicker.onchange=()=>{airIndex=Number(airPicker.value);paintChip()};
+  paintChip();
+  railMenu.append(airPicker,corridorRow,waterRow,trafficRow,stops,overhead);stage.append(railMenu);
   function trafficCam(mode){
     if(!layers.traffic)layerBox.children[layerDefs.findIndex(d=>d[0]==='traffic')].click();
     selectView('map','traffic');
@@ -3039,8 +3059,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   function selectView(key,shown=key){
     const grp=groupOf(shown);
-    railMenu.hidden=!(railViews.includes(key)||grp==='ship'||grp==='traffic');
-    corridorRow.hidden=grp!=='rail';waterRow.hidden=grp!=='ship';trafficRow.hidden=grp!=='traffic';overhead.hidden=grp==='ship'||grp==='traffic';
+    airPicker.hidden=key!=='air';
+    railMenu.hidden=!(key==='air'||railViews.includes(key)||grp==='ship'||grp==='traffic');
+    corridorRow.hidden=grp!=='rail';waterRow.hidden=grp!=='ship';trafficRow.hidden=grp!=='traffic';overhead.hidden=grp==='ship'||grp==='traffic'||key==='air';
     railMenu.querySelectorAll('[data-sub]').forEach(b=>{if(!b.dataset.sub.startsWith('cam:'))b.setAttribute('aria-pressed',String(b.dataset.sub===key));});
     stops.hidden=key!=='rail'&&key!=='west';
     if(!stops.hidden){
@@ -3095,7 +3116,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const dam=sites.find(p=>p.model==='hirakud');
     const target=active==='dam'&&dam?new THREE.Vector3(lonToX(dam.lon),.19*ex,latToZ(dam.lat)):
       active==='tel'?cruises.find(c=>c.tel)?.ship.position:active==='city'&&city?new THREE.Vector3(lonToX(city[0]),yAt(...city)+1.8,latToZ(city[1])):
-      active==='air'?flights[0]?.plane.position:railViews.includes(active)?railCenter:cruises[0]?.ship.position;
+      active==='air'?flights[airIndex]?.plane.position:railViews.includes(active)?railCenter:cruises[0]?.ship.position;
     if(!target){flyHome();return;}
     let offset={city:[-25,23,30],air:[-13,12,19],ship:[-11,10,10],tel:[-10,9,12],dam:[14,15,22]}[active];
     if(railViews.includes(active)){
@@ -3107,7 +3128,17 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       offset=top?[-.0046*nearHub,25+15*nearHub,.01]:[(-railAxis.z*10-railAxis.x*4)*scale,7.6*scale,(railAxis.x*10-railAxis.z*4)*scale];
     }
     controls.target.copy(target);
-    const zoom=active==='air'?clamp(flights[0].plane.scale.x,.36,1):1;
+    const zoom=active==='air'?Math.max(.14,flights[airIndex].plane.scale.x):1;
+    if(active==='air'){
+      const plane=flights[airIndex].plane,heading=plane.getWorldDirection(new THREE.Vector3());
+      const dir=plane.userData.chase??=heading.clone();
+      const elapsed=Math.max(0,simTime-(plane.userData.chaseTime??simTime));
+      dir.lerp(heading,1-Math.exp(-elapsed*4)).normalize();
+      plane.userData.chaseTime=simTime;
+      const length=plane.userData.length;
+      offset=[-1.92*dir.x+1.5*dir.z,1.03,-1.92*dir.z-1.5*dir.x].map(c=>c*length);
+      controls.target.y+=length*zoom*.14;
+    }
     camera.position.set(...offset).multiplyScalar(zoom*(camera.aspect<1?1.3:1)).add(target);
     camera.position.y=Math.max(camera.position.y,heightAt(camera.position.x,camera.position.z)+3);
     camera.lookAt(target);
