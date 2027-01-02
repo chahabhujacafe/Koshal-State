@@ -490,6 +490,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const occupied=[];
   const supportJobs=[];
   let gardenHash=null;
+  const batchStats={before:0,after:0};
   // Shared bridge approaches preserve separation between all five deck levels.
   // The cruise channel has taller clearance than the smaller ferry canal.
   const channel=new Float32Array(N).fill(100),canalDistance=new Float32Array(N).fill(100);
@@ -921,6 +922,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const streets=buildTownStreets(G('hwy'));
     const zones=buildHighwayFurniture(G('hwy'));
     buildTunnels(G('hwy'));
+    batchStatic();
     const gV=G('traffic');
     trafficReady.then(mod=>{
       if(groups.traffic!==gV||!alive)return;
@@ -2483,6 +2485,44 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
    *  - one expressway simply passing through: the two halves are joined.
    * Anything else keeps the roundabout. The arms of the expressways stay exactly where they were;
    * only the junction inside the hub circle changes. */
+  // Draw calls, not triangles, were what held the frame rate down (about 3,600 a frame). Every
+  // small fixed part (sign posts, station pieces, kerbs, garden strips) was its own mesh. After the
+  // map is built, the fixed parts of each layer that share a material are merged into one mesh, so
+  // the layer switches still work. Moving things (trains, aircraft, vehicles), anything that can be
+  // clicked, and named models are left alone.
+  function batchStatic(){
+    const PRIM=new Set(['BoxGeometry','CircleGeometry','PlaneGeometry','CylinderGeometry','ConeGeometry','SphereGeometry','ExtrudeGeometry','ShapeGeometry','TorusGeometry','CapsuleGeometry','IcosahedronGeometry','RingGeometry','BufferGeometry']);
+    const pick=new Set(pickables);
+    for(const grp of Object.values(groups)){
+      if(!grp||grp===groups.traffic||grp===groups.flights)continue;
+      grp.updateMatrixWorld(true);
+      const inv=new THREE.Matrix4().copy(grp.matrixWorld).invert();
+      const buckets=new Map();
+      grp.traverse(o=>{
+        if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||Array.isArray(o.material)||!PRIM.has(o.geometry.type))return;
+        if(pick.has(o)||o.userData.item||o.userData.place||!o.visible)return;
+        for(let q=o.parent;q&&q!==grp;q=q.parent){if(!q.visible||pick.has(q)||q.userData.item||(q.name&&q.name!=='garden'))return;}
+        const geo=o.geometry;if(!geo.attributes.position||!geo.attributes.normal)return;
+        if(geo.type==='BufferGeometry'&&o.material.map&&!geo.attributes.uv)return;
+        const sig=Object.keys(geo.attributes).sort().map(k=>k+geo.attributes[k].itemSize).join(',');
+        const key=o.material.uuid+'|'+sig+'|'+(o.castShadow?1:0)+(o.receiveShadow?1:0)+'|'+o.renderOrder;
+        if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(o);
+      });
+      for(const list of buckets.values()){
+        if(list.length<3)continue;
+        const geos=[];
+        for(const o of list){const g2=o.geometry.index?o.geometry.toNonIndexed():o.geometry.clone();
+          for(const k of Object.keys(g2.morphAttributes||{}))delete g2.morphAttributes[k];g2.groups=[];
+          g2.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld));geos.push(g2);}
+        let merged=null;try{merged=mergeGeometries(geos,false);}catch(e){merged=null;}
+        geos.forEach(g2=>g2.dispose());
+        if(!merged)continue;
+        const m=new THREE.Mesh(merged,list[0].material);m.castShadow=list[0].castShadow;m.receiveShadow=list[0].receiveShadow;m.renderOrder=list[0].renderOrder;m.frustumCulled=true;
+        for(const o of list)o.parent.remove(o);
+        grp.add(m);batchStats.before+=list.length;batchStats.after++;
+      }
+    }
+  }
   function planHub(hb,legs){
     if(!legs.length)return null;
     const C=new THREE.Vector3(hb.c.x,0,hb.c.y);
@@ -3716,7 +3756,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={get renderer(){return renderer},get tunnelStats(){return tunnelStats},get clearanceFixes(){return clearanceFixes},interchangeStats,stationYards,yardSkip,integratedAt,builtStations,rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={get renderer(){return renderer},batchStats,get tunnelStats(){return tunnelStats},get clearanceFixes(){return clearanceFixes},interchangeStats,stationYards,yardSkip,integratedAt,builtStations,rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
