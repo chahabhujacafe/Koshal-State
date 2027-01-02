@@ -67,10 +67,44 @@ function colored(g, color) {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
+// A box whose edges are rounded in side view and bevelled across, so vehicles read as pressed
+// metal rather than blocks. Length runs along z, as with BoxGeometry.
+function roundBox(w, h, l, r) {
+  const bs = Math.min(w * .1, h * .12, l * .12), hl = l / 2 - bs, hh = h / 2 - bs;
+  r = Math.max(0, Math.min(r, hh * .9, hl * .9));
+  const sh = new THREE.Shape();
+  sh.moveTo(-hl + r, -hh); sh.lineTo(hl - r, -hh); sh.quadraticCurveTo(hl, -hh, hl, -hh + r); sh.lineTo(hl, hh - r); sh.quadraticCurveTo(hl, hh, hl - r, hh);
+  sh.lineTo(-hl + r, hh); sh.quadraticCurveTo(-hl, hh, -hl, hh - r); sh.lineTo(-hl, -hh + r); sh.quadraticCurveTo(-hl, -hh, -hl + r, -hh);
+  const d = Math.max(w - 2 * bs, .001);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bs > 0, bevelThickness: bs, bevelSize: bs, bevelSegments: 2, curveSegments: 3 });
+  g.translate(0, 0, -d / 2); g.rotateY(-Math.PI / 2); return g;
+}
+// A car panel drawn as a side silhouette (z along the length, y up, as fractions of L and H)
+// and pushed out across the width with rounded shoulders, the way the Hira Rush cars are made.
+function sideShape(pts, L, H, w, bevel) {
+  const sh = new THREE.Shape(); pts.forEach(([z, y], i) => i ? sh.lineTo(z * L, y * H) : sh.moveTo(z * L, y * H)); sh.closePath();
+  const d = Math.max(w - 2 * bevel, .001);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * .55, bevelSegments: 3, curveSegments: 4 });
+  g.translate(0, 0, -d / 2); g.rotateY(-Math.PI / 2); return g;
+}
+const CAR_SHAPES = {
+  sedan: { body: [[-.5, .24], [.5, .24], [.5, .38], [.485, .47], [.42, .53], [.2, .58], [-.2, .6], [-.42, .6], [-.49, .55], [-.5, .45]],
+    glass: [[-.36, .57], [.16, .57], [.05, .8], [-.02, .9], [-.2, .92], [-.3, .88], [-.41, .62]], roof: [-.12, .26, .9] },
+  hatch: { body: [[-.5, .24], [.5, .24], [.5, .38], [.48, .48], [.4, .54], [.18, .58], [-.46, .6], [-.5, .52], [-.5, .4]],
+    glass: [[-.47, .57], [.15, .57], [.02, .86], [-.08, .93], [-.4, .94], [-.47, .8], [-.49, .62]], roof: [-.24, .36, .93] },
+  suv: { body: [[-.5, .24], [.5, .24], [.5, .42], [.48, .55], [.38, .6], [.2, .62], [-.5, .63], [-.5, .4]],
+    glass: [[-.48, .6], [.2, .6], [.08, .9], [0, .96], [-.46, .96], [-.49, .66]], roof: [-.23, .5, .96] },
+  mpv: { body: [[-.5, .24], [.5, .24], [.5, .42], [.48, .55], [.4, .59], [.3, .6], [-.5, .61], [-.5, .4]],
+    glass: [[-.48, .58], [.32, .58], [.13, .9], [.04, .96], [-.46, .96], [-.49, .66]], roof: [-.2, .56, .96] },
+  sport: { body: [[-.5, .22], [.5, .22], [.5, .32], [.46, .4], [.3, .46], [.05, .5], [-.3, .54], [-.5, .52], [-.5, .4]],
+    glass: [[-.33, .5], [.12, .5], [0, .78], [-.1, .84], [-.22, .83], [-.37, .56]], roof: [-.15, .18, .83] },
+  pickup: { body: [[-.5, .24], [.5, .24], [.5, .42], [.48, .55], [.36, .6], [.2, .62], [-.5, .62], [-.5, .4]],
+    glass: [[-.08, .6], [.2, .6], [.08, .92], [-.04, .95], [-.1, .9], [-.11, .64]], roof: [.01, .14, .95] }
+};
 // Builds two merged meshes for a vehicle: paint (white, tinted per vehicle) and fixed parts.
 function vehicleGeometry(t) {
   const paint = [], fixed = [];
-  const B = (w, h, l, x, y, z, color, list = fixed, rx = 0) => { const g = new THREE.BoxGeometry(w, h, l); if (rx) g.rotateX(rx); g.translate(x, y, z); list.push(colored(g, color)); };
+  const B = (w, h, l, x, y, z, color, list = fixed, rx = 0) => { const g = Math.min(w, h, l) > .035 ? roundBox(w, h, l, Math.min(h, l) * .2) : new THREE.BoxGeometry(w, h, l); if (rx) g.rotateX(rx); g.translate(x, y, z); list.push(colored(g, color)); };
   const P = (w, h, l, x, y, z, rx = 0) => B(w, h, l, x, y, z, 0xffffff, paint, rx);
   // a tapered cabin made from a box whose top is narrowed and pulled back
   const cabin = (w, h, l, x, y, z, rake = .25, list = paint, color = 0xffffff) => {
@@ -78,31 +112,35 @@ function vehicleGeometry(t) {
     for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * .86); p.setZ(i, p.getZ(i) * (1 - rake) - l * rake * .15); }
     g.translate(x, y, z); list.push(colored(g, color));
   };
-  const wheel = (x, z, r, w) => { const g = new THREE.CylinderGeometry(r, r, w, 10); g.rotateZ(Math.PI / 2); g.translate(x, r, z); fixed.push(colored(g, 0x16181b)); const h = new THREE.CylinderGeometry(r * .55, r * .55, w * 1.04, 8); h.rotateZ(Math.PI / 2); h.translate(x, r, z); fixed.push(colored(h, 0xb8bec6)); };
+  const wheel = (x, z, r, w) => { w *= 1.6; const g = new THREE.CylinderGeometry(r, r, w, 18); g.rotateZ(Math.PI / 2); g.translate(x, r, z); fixed.push(colored(g, 0x16181b)); const h = new THREE.CylinderGeometry(r * .6, r * .6, w * 1.04, 12); h.rotateZ(Math.PI / 2); h.translate(x, r, z); fixed.push(colored(h, 0xb8bec6)); };
   const { L, W, H, body } = t, glass = 0x1d2b38, lamp = 0xfff2c8, tail = 0xb01217;
   const four = (r = H * .22, inset = .17) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) wheel(sx * (W / 2 - .012), sz * L * (.5 - inset), r, .035); };
   const lights = (y, front = L / 2) => { for (const s of [-1, 1]) { B(W * .2, H * .07, .006, s * W * .32, y, front, lamp); B(W * .2, H * .07, .006, s * W * .32, y, -front, tail); } };
   const plate = (y, col) => { B(W * .38, H * .07, .004, 0, y, L / 2 + .003, col); B(W * .38, H * .07, .004, 0, y, -L / 2 - .003, col); };
   const plateCol = t.plate === 'y' ? 0xf2c400 : 0xf7f7f2;
   if (['hatch', 'sedan', 'suv', 'mpv', 'sport', 'super', 'conv', 'offroad', 'pickup'].includes(body)) {
-    const clear = H * .2, bodyH = body === 'super' || body === 'sport' ? H * .42 : H * .45;
-    P(W, bodyH, L, 0, clear + bodyH / 2, 0);
-    if (body === 'hatch') cabin(W * .96, H * .36, L * .62, 0, clear + bodyH + H * .17, -L * .06, .12);
-    if (body === 'sedan') cabin(W * .94, H * .34, L * .52, 0, clear + bodyH + H * .16, -L * .02, .2);
-    if (body === 'suv' || body === 'offroad') cabin(W * .97, H * .38, L * .7, 0, clear + bodyH + H * .18, -L * .08, .06);
-    if (body === 'mpv') cabin(W * .97, H * .4, L * .78, 0, clear + bodyH + H * .19, -L * .04, .1);
-    if (body === 'sport' || body === 'super') cabin(W * .86, H * .3, L * .42, 0, clear + bodyH + H * .14, -L * .06, .32);
-    if (body === 'pickup') { cabin(W * .96, H * .36, L * .34, 0, clear + bodyH + H * .17, L * .12, .08); B(W * .96, H * .12, L * .4, 0, clear + bodyH + H * .06, -L * .26, 0x2b2e33); }
-    if (body === 'conv') { B(W * .9, .006, L * .3, 0, clear + bodyH + .01, -L * .12, 0x2a1d17); B(W * .8, H * .2, .006, 0, clear + bodyH + H * .1, L * .08, glass); }
-    if (body !== 'conv') { // glass band over the cabin
-      const gy = clear + bodyH + (body === 'sport' || body === 'super' ? H * .14 : H * .17), gl = body === 'pickup' ? L * .33 : body === 'sedan' ? L * .5 : body === 'hatch' ? L * .6 : L * .68;
-      B(W * 1.002 * .9, H * .2, gl, 0, gy, body === 'pickup' ? L * .12 : -L * .05, glass);
+    const clear = H * .2, bodyH = body === 'super' || body === 'sport' ? H * .3 : H * .38;
+    const key = body === 'super' || body === 'conv' ? 'sport' : body === 'offroad' ? 'suv' : body;
+    const S = CAR_SHAPES[key] || CAR_SHAPES.sedan, bev = W * .07;
+    paint.push(colored(sideShape(S.body, L, H, W, bev), 0xffffff));
+    if (body === 'conv') { B(W * .84, H * .2, .012, 0, H * .62, L * .06, glass); B(W * .8, H * .05, L * .3, 0, H * .52, -L * .16, 0x2a1d17); }
+    else {
+      fixed.push(colored(sideShape(S.glass, L, H, W * .86, W * .05), glass));
+      const [rz, rl, ry] = S.roof; B(W * .86, H * .07, L * (rl + .05), 0, H * ry + H * .025, L * rz, 0xffffff, paint);
+      // pillars between the side windows, in body colour
+      const gz = S.glass.map(q => q[0]), gmin = Math.min(...gz), gmax = Math.max(...gz), gy0 = S.glass[0][1], gy1 = ry;
+      B(W * .875, H * (gy1 - gy0) * .92, L * .035, 0, H * (gy0 + gy1) / 2, L * (rz + (rl / 2) * .05), 0xffffff, paint);
+      if (key === 'suv' || key === 'mpv') B(W * .875, H * (gy1 - gy0) * .9, L * .04, 0, H * (gy0 + gy1) / 2, L * (gmin + .06), 0xffffff, paint);
     }
-    if (body === 'offroad') { B(W * .8, H * .06, L * .5, 0, clear + bodyH + H * .4, -L * .08, 0x2b2e33); B(W * .5, H * .3, .04, 0, clear + H * .3, -L / 2 - .02, 0x2b2e33); }
-    if (t.ev) B(W * .5, H * .03, .006, 0, clear + bodyH * .55, L / 2 + .003, 0x3fd2ff);
-    lights(clear + bodyH * .7); plate(clear + bodyH * .35, t.id === 'taxi' ? 0xf2c400 : plateCol);
-    if (t.id === 'taxi') B(W * .3, H * .08, L * .1, 0, clear + bodyH + H * .36, -L * .04, 0xffe27a);
-    if (t.beacon) { B(W * .5, H * .07, L * .08, 0, clear + bodyH + H * .38, -L * .04, t.beacon); B(W * 1.01, H * .08, L * .98, 0, clear + bodyH * .6, 0, t.beacon === 0xff2d2d ? 0x1d3f9a : 0xd81f26); }
+    if (body === 'pickup') { B(W * .9, H * .05, L * .44, 0, H * .6, -L * .27, 0x24272b); for (const sx of [-1, 1]) B(W * .05, H * .12, L * .44, sx * W * .44, H * .64, -L * .27, 0xffffff, paint); }
+    B(W * .92, H * .06, L * .86, 0, H * .25, 0, 0x16181b); // sills and underbody
+    B(W * .8, H * .08, .02, 0, H * .3, L / 2, 0x1c1f22); // grille
+    B(W * .9, H * .07, .02, 0, H * .28, -L / 2, 0x1c1f22); // rear bumper
+    if (body === 'offroad') { B(W * .8, H * .05, L * .45, 0, H * 1.0, -L * .2, 0x2b2e33); const sp = new THREE.CylinderGeometry(H * .16, H * .16, .04, 14); sp.rotateX(Math.PI / 2); sp.translate(0, H * .45, -L / 2 - .02); fixed.push(colored(sp, 0x1b1d20)); }
+    if (t.ev) B(W * .6, H * .03, .006, 0, H * .4, L / 2 + .003, 0x3fd2ff);
+    lights(H * .44, L / 2 - .004); plate(H * .33, t.id === 'taxi' ? 0xf2c400 : plateCol);
+    if (t.id === 'taxi') B(W * .3, H * .08, L * .1, 0, H * .95, -L * .08, 0xffe27a);
+    if (t.beacon) { B(W * .5, H * .07, L * .08, 0, H * .95, -L * .1, t.beacon); B(W * 1.01, H * .06, L * .9, 0, H * .46, 0, t.beacon === 0xff2d2d ? 0x1d3f9a : 0xd81f26); }
     four(H * .2, body === 'sedan' ? .16 : .15);
   } else if (body === 'van') {
     P(W, H * .72, L, 0, H * .12 + H * .36, 0); B(W * .92, H * .24, L * .16, 0, H * .62, L * .4, glass);
@@ -464,7 +502,7 @@ export function createTraffic(ctx) {
         if (v.dwell > 0) v.dwell -= dt;
         const [gap, dv] = leaderInfo(v, i, ln);
         const a = Math.max(-IDM.bSafe * 2, accel(v, gap, dv, v0));
-        v.brake = a < -.4 ? 1 : 0;
+        v.brake = a < -.4 ? 1 : 0; v.acc = a;
         v.v = Math.max(0, v.v + a * dt);
         let ds = v.v * dt;
         const ahead = arr[i + 1];
@@ -568,6 +606,12 @@ export function createTraffic(ctx) {
         posOn(v.ln, Math.min(v.s, v.ln.e.L), v.lat, P0, TG);
         mo.position.copy(P0); mo.position.y += .015;
         mo.lookAt(P0.x + TG.x, mo.position.y + TG.y, P0.z + TG.z);
+        // body motion: the nose dips under braking and lifts when pulling away, and the body leans
+        // into a lane change; heavy vehicles move less
+        const heavy = v.t.L > .7 ? .45 : 1;
+        v.pitch = (v.pitch || 0) + (THREE.MathUtils.clamp(-(v.acc || 0) * .018, -.035, .045) * heavy - (v.pitch || 0)) * .15;
+        v.roll = (v.roll || 0) + (THREE.MathUtils.clamp((v.latT - v.lat) * .9, -.06, .06) * heavy - (v.roll || 0)) * .15;
+        mo.rotateX(v.pitch); mo.rotateZ(v.roll);
       }
       mo.scale.copy(S); mo.updateMatrix();
       m.paint.setMatrixAt(v.idx, mo.matrix); m.fixed.setMatrixAt(v.idx, mo.matrix);
@@ -593,7 +637,7 @@ export function createTraffic(ctx) {
   }
   const FIXED = 1 / 20;
   return {
-    update(delta, viewDistance = 0) { acc = Math.min(acc + delta, .5); while (acc >= FIXED) { step(FIXED); acc -= FIXED; } draw(!(viewDistance > 170)); },
+    update(delta, viewDistance = 0) { acc = Math.min(acc + delta, .5); while (acc >= FIXED) { step(FIXED); acc -= FIXED; } draw(true); },
     setNight(on) { night = on; heads.visible = on; },
     stats() {
       let overlaps = 0, moving = 0;
@@ -622,3 +666,4 @@ export function createTraffic(ctx) {
     dispose() { root.traverse(o => { o.geometry?.dispose(); if (o.material) o.material.dispose?.(); }); root.parent?.remove(root); }
   };
 }
+export const vehicleGeometryForTest = vehicleGeometry;

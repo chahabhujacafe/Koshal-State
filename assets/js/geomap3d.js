@@ -2287,49 +2287,68 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   // Resolve supports after all the decks exist. Across a shared corridor,
   // a portal frame straddles the lower lanes instead of a post in traffic.
+  // Viaduct supports: a single oval column with a hammerhead cap under the deck wherever the
+  // ground is free. Where a lower road or water sits under the deck the pier slides along the
+  // deck (up to about a kilometre) to the nearest free spot; a short straddle frame is used only
+  // when that fails and the gap is narrow, otherwise the span is simply left longer.
   function piers(pts,everyKm,color,radius){
     const g=new THREE.Group();
     supportJobs.push(blocked=>{
-      const columns=[],caps=[];
-      let acc=0;
+      const singles=[],frames=[];
+      const wetAt=(x,z)=>heightAt(x,z,channel)<2.9||heightAt(x,z,canalDistance)<1.75;
+      const free=(q)=>!wetAt(q.x,q.z)&&!blocked(q.x,q.z,q.y,pts)&&q.y-heightAt(q.x,q.z)>.55;
+      const yawAt=(k)=>{const a=pts[Math.max(0,k-1)],b=pts[Math.min(pts.length-1,k+1)];return Math.atan2(b.x-a.x,b.z-a.z);};
+      let acc=0,since=0;
       for(let i=1;i<pts.length;i++){
-        const p=pts[i];
-        acc+=p.distanceTo(pts[i-1]);
+        const step=pts[i].distanceTo(pts[i-1]);acc+=step;since+=step;
         if(acc<everyKm)continue;
-        const wet=heightAt(p.x,p.z,channel)<2.9||heightAt(p.x,p.z,canalDistance)<1.75;
-        if(wet&&acc<8)continue;
-        const lower=blocked(p.x,p.z,p.y,pts);
-        acc=0;
-        function post(x,z){
-          const base=heightAt(x,z)-.14,top=p.y-.18;
-          if(top>base)columns.push([x,(base+top)/2,z,top-base]);
+        let done=false;
+        // look for a free spot near this one, nearest first, up to ~1.1 km either way
+        let dF=0,dB=0;
+        for(let k=0;k<40&&!done;k++){
+          const off=k===0?0:(k%2?Math.ceil(k/2):-Math.ceil(k/2)),j=i+off;
+          if(j<1||j>=pts.length-1)continue;
+          const d=Math.abs(off)*step; if(d>1.1)break;
+          if(free(pts[j])){singles.push([pts[j],yawAt(j)]);done=true;}
         }
-        if(!lower&&!wet){post(p.x,p.z);continue;}
-        const dir=p.clone().sub(pts[i-1]);dir.y=0;dir.normalize();
-        const clear=(x,z)=>heightAt(x,z,channel)>2.65&&heightAt(x,z,canalDistance)>1.55&&!blocked(x,z,p.y,pts);
-        for(const span of (wet?[3.6,4.6]:[1.84,2.6,3.5])){
-          const x=dir.z*span,z=-dir.x*span;
-          if(!clear(p.x+x,p.z+z)||!clear(p.x-x,p.z-z))continue;
-          post(p.x+x,p.z+z);post(p.x-x,p.z-z);
-          caps.push([p,span,Math.atan2(dir.x,dir.z)]);
-          break;
+        if(!done){
+          const p=pts[i],dir=p.clone().sub(pts[i-1]);dir.y=0;dir.normalize();
+          for(const span of (radius<.14?[.55]:[.75])){
+            const x=dir.z*span,z=-dir.x*span;
+            const A=new THREE.Vector3(p.x+x,p.y,p.z+z),B=new THREE.Vector3(p.x-x,p.y,p.z-z);
+            if(!free(A)||!free(B))continue;
+            frames.push([p,span,Math.atan2(dir.x,dir.z)]);done=true;break;
+          }
         }
+        if(done){acc=0;since=0;}
+        else if(since>everyKm*3.2){acc=everyKm*.6;} // keep trying a little further on
       }
-      const o=new THREE.Object3D(),mat=new THREE.MeshStandardMaterial({color,roughness:.9});
-      if(columns.length){
-        const posts=new THREE.InstancedMesh(new THREE.CylinderGeometry(radius,radius*1.22,1,8),mat,columns.length);
-        columns.forEach(([x,y,z,h],i)=>{
-          o.position.set(x,y,z);o.scale.set(1,h,1);o.updateMatrix();posts.setMatrixAt(i,o.matrix);
-        });
-        g.add(posts);
+      const o=new THREE.Object3D();
+      const mat=new THREE.MeshStandardMaterial({color,roughness:.82,metalness:.02});
+      const colGeo=new THREE.CylinderGeometry(radius*.92,radius*1.18,1,14,1);colGeo.scale(1.55,1,1);
+      const capGeo=(()=>{ // hammerhead: wide at the top, tapering underneath
+        const w=1,h=.2,sh=new THREE.Shape();sh.moveTo(-w/2,0);sh.lineTo(w/2,0);sh.lineTo(w/2,-h*.45);sh.lineTo(w*.22,-h);sh.lineTo(-w*.22,-h);sh.lineTo(-w/2,-h*.45);sh.closePath();
+        const e=new THREE.ExtrudeGeometry(sh,{depth:1,bevelEnabled:false});e.translate(0,0,-.5);return e;})();
+      const cols=[],caps=[];
+      const post=(x,z,top,yaw)=>{const base=heightAt(x,z)-.14;if(top>base)cols.push([x,(base+top)/2,z,top-base,yaw]);};
+      for(const [p,yaw] of singles){
+        post(p.x,p.z,p.y-.34,yaw);
+        caps.push([p.x,p.y-.16,p.z,yaw,Math.max(radius*5.2,.42),radius*2.2]);
+      }
+      for(const [p,span,yaw] of frames){
+        const x=Math.cos(yaw)*span,z=-Math.sin(yaw)*span;
+        post(p.x+x,p.z+z,p.y-.34,yaw);post(p.x-x,p.z-z,p.y-.34,yaw);
+        caps.push([p.x,p.y-.16,p.z,yaw,span*2+radius*3,radius*2.2]);
+      }
+      if(cols.length){
+        const posts=new THREE.InstancedMesh(colGeo,mat,cols.length);
+        cols.forEach(([x,y,z,h,yaw],i)=>{o.position.set(x,y,z);o.rotation.set(0,yaw,0);o.scale.set(1,h,1);o.updateMatrix();posts.setMatrixAt(i,o.matrix);});
+        posts.castShadow=posts.receiveShadow=true;g.add(posts);
       }
       if(caps.length){
-        const beams=new THREE.InstancedMesh(new THREE.BoxGeometry(1,.2,.48),mat,caps.length);
-        caps.forEach(([p,r,yaw],i)=>{
-          o.position.copy(p);o.position.y-=.29;o.rotation.y=yaw;o.scale.set(r*2+.42,1,1);
-          o.updateMatrix();beams.setMatrixAt(i,o.matrix);
-        });
-        g.add(beams);
+        const beams=new THREE.InstancedMesh(capGeo,mat,caps.length);
+        caps.forEach(([x,y,z,yaw,w,d],i)=>{o.position.set(x,y,z);o.rotation.set(0,yaw,0);o.scale.set(w,1,d);o.updateMatrix();beams.setMatrixAt(i,o.matrix);});
+        beams.castShadow=beams.receiveShadow=true;g.add(beams);
       }
     });
     return g;
@@ -2475,7 +2494,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       p.y=THREE.MathUtils.lerp(deckY,gy(p.x,p.z),k);leadPts.push(p);
     }
     const w=second?.42:.55;
-    g.add(roadStrip(leadPts,w,TEX.rail(1),1.2),skirts(leadPts,w,.25,second?0x7eacb2:0xd9d4ca),piers(leadPts,1.6,0xcfcac0,.16));
+    g.add(roadStrip(leadPts,w,TEX.rail(1),1.2),skirts(leadPts,w,.25,second?0x7eacb2:0xd9d4ca),piers(leadPts,1.8,0xcfcac0,second?.09:.15));
     // 2. ground pad (ballast) and fence
     const padTex=canvasTex('depotPad',128,128,(c,W,H)=>grain(c,W,H,'#7d776c',2200,40));
     const padL=fan+yard+1.2,padW=(T-1)*sp+2.6,pc=at(0,lead+padL/2-.3);
@@ -2571,7 +2590,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     occupied.push({points:pts,radius:1.4});
     group.add(tagPick(roadStrip(pts,second?.55:1.25,second?TEX.rail(1):railTex(),second?1.2:6),NET_ITEMS.find(x=>x.id===(second?'western':'bullet'))));
-    group.add(skirts(pts,second?.55:1.25,.32,second?0x7eacb2:0xd9d4ca),piers(pts,2.6,0xcfcac0,.22));
+    group.add(skirts(pts,second?.55:1.25,.32,second?0x7eacb2:0xd9d4ca),piers(pts,second?3.2:2.6,0xcfcac0,second?.1:.2));
     for(const atEnd of [false,true])bulletDepot(group,pts,sites[atEnd?sites.length-1:0].name,atEnd,second);
     addTrain(group,pts);
     const train=trains.at(-1);
