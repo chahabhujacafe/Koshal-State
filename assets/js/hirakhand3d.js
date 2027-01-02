@@ -1,4 +1,5 @@
-const {aircraftLibrary,fleet}=await import(window.KoshalAircraftURL||new URL('./aircraft.js',import.meta.url).href);
+const {aircraftLibrary,fleet:regionalFleet}=await import(window.KoshalAircraftURL||new URL('./aircraft.js?v=7',import.meta.url).href);
+const fleet=[...regionalFleet,{...regionalFleet[5],key:'air7',name:'Air 7',color:'#171c25'}];
 /* Hirakhand City in 3D, and Hira Rush: an arcade street race through it.
  * Original, procedural three.js scene for the Koshal portal. The layout follows the portal's own
  * capital master plan: a civic centre around a public garden, an inner and an outer ring road,
@@ -1300,28 +1301,67 @@ function tramGeometry() {
   const parts = []; for (let i = 0; i < 3; i++) { const b = new THREE.BoxGeometry(2.65, 3.2, 10.2); b.translate(0, 1.9, (i - 1) * 10.6); parts.push(colorize(b, [0.97, 0.97, 0.95])); const w = new THREE.BoxGeometry(2.7, 1.1, 9.6); w.translate(0, 2.35, (i - 1) * 10.6); parts.push(colorize(w, [0.05, 0.25, 0.28])); const s = new THREE.BoxGeometry(2.7, 0.35, 10.2); s.translate(0, 0.9, (i - 1) * 10.6); parts.push(colorize(s, [0.62, 0.12, 0.16])); }
   return mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g));
 }
-// Original airlines for the city's airport. The names and colours are invented for Hirakhand.
-const AIRLINES = [
-  { name: 'KOSHAL AIR', body: [0.96, 0.97, 0.99], stripe: [0.55, 0.1, 0.16], tail: [0.55, 0.1, 0.16], eng: [0.78, 0.6, 0.26], text: '#8c1a29' },
-  { name: 'MAHANADI AIRWAYS', body: [0.96, 0.97, 0.99], stripe: [0.05, 0.47, 0.56], tail: [0.08, 0.22, 0.5], eng: [0.08, 0.22, 0.5], text: '#14386f' },
-  { name: 'HIRAKUD WINGS', body: [0.97, 0.97, 0.95], stripe: [0.95, 0.5, 0.1], tail: [0.98, 0.7, 0.12], eng: [0.95, 0.5, 0.1], text: '#d86a10' },
-  { name: 'IKAT AIR', body: [0.34, 0.16, 0.44], stripe: [0.92, 0.7, 0.18], tail: [0.92, 0.7, 0.18], eng: [0.92, 0.7, 0.18], text: '#f2c54a' },
-  { name: 'SAMBALPURI EXPRESS', body: [0.96, 0.96, 0.96], stripe: [0.78, 0.12, 0.12], tail: [0.12, 0.12, 0.14], eng: [0.12, 0.12, 0.14], text: '#b51d1d' },
-  { name: 'SAPTAPARI CARGO', body: [0.78, 0.8, 0.82], stripe: [0.12, 0.45, 0.26], tail: [0.12, 0.45, 0.26], eng: [0.4, 0.42, 0.45], text: '#1d6b3c' }
-];
-// Parked aircraft in their airlines' colours, each with the name along both sides of the fuselage.
-// spots: [x, y, z, yaw]; pick(i) chooses the airline for spot i.
-function airlineFleet(parent, spots, pick, scale = 1, shadows = false) {
-  const groups = new Map(); spots.forEach((sp, i) => { const k = pick(i); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(sp); });
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.3 });
-  groups.forEach((list, k) => { const L = AIRLINES[k], im = new THREE.InstancedMesh(planeGeometry(L), mat, list.length);
-    const tex = canvasTex(512, 64, (g) => { g.clearRect(0, 0, 512, 64); g.fillStyle = L.text; g.font = 'bold 44px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(L.name, 256, 34); });
-    const dg = mergeGeometries([new THREE.PlaneGeometry(15, 1.9).rotateY(Math.PI / 2).translate(2.12, 0.85, 3), new THREE.PlaneGeometry(15, 1.9).rotateY(-Math.PI / 2).translate(-2.12, 0.85, 3)]);
-    const dm = new THREE.InstancedMesh(dg, new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.3, depthWrite: false }), list.length);
-    list.forEach(([x, y, z, yaw], i) => { setYaw(im.instanceMatrix.array, i, x, y, z, yaw, scale); setYaw(dm.instanceMatrix.array, i, x, y, z, yaw, scale); });
-    im.castShadow = shadows; parent.add(im, dm); });
+// Reuse loaded geometry and livery materials for all stands and flight paths.
+function cityAircraft(city){
+  return city.airLibrary??=aircraftLibrary(()=>{
+    city.aircraftVersion=(city.aircraftVersion||0)+1;
+    city.redrawAircraft?.();
+  },fleet);
 }
-function planeGeometry(L = AIRLINES[0]) {
+function parkJets(city,parent,stands,zone){
+  const library=cityAircraft(city),lengths=[];
+  for(const [i,[x,z,yaw]] of stands.entries()){
+    const type=zone==='cargo'?(i%2?3:0):(i*3+(zone==='pier'?1:0))%5;
+    const length=Math.min(fleet[type].length,zone==='cargo'?49:zone==='pier'?46:39);
+    const plane=new THREE.Group();
+    plane.position.set(x,.23,z);plane.rotation.y=yaw;
+    plane.userData.stand=zone;parent.add(plane);
+    library.mount(plane,type,length);lengths.push(length);
+  }
+  return lengths;
+}
+
+// Six compact executive twins with swept wings, rear nacelles and high tails.
+function executiveApron(grp,Q){
+  const parts=[],white=[.92,.94,.97],ink=[.022,.045,.089],gold=[.82,.47,.13],metal=[.32,.37,.42];
+  function part(g,c,x,y,z){
+    g.translate(x,y,z);parts.push(colorize(g.index?g.toNonIndexed():g,c));
+  }
+  function hull(profile,c,x,y,z){
+    const g=new THREE.LatheGeometry(profile.map(([r,p])=>new THREE.Vector2(r,p)),24);
+    part(g.rotateX(Math.PI/2),c,x,y,z);
+  }
+  hull([[0,-10],[.36,-9],[1,-5],[1.08,5],[.94,6.7],[.64,7.9],[.27,8.9],[0,9.1]],white,0,1.95,0);
+  for(const s of [-1,1])part(new THREE.BoxGeometry(.055,.096,10),gold,s*1.04,1.81,.3);
+  part(new THREE.SphereGeometry(1,20,12).scale(.91,.56,1.13),ink,0,2.22,6.64);
+  part(new THREE.BoxGeometry(.18,3.6,2.4).rotateX(-.41),ink,0,3.6,-8.55);
+  for(const s of [-1,1]){
+    for(let i=0;i<7;i++)part(new THREE.SphereGeometry(1,10,8).scale(.11,.23,.17),ink,s*1.01,2.28,4.75-i*1.25);
+    for(const [span,w,y,z,c] of [[9.7,3.5,1.46,.2,white],[3.8,1.7,5.24,-9.2,ink]]){
+      const g=new THREE.BoxGeometry(span,.15,w),p=g.attributes.position;
+      for(let k=0;k<p.count;k++){
+        const f=p.getX(k)/span+.5;
+        p.setXYZ(k,s*span*f,p.getY(k)+.46*f,p.getZ(k)*(1-.73*f)-span*.43*f);
+      }
+      g.computeVertexNormals();part(g,c,0,y,z);
+    }
+    part(new THREE.BoxGeometry(.11,1.16,.84).rotateX(-.39),ink,s*9.67,2.4,-4.1);
+    hull([[.33,-1.66],[.59,-.8],[.61,1.27],[.51,1.42]],ink,s*1.48,2.59,-5.28);
+    part(new THREE.CylinderGeometry(.48,.48,.16,16).rotateX(Math.PI/2),metal,s*1.48,2.59,-3.95);
+    for(const [x,z] of [[s*1.75,-1],[s*.13,6]]){
+      part(new THREE.CylinderGeometry(.07,.07,1.12,8),metal,x,.78,z);
+      part(new THREE.CylinderGeometry(.31,.31,.22,12).rotateZ(Math.PI/2),ink,x,.31,z);
+    }
+  }
+  const jets=new THREE.InstancedMesh(mergeGeometries(parts),new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.39,metalness:.18}),6);
+  jets.castShadow=Q.shadows;jets.name='Private jets';
+  for(let i=0;i<6;i++)jets.setMatrixAt(i,new THREE.Matrix4().makeRotationY(.32).setPosition((i-2.5)*39,.24,-503));
+  grp.add(jets);
+}
+
+// Lightweight in-flight placeholder while the supplied models load.
+function planeGeometry() {
+  const L={body:[.96,.97,.99],stripe:[.08,.16,.28],tail:[.08,.16,.28],eng:[.62,.64,.68]};
   const W = L.body, A = L.stripe, G = [0.55, 0.58, 0.62], parts = [];
   const f = new THREE.CylinderGeometry(2.2, 2.2, 40, 16, 1); f.rotateX(Math.PI / 2); parts.push(colorize(f, W));
   const nose = new THREE.SphereGeometry(2.2, 16, 8, 0, TAU, 0, Math.PI / 2); nose.rotateX(Math.PI / 2); nose.scale(1, 1, 2.2); nose.translate(0, 0, 20); parts.push(colorize(nose, W));
@@ -5073,7 +5113,7 @@ function buildAirportPlus(city, Q) {
   put(new THREE.BoxGeometry(324, 1.6, 74), M.goldMatte, 860, 20.3, 235);
   put(new THREE.BoxGeometry(40, 12, 580), M.glassHall, 860, 6, -90, true); put(new THREE.BoxGeometry(44, 1.2, 584), M.greenRoof, 860, 12.6, -90);
   { const gates = [], jb = []; for (let z = -355; z <= 170; z += 52.5) for (const s of [-1, 1]) gates.push([860 + s * 60, z, s > 0 ? -Math.PI / 2 : Math.PI / 2]);
-    airlineFleet(grp, gates.map(([x, z, yaw]) => [x, 3.4, z, yaw]), (i) => (i * 3 + 1) % 5, 1, Q.shadows); gates.forEach(([x, z, yaw], i) => { const fx = Math.sin(yaw); beamGeo([x + fx * 18, 4.6, z + 3], [x + fx * 40, 4.6, z + 3], 3.2, jb); });
+    const spans=parkJets(city,grp,gates,'pier'); gates.forEach(([x, z, yaw], i) => { const fx = Math.sin(yaw); beamGeo([x + fx * spans[i]*.32, spans[i]*.123, z + 3], [x + fx * 40, 4.6, z + 3], 3.2, jb); });
     put(mergeGeometries(jb), M.concrete); city.t2Gates = gates.length; }
   // landside: kerb road and a multi-storey car park, inside the curve of the fence
   const zmax = (x) => 1900 * Math.sqrt(Math.max(0, 1 - (x / 1720) ** 2)) - 1220; // the fence line on the city side
@@ -5092,7 +5132,7 @@ function buildAirportPlus(city, Q) {
   const CONT = [[0.7, 0.18, 0.14], [0.15, 0.32, 0.62], [0.2, 0.5, 0.3], [0.88, 0.5, 0.12], [0.55, 0.56, 0.58], [0.82, 0.78, 0.7]];
   for (let bx = 0; bx < 4; bx++) for (let bz = 0; bz < 3; bz++) for (let i = 0; i < 6; i++) for (let j = 0; j < 9; j++) { const x = -1050 + bx * 100 + i * 13.2, z = -565 + bz * 72 + j * 6.4, n = 1 + ((rnd() * 4) | 0); for (let k = 0; k < n; k++) box(12.2, 2.6, 2.45, x, 0.25 + k * 2.62, z, CONT[(rnd() * CONT.length) | 0]); }
   { const fr = []; for (let i = 0; i < 8; i++) fr.push([-1055 + i * 54, -110, 0]); for (let i = 0; i < 4; i++) fr.push([-1028 + i * 108, -270, 0]);
-    airlineFleet(grp, fr.map(([x, z, yaw]) => [x, 3.9, z, yaw]), (i) => (i % 3 === 2 ? 0 : 5), 1.15, Q.shadows);
+    parkJets(city,grp,fr,'cargo');
     fr.forEach(([x, z]) => { for (let k = 0; k < 4; k++) box(2.2, 1.6, 3, x + 8, 0.25, z + 30 + k * 4, [0.75, 0.76, 0.78]); box(2.2, 2, 4, x + 8, 0.25, z + 47, [0.95, 0.75, 0.15]); }); }
   /* --- solar arrays on the empty ground either side, panels tilted south */
   const pan = [];
@@ -5452,8 +5492,8 @@ function buildAirport(city, Q) {
     if(gates.slice(0,i).some(([u,v])=>Math.hypot(u-x,v-z)<43))gates.splice(i,1);
   }
   // parked aircraft at the gates (nose towards the terminal) and short jet bridges
-  const jb = []; airlineFleet(grp, gates.map(([x, z, yaw]) => [x, 3.4, z, yaw]), (i) => (i * 7 + (i >> 2)) % 5, 1, Q.shadows);
-  gates.forEach(([x, z, yaw], i) => { const fx = Math.sin(yaw), fz = Math.cos(yaw); beamGeo([x + fx * 18 + fz * 3, 4.6, z + fz * 18 - fx * 3], [x + fx * 28 + fz * 3, 4.6, z + fz * 28 - fx * 3], 3.2, jb); });
+  const jb = [],spans=parkJets(city,grp,gates,'main');
+  gates.forEach(([x, z, yaw], i) => { const fx = Math.sin(yaw), fz = Math.cos(yaw); beamGeo([x + fx * spans[i]*.32 + fz * 3, spans[i]*.123, z + fz * spans[i]*.32 - fx * 3], [x + fx * 28 + fz * 3, 4.6, z + fz * 28 - fx * 3], 3.2, jb); });
   if (jb.length) { const j = new THREE.Mesh(mergeGeometries(jb), M.concrete); grp.add(j); }
   // Painted stand boundaries follow the gate locations and aircraft headings.
   apronMat.map=canvasTex(2048,2048,g=>{
@@ -5473,6 +5513,13 @@ function buildAirport(city, Q) {
       g.strokeStyle='#f7f1dc';g.beginPath();g.moveTo(-21,-28);g.lineTo(-21,26);g.lineTo(21,26);g.lineTo(21,-28);g.stroke();
       g.strokeStyle='#ffc043';g.beginPath();g.moveTo(0,-38);g.lineTo(0,18);g.stroke();
       g.restore();
+    }
+    for(let i=0;i<6;i++){
+      g.save();g.translate((i-2.5)*39,-503);g.rotate(-.32);
+      g.strokeStyle='#f4f2df';g.lineWidth=.63;
+      g.beginPath();g.moveTo(-13,12);g.lineTo(-13,-13);g.lineTo(13,-13);g.lineTo(13,12);g.stroke();
+      g.strokeStyle='#ffd464';g.beginPath();g.moveTo(0,-8);g.lineTo(0,24);
+      g.moveTo(-3,6);g.lineTo(3,6);g.stroke();g.restore();
     }
     // Ikat-pattern paving on the central plaza: a lattice of thin mustard diamonds, as in Sambalpuri weaving.
     g.save();g.beginPath();g.roundRect(-181,-181,362,362,50);g.clip();g.strokeStyle='rgba(176,122,38,.55)';g.lineWidth=1.1;
@@ -5510,6 +5557,9 @@ function buildAirport(city, Q) {
       g.restore();
     }
   });
+  executiveApron(grp,Q);
+  const pad=put(new THREE.CircleGeometry(17,48),M.helipad,-502,.32,280);
+  pad.rotation.x=-Math.PI/2;
   finishAirport(city,grp,put);
   city.airportLvl = lvl;
   const lp = A.at(0, 0);
@@ -5640,9 +5690,9 @@ function finishAirport(city,grp,put){
 
 // A level local frame for the stand-alone airport view, in the same units
 // as the other five scale models. Reuse all four terminals and both runways.
-export function airportStudy(){
+export function airportStudy(redrawAircraft){
   const Q={shadows:true}, T=stdTex(), mats=makeMaterials(T,Q), scene=new THREE.Group();
-  const city={scene,ground:{h:()=>0},T,mats,Q,labels:[],nightHooks:[]};
+  const city={scene,redrawAircraft,ground:{h:()=>0},T,mats,Q,labels:[],nightHooks:[]};
   prepareInfraMaterials(city);buildAirport(city,Q);
   const pivot=new THREE.Group(), group=new THREE.Group();
   scene.position.set(-AIRPORT.cta[0],0,-AIRPORT.cta[1]);
@@ -5651,6 +5701,7 @@ export function airportStudy(){
   base.position.y=-2.05;base.receiveShadow=true;group.add(base);
   const road=new THREE.Mesh(new THREE.BoxGeometry(4.6,.08,61.8),new THREE.MeshLambertMaterial({color:0x777c77}));
   road.position.set(0,.002,69);group.add(road);
+  group.userData.disposeAircraft=city.airLibrary.dispose;
   group.userData.night=n=>{
     mats.nightMats.forEach(m=>m.emissiveIntensity=m.userData.nightE*n);
     city.nightHooks.forEach(f=>f(n));
@@ -5662,7 +5713,7 @@ export function airportStudy(){
 function T_sapPave(city) { return city.T.saptaPave; }
 
 function buildAircraft(city,Q){
-  const A=AIRPORT,library=aircraftLibrary(()=>{city.aircraftVersion=(city.aircraftVersion||0)+1}),level=city.ground.h(...A.cta)+.26*A.S;
+  const A=AIRPORT,library=cityAircraft(city),level=city.ground.h(...A.cta)+.26*A.S;
   const point=(q,p,y)=>{const [x,z]=A.at(q,p);return new THREE.Vector3(x,level+y,z)};
   // Two disjoint circuits. Both runway rolls run southeast; the turns
   // curve away from one another, with the city-side return above the skyline.
@@ -5698,8 +5749,22 @@ function buildAircraft(city,Q){
     library.mount(plane,i,length,fallback);
     return {...spec,plane,length};
   });
+  // Shuttle follows the lake approach above the ambulance circuit. Decelerate
+  // into a hover, turn on the spot and retrace the route to the waterfront.
+  const lake=point(-6750,-1400,330),pad=point(-280,-502,0);
+  const bearing=Math.atan2(pad.x-lake.x,pad.z-lake.z);
   function advance(){
     flying.forEach(({plane},i)=>{
+      if(i===6){
+        const t=city.time%192,back=t>=96,phase=t%96;
+        const f=smooth(0,84,phase),u=back?1-f:f;
+        plane.position.lerpVectors(lake,pad,u);
+        plane.position.y=level+6+324*(1-smooth(.78,1,u));
+        const yaw=bearing+Math.PI*((back?1:0)+smooth(84,96,phase));
+        plane.rotation.set(.075*Math.sin(Math.PI*f),yaw,0,'YXZ');
+        if(plane.userData.rotor)plane.userData.rotor.rotation.y=city.time*25;
+        return;
+      }
       const [lane,slot]=schedule[i],route=paths[lane];
       const u=(slot+city.time/[224,204,152][lane])%1;
       route.getPointAt(u,plane.position);
@@ -6596,6 +6661,12 @@ function tourShots(city,L) {
     const [cx,cz]=AIRPORT.cta, y=h(cx,cz);
     return {p:V(x,y+lerp(975,263,ease(t))*k,z),l:V(cx,y+15,cz)};
   };
+  const executive={id:'privatejets',name:L?'ପ୍ରାଇଭେଟ୍ ଜେଟ୍':'Private jets',
+    sub:L?'ହୀରାଖଣ୍ଡ ବିମାନବନ୍ଦର୍':'Hirakhand International Airport',dur:14,fn:t=>{
+      const x=lerp(-97,97,ease(t)),k=Math.sqrt(framing());
+      const [a,b]=AIRPORT.at(503,x),[c,d]=AIRPORT.at(503-33*k,x-42*k);
+      return {p:V(c,city.airportLvl+14*k,d),l:V(a,city.airportLvl+1.8,b)};
+    }};
   const visits=city.labels.filter(l=>l.project).map((label,index)=>{
     const {id,k,project}=label, [x,,z]=label.p, y=h(x,z);
     const [,,tx,tz,ty]=project.stops[0];
@@ -6646,7 +6717,7 @@ function tourShots(city,L) {
       setSite(i){
         this.site=Number.isInteger(i)&&i>=0&&i<sites.length?i:0;
         const no=this.site+1;
-        if(id==='flights')this.heading=sites[this.site].name;
+        if(id==='flights'){this.heading=sites[this.site].name;this.dur=this.site===6?96:dur;}
         if(id==='architecture')this.heading=sites[this.site].name;
         this.sub=no+' / '+this.count+'  ·  '+describe(sites[this.site],this.site);
       },
@@ -6659,7 +6730,7 @@ function tourShots(city,L) {
   if(city.flying)neighbours.push(series('flights',L?'ଉଡ଼ାଜାହାଜ୍':'Aircraft',L?'ଆଗର୍ ଉଡ଼ାଜାହାଜ୍':'Next aircraft',city.flying,
     s=>s.name,(s,t)=>{
       const {plane,length}=s,dir=plane.getWorldDirection(V(0,0,0));dir.y=0;dir.normalize();
-      const side=V(dir.z,0,-dir.x),k=length*framing(),a=lerp(.55,1.38,ease(t));
+      const side=V(dir.z,0,-dir.x),k=length*framing(),a=s.key==="air7"?lerp(2.57,.77,smooth(0,.56,t)):lerp(.55,1.38,ease(t));
       const l=plane.position.clone();l.y+=length*.125;
       const p=l.clone().addScaledVector(dir,-2.15*k*Math.cos(a)).addScaledVector(side,2.15*k*Math.sin(a));
       p.y+=k*.74;
@@ -6769,7 +6840,7 @@ function tourShots(city,L) {
     }
   })));
   const pavilion=city.pavilionShot?[city.pavilionShot(L)]:[];
-  return [overview,front,...landmarks,marina,woods,lake,eye,beach,terminal,...visits,fields,...neighbours,gardens,...pavilion,...shots.filter(s=>s!==overview&&s!==terminal&&s.id!=='townships')];
+  return [overview,front,...landmarks,marina,woods,lake,eye,beach,terminal,executive,...visits,fields,...neighbours,gardens,...pavilion,...shots.filter(s=>s!==overview&&s!==terminal&&s.id!=='townships')];
 
 }
 
@@ -6816,7 +6887,7 @@ function mountCity(root, opts = {}) {
     if(shot.id==='flights'){
       const dot=el('i',null);
       dot.style.cssText='display:inline-block;width:.53em;height:.53em;border:2px solid white;border-radius:50%;margin-right:.35em;background:'+fleet[shot.site].color;
-      caption.firstChild.prepend(dot);caption.lastChild.textContent=(shot.site+1)+' / '+shot.count;
+      caption.firstChild.prepend(dot);caption.lastChild.textContent=(shot.site+1)+' / '+shot.count+(shot.site===6?(L?' · ସ୍କାଇଲାଇନ୍ ↔ ବିମାନବନ୍ଦର୍':' · Lakefront skyline ↔ Airport'):'');
     }
     caption.classList.add('hkShow');
     if(cycling){
@@ -6936,7 +7007,7 @@ function mountCity(root, opts = {}) {
     city.update(dt);
     const cam=city.camera;
     if(mode==='tour'){
-      if(!paused)shotT+=elapsed;
+      if(!paused)shotT+=shots[shotI].id==='flights'&&shots[shotI].site===6?dt:elapsed;
       if(shotT>=shots[shotI].dur)jump(shotI+1,false);
       const s=shots[shotI], t=clamp(shotT/s.dur,0,1), r=s.fn(t);
       cam.position.copy(r.p);cam.lookAt(r.l);city.focus.copy(r.l);

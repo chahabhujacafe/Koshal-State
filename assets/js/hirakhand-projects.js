@@ -579,7 +579,7 @@ function view(host,p,cityModule){
   renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true;
   const canvas=renderer.domElement;
   canvas.setAttribute('aria-label',p.name[0]+' · 3D');host.append(canvas);
-  const sceneModel=p===airport?cityModule.airportStudy():model(p);
+  const sceneModel=p===airport?cityModule.airportStudy(()=>{renderer.shadowMap.needsUpdate=true;draw()}):model(p);
   scene.add(sceneModel);
   const sky=new T.HemisphereLight(0xfffbef,0xc2c6c3,1.95);
   const sun=new T.DirectionalLight(0xfff1da,2.06);
@@ -622,7 +622,7 @@ function view(host,p,cityModule){
     sceneModel.userData.night?.(enabled?1:0);draw();
   }
   function dispose(){
-    disposed=true;observer.disconnect();orbit.dispose();cancelAnimationFrame(frame);
+    disposed=true;sceneModel.userData.disposeAircraft?.();observer.disconnect();orbit.dispose();cancelAnimationFrame(frame);
     scene.traverse(o=>{
       o.geometry?.dispose();if(o.isInstancedMesh)o.dispose();
       for(const mat of [o.material].flat())if(mat){mat.map?.dispose();mat.emissiveMap?.dispose();mat.dispose()}

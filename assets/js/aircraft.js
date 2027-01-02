@@ -11,7 +11,7 @@ export const fleet=[
   ['air-ambulance-helicopter','#ffc820',19]
 ].map(([file,color,length],i)=>({file,color,length,name:'Air '+(i+1),key:'air'+(i+1)}));
 
-export function aircraftLibrary(onLoad=()=>{}){
+export function aircraftLibrary(onLoad=()=>{},roster=fleet){
   const loader=new GLTFLoader(),assets=new Map(),materials=new Map(),resources=new Set();
   let closed=false;
   const keep=o=>{if(closed)o.dispose();else resources.add(o);return o};
@@ -39,7 +39,7 @@ export function aircraftLibrary(onLoad=()=>{}){
     return {g,m,blades,center,size};
   }
   function mount(parent,i,length,fallback){
-    const {file,color,name}=fleet[i];
+    const {file,color,name}=roster[i];
     if(!assets.has(file))assets.set(file,read(file));
     parent.name=name;
     parent.userData.length=length;
@@ -69,13 +69,14 @@ export function aircraftLibrary(onLoad=()=>{}){
             float mask=smoothstep(.08,.36,light);
             vec3 enamel=livery*(.34+.82*light);
             float chroma=light-min(c.r,min(c.g,c.b));
-            bool heli=typeID==5;
+            bool heli=typeID>=5;
             vec3 ivory=vec3(1.,.95,.82),ink=vec3(.025,.027,.046);
             vec3 accent=typeID==0?vec3(.02,.68,.97):vec3(1.,.57,.065);
             float edge=y+.029-.093*smoothstep(.14,.87,-z);
             if(heli){
               float rescue=smoothstep(.03,.18,c.r-max(c.b,c.g));
               diffuseColor.rgb=mix(c,enamel,rescue);
+              if(typeID==6)diffuseColor.rgb=mix(c,livery*(.5+light),max(rescue,mask));
               edge=localAir.y+.183;
             }else{
               vec3 pearl=mix(c,vec3(.64,.69,.74)*(.48+.45*light),smoothstep(.04,.24,chroma));
@@ -109,7 +110,7 @@ export function aircraftLibrary(onLoad=()=>{}){
             float u=-sign(localAir.x)*(z-(heli?.052:.47))/(heli?.41:.49)+.5;
             float v=(heli?(localAir.y+.125)/.102:(y-.046)/.129)+.5;
             if(u>0.&&u<1.&&v>0.&&v<1.&&x<(heli?.24:.14)){
-              vec3 letters=heli?ink:((typeID==1||typeID==3)?vec3(1.):livery*.76);
+              vec3 letters=typeID==6?ivory:heli?ink:((typeID==1||typeID==3)?vec3(1.):livery*.76);
               diffuseColor.rgb=mix(diffuseColor.rgb,letters,texture2D(titleMap,vec2(u,v)).a);
             }
           `);
@@ -121,11 +122,11 @@ export function aircraftLibrary(onLoad=()=>{}){
       body.position.set(-center.x,-g.boundingBox.min.y,-center.z);
       body.castShadow=true;body.userData.shared=true;model.add(body);
       if(blades){
-        const rotor=new THREE.Mesh(blades,m);
+        const rotor=new THREE.Mesh(blades,i===6?keep(new THREE.MeshStandardMaterial({color:0x21252b,roughness:.58})):m);
         rotor.position.copy(body.position);rotor.position.z+=.214;
         rotor.userData.shared=true;model.add(rotor);parent.userData.rotor=rotor;
       }
-      fallback.visible=false;parent.add(model);parent.userData.loaded=true;onLoad();
+      if(fallback)fallback.visible=false;parent.add(model);parent.userData.loaded=true;onLoad();
     }).catch(err=>console.warn('Aircraft unavailable',name,err));
   }
   return {mount,dispose(){closed=true;resources.forEach(o=>o.dispose());resources.clear();assets.clear();materials.clear()}};
