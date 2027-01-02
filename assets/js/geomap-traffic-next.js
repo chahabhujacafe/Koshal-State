@@ -498,7 +498,7 @@ export function createTraffic(ctx) {
         if (v.dwell > 0) v.dwell -= dt;
         const [gap, dv] = leaderInfo(v, i, ln);
         const a = Math.max(-IDM.bSafe * 2, accel(v, gap, dv, v0));
-        v.brake = a < -.4 ? 1 : 0;
+        v.brake = a < -.4 ? 1 : 0; v.acc = a;
         v.v = Math.max(0, v.v + a * dt);
         let ds = v.v * dt;
         const ahead = arr[i + 1];
@@ -602,6 +602,12 @@ export function createTraffic(ctx) {
         posOn(v.ln, Math.min(v.s, v.ln.e.L), v.lat, P0, TG);
         mo.position.copy(P0); mo.position.y += .015;
         mo.lookAt(P0.x + TG.x, mo.position.y + TG.y, P0.z + TG.z);
+        // body motion: the nose dips under braking and lifts when pulling away, and the body leans
+        // into a lane change; heavy vehicles move less
+        const heavy = v.t.L > .7 ? .45 : 1;
+        v.pitch = (v.pitch || 0) + (THREE.MathUtils.clamp(-(v.acc || 0) * .018, -.035, .045) * heavy - (v.pitch || 0)) * .15;
+        v.roll = (v.roll || 0) + (THREE.MathUtils.clamp((v.latT - v.lat) * .9, -.06, .06) * heavy - (v.roll || 0)) * .15;
+        mo.rotateX(v.pitch); mo.rotateZ(v.roll);
       }
       mo.scale.copy(S); mo.updateMatrix();
       m.paint.setMatrixAt(v.idx, mo.matrix); m.fixed.setMatrixAt(v.idx, mo.matrix);

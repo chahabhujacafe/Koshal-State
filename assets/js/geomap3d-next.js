@@ -2333,7 +2333,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const post=(x,z,top,yaw)=>{const base=heightAt(x,z)-.14;if(top>base)cols.push([x,(base+top)/2,z,top-base,yaw]);};
       for(const [p,yaw] of singles){
         post(p.x,p.z,p.y-.34,yaw);
-        caps.push([p.x,p.y-.16,p.z,yaw,Math.max(radius*6.2,.62),radius*2.2]);
+        caps.push([p.x,p.y-.16,p.z,yaw,Math.max(radius*5.2,.42),radius*2.2]);
       }
       for(const [p,span,yaw] of frames){
         const x=Math.cos(yaw)*span,z=-Math.sin(yaw)*span;
@@ -2494,7 +2494,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       p.y=THREE.MathUtils.lerp(deckY,gy(p.x,p.z),k);leadPts.push(p);
     }
     const w=second?.42:.55;
-    g.add(roadStrip(leadPts,w,TEX.rail(1),1.2),skirts(leadPts,w,.25,second?0x7eacb2:0xd9d4ca),piers(leadPts,1.6,0xcfcac0,.16));
+    g.add(roadStrip(leadPts,w,TEX.rail(1),1.2),skirts(leadPts,w,.25,second?0x7eacb2:0xd9d4ca),piers(leadPts,1.8,0xcfcac0,second?.09:.15));
     // 2. ground pad (ballast) and fence
     const padTex=canvasTex('depotPad',128,128,(c,W,H)=>grain(c,W,H,'#7d776c',2200,40));
     const padL=fan+yard+1.2,padW=(T-1)*sp+2.6,pc=at(0,lead+padL/2-.3);
@@ -2590,7 +2590,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     occupied.push({points:pts,radius:1.4});
     group.add(tagPick(roadStrip(pts,second?.55:1.25,second?TEX.rail(1):railTex(),second?1.2:6),NET_ITEMS.find(x=>x.id===(second?'western':'bullet'))));
-    group.add(skirts(pts,second?.55:1.25,.32,second?0x7eacb2:0xd9d4ca),piers(pts,2.6,0xcfcac0,.22));
+    group.add(skirts(pts,second?.55:1.25,.32,second?0x7eacb2:0xd9d4ca),piers(pts,second?3.2:2.6,0xcfcac0,second?.1:.2));
     for(const atEnd of [false,true])bulletDepot(group,pts,sites[atEnd?sites.length-1:0].name,atEnd,second);
     addTrain(group,pts);
     const train=trains.at(-1);
