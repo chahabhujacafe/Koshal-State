@@ -281,8 +281,10 @@ export function createTraffic(ctx) {
       const e = { id: edges.length, path: p, a: list[k].n, b: list[k + 1].n, pts, len: cumulative(pts), lanes: [[], []], s0, s1 };
       e.L = e.len[e.len.length - 1];
       e.perDir = Math.max(1, Math.round((p.lanes || 2) / 2)); e.limit = p.limit || 2.2; e.cls = p.cls;
-      const laneW = Math.min(.42, (p.width * .86) / (e.perDir * 2));
-      for (const dir of [0, 1]) for (let l = 0; l < e.perDir; l++) e.lanes[dir].push({ e, dir, idx: l, veh: [], off: (p.width * .43) - (l + .5) * laneW - (p.median ? 0 : 0) });
+      // each direction keeps to its own carriageway, outside the central garden strip
+      const half = p.width / 2, shoulder = p.width * .07, med = p.median || 0;
+      const laneW = Math.min(.42, (half - shoulder - med / 2) / e.perDir);
+      for (const dir of [0, 1]) for (let l = 0; l < e.perDir; l++) e.lanes[dir].push({ e, dir, idx: l, veh: [], off: half - shoulder - (l + .5) * laneW });
       edges.push(e); e.a.edges.push(e); e.b.edges.push(e);
     }
   }
@@ -316,7 +318,7 @@ export function createTraffic(ctx) {
     n.deg = n.edges.length;
     n.exit = n.deg === 1 && (n.p.x < boxM.minX + 1.5 || n.p.x > boxM.maxX - 1.5 || n.p.z < boxM.minZ + 1.5 || n.p.z > boxM.maxZ - 1.5);
     n.turn = n.deg === 1 && !n.exit;
-    n.signal = n.deg >= 3 && !n.edges.every(e => e.cls === 'xway') && !n.edges.every(e => e.cls === 'street');
+    n.signal = n.deg >= 3 && !n.edges.some(e => e.cls === 'xway') && !n.edges.every(e => e.cls === 'street') && !n.edges.every(e => e.cls === 'ramp');
     n.phaseT = Math.random() * 20;
     // two signal phases by axis: approaches that line up (both directions of one road, or
     // streets crossing a highway on the same line) go together, as at a real crossroads
@@ -639,6 +641,11 @@ export function createTraffic(ctx) {
   return {
     update(delta, viewDistance = 0) { acc = Math.min(acc + delta, .5); while (acc >= FIXED) { step(FIXED); acc -= FIXED; } draw(true); },
     setNight(on) { night = on; heads.visible = on; },
+    load() { // vehicles on each road, busiest first, with the road's length in km
+      const m = new Map();
+      for (const e of edges) { const id = e.path.id; const r = m.get(id) || { id, name: e.path.name, n: 0, km: 0 }; r.km += e.L; for (const lanes of e.lanes) for (const ln of lanes) r.n += ln.veh.length; m.set(id, r); }
+      return [...m.values()].map(r => ({ ...r, perKm: +(r.n / Math.max(r.km, .5)).toFixed(2), km: +r.km.toFixed(1) })).sort((a, b) => b.perKm - a.perKm);
+    },
     stats() {
       let overlaps = 0, moving = 0;
       for (const e of edges) for (const lanes of e.lanes) for (const ln of lanes) for (let i = 1; i < ln.veh.length; i++) { const a = ln.veh[i - 1], b2 = ln.veh[i]; if (b2.s - b2.t.L / 2 < a.s + a.t.L / 2 - 1e-6) overlaps++; }

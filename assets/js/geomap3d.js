@@ -1,4 +1,3 @@
-const {aircraftLibrary,fleet}=await import(window.KoshalAircraftURL||new URL('./aircraft.js',import.meta.url).href);
 /* Koshal 3D geomap
  * Interactive terrain model of the proposed Koshal state.
  * Elevation: live SRTM-derived Terrain Tiles (AWS Open Data, Terrarium encoding) when the
@@ -408,7 +407,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const models=new Map(),loader=new GLTFLoader();
   let released=false;
   function releaseModels(){
-    aircraft.dispose(); released=true;
+    released=true;
     for(const mesh of models.values()){
       mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose();
     }
@@ -490,6 +489,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
 
   const occupied=[];
   const supportJobs=[];
+  let gardenHash=null;
   // Shared bridge approaches preserve separation between all five deck levels.
   // The cruise channel has taller clearance than the smaller ferry canal.
   const channel=new Float32Array(N).fill(100),canalDistance=new Float32Array(N).fill(100);
@@ -619,21 +619,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
     });
   }
-  const aircraft=aircraftLibrary();
-  let airIndex=0;
-  // Common 112-second cycle. Slots are separated in plan as well as by
-  // altitude, including the return legs, runway rolls and turnarounds.
-  const flightPlan=[['hk','jrg',92],['jrg','rkl',109],['utk','hk',114],
-    ['gtm','jmd',346],['rkl','utk',44],['stb','tsr',345]];
   function buildFlights(group){
     const ports=new Map(NET_ITEMS.filter(it=>it.kind==='air'&&it.ll).map(it=>[it.id.slice(2),it]));
-    const point=it=>new THREE.Vector3(lonToX(it.ll[0]),yAt(...it.ll)+lift()+.12+.015,latToZ(it.ll[1]));
+    const point=it=>new THREE.Vector3(lonToX(it.ll[0]),yAt(...it.ll)+lift()+.12+.13,latToZ(it.ll[1]));
     function runway(it,direction){
       const angle=(it.hdg??(30+(it.id.charCodeAt(2)%5)*25))*Math.PI/180;
       const axis=new THREE.Vector3(Math.sin(angle),0,-Math.cos(angle));
       return axis.multiplyScalar(axis.dot(direction)<0?-1:1);
     }
-    for(const [i,[from,to,slot]] of flightPlan.entries()){
+    for(const [from,to,phase] of [['hk','jrg',.26],['jrg','rkl',.59],['utk','hk',.72],['gtm','jmd',.42],['rkl','utk',.16]]){
       if(!ports.has(from)||!ports.has(to))continue;
       const a=point(ports.get(from)),b=point(ports.get(to)),length=a.distanceTo(b);
       const dir=b.clone().sub(a),start=runway(ports.get(from),dir),end=runway(ports.get(to),dir);
@@ -643,18 +637,14 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       for(let i=1;i<=100;i++){
         const u=i/100,p=path.getPoint(u);
         p.y+=Math.sin(Math.PI*u)*(14+ex*.6+length*.035)*Math.min(1,Math.min(u,1-u)*14);
-        p.y=Math.max(p.y,heightAt(p.x,p.z)+.45+3*THREE.MathUtils.smoothstep(Math.min(u,1-u),0,.07));
         route.push(p);
       }
       route.push(b.clone(),b.clone().addScaledVector(end,.8));
-      const plane=new THREE.Group(),fallback=airliner(),span=[4.9,4,3.45,4.2,3.45,2.8][i];
-      fallback.scale.setScalar(span/5);fallback.position.y=span*.09;
-      group.add(plane);plane.add(fallback);
-      aircraft.mount(plane,i,span,fallback);
+      const plane=airliner();plane.name=from+' – '+to;group.add(plane);
       const guide=new THREE.Line(new THREE.BufferGeometry().setFromPoints(route),
         new THREE.LineDashedMaterial({color:0xffebbd,dashSize:1.3,gapSize:1.1,opacity:.56,transparent:true,depthWrite:false}));
       guide.computeLineDistances();group.add(guide);
-      flights.push({plane,route:new THREE.CatmullRomCurve3(route),phase:slot/256,duration:56});
+      flights.push({plane,route:new THREE.CatmullRomCurve3(route),phase,duration:16+length/7});
     }
   }
   function cruiseShip(){
@@ -797,8 +787,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       plane.rotateY(Math.PI*THREE.MathUtils.smoothstep(f,.92,1));
       const air=THREE.MathUtils.smoothstep(Math.min(leg,1-leg),roll,.12);
       plane.rotateZ(.12*Math.sin(Math.PI*u)*dir*air);
-      plane.scale.setScalar(.135+(far-.135)*air);
-      if(plane.userData.rotor)plane.userData.rotor.rotation.y=time*25;
+      plane.scale.setScalar(.32+(far-.32)*air);
     }
     for(const {ship,river,phase} of cruises){
       const k=(time*2.6/river.getLength()+phase)%2,dir=k<1?1:-1;
@@ -832,7 +821,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;elevatedDecks.length=0;clearanceFixes=[];Object.keys(interchangeStats).forEach(k=>{if(k==='list')interchangeStats.list.length=0;else interchangeStats[k]=0;});stationYards.length=0;yardSkip.length=0;integratedAt.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;gardenHash=null;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;elevatedDecks.length=0;clearanceFixes=[];Object.keys(interchangeStats).forEach(k=>{if(k==='list')interchangeStats.list.length=0;else interchangeStats[k]=0;});stationYards.length=0;yardSkip.length=0;integratedAt.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -863,23 +852,60 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const hubsX=[];
     Object.entries(nodeUse).forEach(([n, c]) => { if (c >= 2 || n === 'Hirakhand City') { const l = nodeLL(n); if (l) hubsX.push({ name:n, c:new THREE.Vector2(lonToX(l[0]),latToZ(l[1])), r:3.05*(n==='Hirakhand City'?1.35:1), ll:l }); } });
     const hubAt=p=>hubsX.find(hb=>Math.hypot(p.x-hb.c.x,p.z-hb.c.y)<hb.r);
+    const hubLegs=[];
     const edgePt=(a,b,hb)=>{let lo=0,hi=1;for(let k=0;k<24;k++){const m=(lo+hi)/2,x=a.x+(b.x-a.x)*m,z=a.z+(b.z-a.z)*m;if(Math.hypot(x-hb.c.x,z-hb.c.y)<hb.r)hi=m;else lo=m;}
       const x=a.x+(b.x-a.x)*lo,z=a.z+(b.z-a.z)*lo;return new THREE.Vector3(x,deckHeight(x,z,2.46),z);};
+    // 1. cut each expressway at the hub circles, remembering which arm meets which hub
+    const gridPieces=[];
     EXP.forEach(([name, stops]) => {
       const ll = stops.map(nodeLL).filter(Boolean); if (ll.length < 2) return;
-      const full=deckPath(ll,2.46),pieces=[];let cur=[];
+      const full=deckPath(ll,2.46);let cur=[],startHub=null;
+      const close=(endHub)=>{if(cur.length>1){const pc={name,stops,pts:cur,links:{}};gridPieces.push(pc);
+          if(endHub)hubLegs.push({hb:endHub,name,pt:cur.at(-1),piece:pc,end:'b'});if(startHub)hubLegs.push({hb:startHub,name,pt:cur[0],piece:pc,end:'a'});}
+        cur=[];startHub=null;};
       for(let i=0;i<full.length;i++){const p=full[i],hb=hubAt(p);
-        if(!hb){if(!cur.length&&i){const hp=hubAt(full[i-1]);if(hp)cur.push(edgePt(p,full[i-1],hp));}cur.push(p);}
-        else if(cur.length){cur.push(edgePt(full[i-1],p,hb));if(cur.length>1)pieces.push(cur);cur=[];}}
-      if(cur.length>1)pieces.push(cur);
-      pieces.forEach((pts,k)=>{
-        gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + name)));
-        gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
-        gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
-        roadPaths.push({ id: 'grid-' + name + (k?'~'+k:''), name: name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway', towns: stops.slice() });
-      });
+        if(!hb){if(!cur.length&&i){const hp=hubAt(full[i-1]);if(hp){cur.push(edgePt(p,full[i-1],hp));startHub=hp;}}cur.push(p);}
+        else if(cur.length){cur.push(edgePt(full[i-1],p,hb));close(hb);}}
+      close(null);
     });
-    for(const hb of hubsX){const {g,pts}=interchange(hb.ll,hb.r/3.05);gE.add(g);
+    // 2. plan each hub: which arms are joined straight through, and which road flies over
+    const hubPlans=[];
+    for(const hb of hubsX){const plan=planHub(hb,hubLegs.filter(l=>l.hb===hb));if(plan)hubPlans.push(plan);else hb.roundabout=true;}
+    // 3. join the arms into continuous roads, one deck and one median each, and lift the flyovers
+    const chains=[],seen=new Set();
+    const other=(pc,end)=>pc.links[end];
+    for(const start of gridPieces){
+      if(seen.has(start))continue;
+      // walk back to one end of the chain
+      let pc=start,end='a',guard=0;
+      while(other(pc,end)&&guard++<50){const L=other(pc,end);if(L.piece===start)break;pc=L.piece;end=L.end==='a'?'b':'a';}
+      // now walk forward from pc, entering at `end`
+      const pts=[],names=[];let cur=pc,inEnd=end;guard=0;
+      while(cur&&!seen.has(cur)&&guard++<50){seen.add(cur);names.push(cur);
+        const seg=inEnd==='a'?cur.pts:cur.pts.slice().reverse();pts.push(...(pts.length?seg.slice(1):seg));
+        const outEnd=inEnd==='a'?'b':'a',L=cur.links[outEnd];if(!L)break;
+        const conn=L.conn.from===cur?L.conn.pts:L.conn.pts.slice().reverse();pts.push(...conn.slice(1,-1));
+        cur=L.piece;inEnd=L.end;}
+      chains.push({name:start.name,stops:start.stops,pts});
+    }
+    for(const plan of hubPlans)if(plan.lift){const C=plan.C;
+      const ch=chains.find(c=>c.pts.includes(plan.liftRef));if(!ch)continue;
+      for(const p of ch.pts){const d=Math.hypot(p.x-C.x,p.z-C.z);if(d<8)p.y+=plan.lift*Math.cos(Math.PI/2*d/8)**2;}}
+    const chainK=new Map();
+    for(const ch of chains){
+      const k=chainK.get(ch.name)||0;chainK.set(ch.name,k+1);
+      const pts=ch.pts;
+      gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + ch.name)));
+      gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
+      gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
+      occupied.push({points:pts,radius:1.6});
+      roadPaths.push({ id: 'grid-' + ch.name + (k?'~'+k:''), name: ch.name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway', towns: ch.stops.slice(), median: .46, grp: gE });
+      gardenJob(roadPaths.at(-1));
+      ch.rp=roadPaths.at(-1);
+    }
+    // 4. ramps, built on the finished roads
+    for(const plan of hubPlans)buildHubRamps(gE,plan,chains);
+    for(const hb of hubsX){if(!hb.roundabout)continue;const {g,pts}=interchange(hb.ll,hb.r/3.05);gE.add(g);
       roadPaths.push({id:'ring-'+hb.name,name:(hb.name==='Hirakhand City'?'Hirakhand Central':hb.name)+' roundabout',pts,width:1.3,lanes:2,limit:1.2,cls:'ramp',closed:true});interchangeStats.roundabouts++;}
     // bullet train: concrete viaduct with twin tracks, pylons and a moving train
     const gT = G('rail');
@@ -1064,7 +1090,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     nh2: () => canvasTex('nh2', 64, 256, (g, w, hh) => { // two-lane highway: worn asphalt, white edges, yellow dashed centre
       grain(g, w, hh, '#55575a'); g.fillStyle = '#9a917f'; g.fillRect(0, 0, 5, hh); g.fillRect(w - 5, 0, 5, hh);
       g.fillStyle = '#ecebe4'; g.fillRect(6, 0, 2, hh); g.fillRect(w - 8, 0, 2, hh);
-      g.fillStyle = '#efc73f'; for (let y = 0; y < hh; y += 64) g.fillRect(w / 2 - 1.5, y, 3, 36);
+      g.fillStyle = '#5f7f45'; g.fillRect(w / 2 - 5, 0, 10, hh); g.fillStyle = '#e8c547'; g.fillRect(w / 2 - 7, 0, 2, hh); g.fillRect(w / 2 + 5, 0, 2, hh);
     }),
     nh4: () => canvasTex('nh4', 96, 256, (g, w, hh) => { // four-lane divided highway
       grain(g, w, hh, '#4d4f52'); g.fillStyle = '#9a917f'; g.fillRect(0, 0, 6, hh); g.fillRect(w - 6, 0, 6, hh);
@@ -1079,7 +1105,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       g.fillStyle = '#f7f5ec'; g.fillRect(7, 0, 2, hh); g.fillRect(w - 9, 0, 2, hh);
       for (const x of [w / 4 - 1, w * 3 / 4 - 1]) for (let y = 0; y < hh; y += 64) g.fillRect(x, y, 2, 32);
     }),
-    rural: () => canvasTex('rural', 32, 128, (g, w, hh) => { grain(g, w, hh, '#6a6a66', 400); g.fillStyle = '#a89a7c'; g.fillRect(0, 0, 3, hh); g.fillRect(w - 3, 0, 3, hh); g.fillStyle = '#e9e7dc'; for (let y = 0; y < hh; y += 48) g.fillRect(w / 2 - 1, y, 2, 20); }),
+    rural: () => canvasTex('rural', 32, 128, (g, w, hh) => { grain(g, w, hh, '#6a6a66', 400); g.fillStyle = '#a89a7c'; g.fillRect(0, 0, 3, hh); g.fillRect(w - 3, 0, 3, hh); g.fillStyle = '#5f7f45'; g.fillRect(w / 2 - 2, 0, 4, hh); g.fillStyle = '#e9e7dc'; g.fillRect(w / 2 - 3, 0, 1, hh); g.fillRect(w / 2 + 2, 0, 1, hh); }),
     build: () => canvasTex('build', 96, 256, (g, w, hh) => { // earthworks: graded soil, tyre tracks, part-laid asphalt, orange barriers
       g.fillStyle = '#a27b55'; g.fillRect(0, 0, w, hh);
       for (let i = 0; i < 1200; i++) { g.fillStyle = `rgba(${90 + Math.random() * 60},${60 + Math.random() * 40},${30 + Math.random() * 30},.5)`; g.fillRect(Math.random() * w, Math.random() * hh, 2, 2); }
@@ -1316,7 +1342,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     rail:new THREE.MeshStandardMaterial({color:0xcfd3d6,metalness:.6,roughness:.35}),platform:new THREE.MeshStandardMaterial({color:0xcfc6b4,roughness:.9}),
     roof:new THREE.MeshStandardMaterial({color:0x9c3b2a,roughness:.6}),post:new THREE.MeshStandardMaterial({color:0x44505a}),fob:new THREE.MeshStandardMaterial({color:0x5f7f96,roughness:.6}),
     wagon:new THREE.MeshStandardMaterial({color:0x7a3b24,roughness:.8})};
-  const stationYards=[],yardSkip=[],integratedAt=[],interchangeStats={roundabouts:0,diamonds:0,trumpets:0,parclos:0};
+  const stationYards=[],yardSkip=[],integratedAt=[],interchangeStats={roundabouts:0,diamonds:0,trumpets:0,parclos:0,cloverleafs:0,throughs:0};
   function setupRailLine(grp,it,pts,S,trainList){
     const curve=new THREE.CatmullRomCurve3(pts),len=curve.getLength();
     const N=Math.max(80,Math.ceil(len*4)),samples=curve.getSpacedPoints(N);
@@ -2119,7 +2145,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       grp.add(skirts(pts,S.w,level<1?level+.12:.21,S.bank));
       grp.add(piers(pts,2.4,0xbcbcb3,isRail ? .12 : .15));
       if(!isRail)roadPaths.push({id:it.id,name:it.name,towns:(it.path||[]).filter(x=>typeof x==='string'),pts,width:S.w,lanes:it.lanes||2,cls:it.kind==='nh'?'nh':it.kind==='sx'?'sx':it.kind==='rural'?'rural':it.status==='build'?'build':it.kind,
-        limit:it.kind==='sx'?2.6:it.kind==='nh'?2.3:it.kind==='rural'?1.5:it.kind==='ring'?2.1:2.4,closed:!it.ends});
+        limit:it.kind==='sx'?2.6:it.kind==='nh'?2.3:it.kind==='rural'?1.5:it.kind==='ring'?2.1:2.4,closed:!it.ends,
+        median:it.status==='build'?0:S.thin?.1:+(S.w*.14).toFixed(3),grp});
+      if(!isRail)gardenJob(roadPaths.at(-1));
       const trainsBefore=trains.length;
       if (NET_TRAINS[it.id]){
         addFreight(grp,pts,NET_TRAINS[it.id]);
@@ -2169,7 +2197,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for (let i = 0; i < (it.size || 1) + 1; i++) { // parked aircraft
       const pl = new THREE.Group(), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.28, 3, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
       body.rotation.z = Math.PI / 2; pl.add(body); const wing = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.01, 0.32), new THREE.MeshStandardMaterial({ color: 0xdadde0 })); pl.add(wing);
-      pl.scale.setScalar(.76);pl.position.set(1.15, 0.05, (i - (it.size || 1) / 2) * 0.34); g.add(pl);
+      pl.position.set(1.15, 0.05, (i - (it.size || 1) / 2) * 0.34); g.add(pl);
     }
     g.rotation.y = -((it.hdg != null ? it.hdg : 30 + (it.id.charCodeAt(2) % 5) * 25) * Math.PI / 180); return g; // runway heading, degrees from north
   }
@@ -2225,18 +2253,25 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
 
   const ROAD_W = 2.6;
   let _roadTex = null, _railTex = null, _rampTex = null;
-  function roadTex() { // across: shoulder | 3 lanes | median | 3 lanes | shoulder ; along: dashed lane lines
+  // Six-lane expressway cross-section in the proportions of IRC:SP:99-2013 section 2 (lanes, paved
+  // shoulder, median edge strip and a landscaped central median), widened a little so the map's
+  // vehicles fit their lanes. Across 128 px = ROAD_W: verge and barrier | shoulder | 3 lanes |
+  // median | 3 lanes | shoulder | verge and barrier.
+  function roadTex() {
     if (_roadTex) return _roadTex;
     const c = document.createElement('canvas'); c.width = 128; c.height = 512; const g = c.getContext('2d');
-    g.fillStyle = '#3a3c3f'; g.fillRect(0, 0, 128, 512);
-    for (let i = 0; i < 2600; i++) { const v = 40 + Math.random() * 40; g.fillStyle = `rgba(${v},${v},${v + 4},.5)`; g.fillRect(Math.random() * 128, Math.random() * 512, 1.5, 1.5); }
-    g.fillStyle = '#8b877d'; g.fillRect(0, 0, 8, 512); g.fillRect(120, 0, 8, 512);            // paved shoulders
-    g.fillStyle = '#4f7a3a'; g.fillRect(58, 0, 12, 512);                                       // planted median
-    g.fillStyle = '#c9c6bd'; g.fillRect(63, 0, 2, 512);                                        // crash barrier
-    g.fillStyle = '#f4f1e6'; g.fillRect(8, 0, 2, 512); g.fillRect(118, 0, 2, 512);             // edge lines
-    g.fillStyle = '#e8c547'; g.fillRect(55, 0, 2, 512); g.fillRect(71, 0, 2, 512);             // inner edge lines
+    g.fillStyle = '#34363a'; g.fillRect(0, 0, 128, 512);
+    for (let i = 0; i < 3200; i++) { const v = 38 + Math.random() * 42; g.fillStyle = `rgba(${v},${v},${v + 4},.5)`; g.fillRect(Math.random() * 128, Math.random() * 512, 1.5, 1.5); }
+    g.fillStyle = '#6f8f55'; g.fillRect(0, 0, 4, 512); g.fillRect(124, 0, 4, 512);            // grass verges
+    g.fillStyle = '#b9bcbf'; g.fillRect(4, 0, 1, 512); g.fillRect(123, 0, 1, 512);             // crash barriers
+    g.fillStyle = '#6c6a66'; g.fillRect(5, 0, 5, 512); g.fillRect(118, 0, 5, 512);            // paved shoulders
+    g.fillStyle = '#f4f1e6'; g.fillRect(10, 0, 1.5, 512); g.fillRect(116.5, 0, 1.5, 512);      // edge lines
+    g.fillStyle = '#e8c547'; g.fillRect(50, 0, 1.5, 512); g.fillRect(76.5, 0, 1.5, 512);       // median edge lines
+    g.fillStyle = '#4f7a3a'; g.fillRect(52, 0, 24, 512);                                       // landscaped median
+    for (let i = 0; i < 500; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(30,70,25,.5)' : 'rgba(120,170,80,.4)'; g.fillRect(52 + Math.random() * 24, Math.random() * 512, 2, 2); }
+    g.fillStyle = '#c9c6bd'; g.fillRect(52, 0, 1, 512); g.fillRect(75, 0, 1, 512);             // median barriers
     g.fillStyle = '#f4f1e6';
-    for (const x of [24, 40, 87, 103]) for (let y = 0; y < 512; y += 128) g.fillRect(x, y, 2, 64); // lane dashes
+    for (const x of [23.5, 37, 90, 103.5]) for (let y = 0; y < 512; y += 128) g.fillRect(x, y, 1.5, 48); // lane dashes, 3:5 as on Indian expressways
     const t = new THREE.CanvasTexture(c); t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return (_roadTex = t);
   }
@@ -2299,6 +2334,68 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   // Resolve supports after all the decks exist. Across a shared corridor,
   // a portal frame straddles the lower lanes instead of a post in traffic.
+  // Every two-way road is a pair of one-way carriageways with a small garden between them:
+  // a raised kerbed strip of grass with clipped bushes and flowering shrubs. The strip opens
+  // wherever another road meets or crosses at the same level, so junctions stay passable.
+  function gardenTex(){return canvasTex('garden',64,128,(g,w,hh)=>{
+    g.fillStyle='#5b8a3c';g.fillRect(0,0,w,hh);
+    for(let i=0;i<900;i++){const v=Math.random();g.fillStyle=v<.5?'rgba(40,90,30,.45)':'rgba(140,190,90,.35)';g.fillRect(Math.random()*w,Math.random()*hh,2,2);}
+    g.fillStyle='#3f6e2c';g.fillRect(w*.3,0,w*.4,hh);
+    for(let i=0;i<60;i++){g.fillStyle=['#e85d8a','#f4c542','#f7f2e8','#c33b2f'][i%4];g.fillRect(w*.3+Math.random()*w*.4,Math.random()*hh,2,2);}
+    g.fillStyle='#d9d3c3';g.fillRect(0,0,3,hh);g.fillRect(w-3,0,3,hh);
+  });}
+  let _hedgeMat=null;
+  function hedgeMat(){return _hedgeMat||(_hedgeMat=new THREE.MeshStandardMaterial({color:0x2f6a29,roughness:.95,polygonOffset:true,polygonOffsetFactor:-6}));}
+  function gardenJob(rp){
+    if(!rp||!(rp.median>0)||!rp.grp)return;
+    supportJobs.push(()=>{
+      if(!gardenHash){gardenHash=new Map();
+        for(const r of roadPaths)for(const q of r.pts){const k=Math.floor(q.x/2)*4096+Math.floor(q.z/2);if(!gardenHash.has(k))gardenHash.set(k,[]);gardenHash.get(k).push({q,r});}}
+      const w=rp.median,pts=rp.pts,n=pts.length;
+      const gap=pts.map(p=>{const cx=Math.floor(p.x/2),cz=Math.floor(p.z/2);
+        for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const l=gardenHash.get((cx+a)*4096+cz+b);if(!l)continue;
+          for(const {q,r} of l){if(r===rp||r.cls==='street')continue;if(Math.abs(q.y-p.y)>.35)continue;
+            if(Math.hypot(q.x-p.x,q.z-p.z)<r.width/2+w/2+.25)return true;}}
+        return false;});
+      // open the strip a little beyond each junction, and at the open ends of the road
+      const open=gap.slice();for(let i=0;i<n;i++)if(gap[i])for(let d=-2;d<=2;d++)if(i+d>=0&&i+d<n)open[i+d]=true;
+      if(!rp.closed){open[0]=open[n-1]=true;}
+      const runs=[];let cur=[];
+      for(let i=0;i<n;i++){if(open[i]){if(cur.length>2)runs.push(cur);cur=[];}else cur.push(pts[i].clone().setY(pts[i].y+.03));}
+      if(cur.length>2)runs.push(cur);
+      if(!runs.length)return;
+      const g=new THREE.Group();g.name='garden';
+      const bushes=[],flowers=[],lamps=[];
+      for(const run of runs){
+        if(rp.cls==='xway'){let a2=0;for(let i=1;i<run.length-1;i++){a2+=run[i].distanceTo(run[i-1]);if(a2<1.1)continue;a2=0;lamps.push([run[i],Math.atan2(run[i+1].x-run[i-1].x,run[i+1].z-run[i-1].z)]);}}
+        const strip=roadStrip(run,w,gardenTex(),.8);strip.material.polygonOffsetFactor=-4;strip.receiveShadow=true;g.add(strip);
+        g.add(skirts(run,w,.045,0xd9d3c3));
+        // a clipped hedge down the middle, with small shrubs on either side of it
+        const top=run.map(q=>q.clone().setY(q.y+.05)),hedge=roadStrip(top,w*.3,null,1);hedge.material=hedgeMat();g.add(hedge,skirts(top,w*.3,.05,0x2f5a26));
+        let acc=0,k=0;
+        for(let i=1;i<run.length-1;i++){acc+=run[i].distanceTo(run[i-1]);if(acc<.16)continue;acc=0;k++;
+          const q=run[i],nx=-(run[i+1].z-run[i-1].z),nz=run[i+1].x-run[i-1].x,nl=Math.hypot(nx,nz)||1,off=(k%2?1:-1)*w*.32;
+          (k%4===0?flowers:bushes).push(new THREE.Vector3(q.x+nx/nl*off,q.y,q.z+nz/nl*off));}
+      }
+      const o=new THREE.Object3D(),col=new THREE.Color();
+      const make=(list,geo,mat,tint)=>{if(!list.length)return;const m=new THREE.InstancedMesh(geo,mat,list.length);
+        list.forEach((p,i)=>{const s=.75+Math.random()*.5;o.position.set(p.x,p.y,p.z);o.rotation.set(0,Math.random()*6.28,0);o.scale.set(s,s*(.8+Math.random()*.4),s);o.updateMatrix();m.setMatrixAt(i,o.matrix);m.setColorAt(i,col.setHex(tint()));});
+        m.castShadow=true;g.add(m);};
+      const bushGeo=new THREE.IcosahedronGeometry(w*.11,1);bushGeo.scale(1,.8,1);bushGeo.translate(0,w*.07,0);
+      make(bushes,bushGeo,new THREE.MeshStandardMaterial({roughness:.9,flatShading:false}),()=>[0x2f6b2a,0x3c7d32,0x2a5e27,0x467f36][Math.random()*4|0]);
+      const flowerGeo=new THREE.IcosahedronGeometry(w*.09,1);flowerGeo.translate(0,w*.07,0);
+      make(flowers,flowerGeo,new THREE.MeshStandardMaterial({roughness:.8}),()=>[0xe0568a,0xf2c23c,0xf3efe4,0xd2452f,0x9b59c9][Math.random()*5|0]);
+      if(lamps.length){ // twin-arm median lighting columns
+        const parts=[new THREE.CylinderGeometry(.011,.016,.62,6).translate(0,.31,0),new THREE.BoxGeometry(.5,.014,.014).translate(0,.62,0),
+          new THREE.BoxGeometry(.07,.02,.035).translate(.24,.605,0),new THREE.BoxGeometry(.07,.02,.035).translate(-.24,.605,0)];
+        const geo=mergeGeometries(parts.map(q=>q.index?q.toNonIndexed():q));
+        const m=new THREE.InstancedMesh(geo,new THREE.MeshStandardMaterial({color:0x9aa1a8,metalness:.6,roughness:.4}),lamps.length);
+        lamps.forEach(([p,yaw],i)=>{o.position.set(p.x,p.y,p.z);o.rotation.set(0,yaw,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(i,o.matrix);});
+        m.castShadow=true;g.add(m);
+      }
+      rp.grp.add(g);
+    });
+  }
   // Viaduct supports: a single oval column with a hammerhead cap under the deck wherever the
   // ground is free. Where a lower road or water sits under the deck the pier slides along the
   // deck (up to about a kilometre) to the nearest free spot; a short straddle frame is used only
@@ -2364,6 +2461,123 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
     });
     return g;
+  }
+  /* Expressway-to-expressway junctions at the hubs, built as the system interchanges described in
+   * Wikipedia's "Interchange (road)" and "Cloverleaf interchange" articles and listed in India's
+   * expressway manual (IRC:SP:99-2013, section 3): no roundabout, no crossing at grade.
+   *  - two expressways crossing: a cloverleaf. One road passes over the other; each corner has a
+   *    270° loop ramp for one turn and an outer slip ramp, outside the loop, for the other.
+   *  - one expressway ending on another: a trumpet. The stem splits into a direct ramp and a
+   *    loop ramp that climbs over the direct ramp.
+   *  - one expressway simply passing through: the two halves are joined.
+   * Anything else keeps the roundabout. The arms of the expressways stay exactly where they were;
+   * only the junction inside the hub circle changes. */
+  function planHub(hb,legs){
+    if(!legs.length)return null;
+    const C=new THREE.Vector3(hb.c.x,0,hb.c.y);
+    legs.forEach(l=>{l.dir=new THREE.Vector3(l.pt.x-C.x,0,l.pt.z-C.z).normalize();});
+    const byName=new Map();legs.forEach(l=>{if(!byName.has(l.name))byName.set(l.name,[]);byName.get(l.name).push(l);});
+    const throughs=[],ends=[];
+    for(const [,ls] of byName){if(ls.length===2)throughs.push(ls);else ends.push(...ls);}
+    if(ends.length>=2){let best=null;for(let i=0;i<ends.length;i++)for(let j=i+1;j<ends.length;j++){const d=ends[i].dir.dot(ends[j].dir);if(!best||d<best.d)best={d,i,j};}
+      if(best.d<-.5){throughs.push([ends[best.i],ends[best.j]]);ends.splice(best.j,1);ends.splice(best.i,1);}}
+    const kind=throughs.length===2&&!ends.length?'clover':throughs.length===1&&ends.length===1?'trumpet':throughs.length===1&&!ends.length?'through':null;
+    if(!kind){(interchangeStats.list||(interchangeStats.list=[])).push(['kept',hb.name,legs.map(l=>l.name)]);return null;}
+    // join each through pair with a smooth connector across the hub
+    for(const [l1,l2] of throughs){
+      const A=l1.pt,B=l2.pt,a1=l1.piece.pts,b1=l2.piece.pts;
+      const ta=(l1.end==='b'?A.clone().sub(a1.at(-2)):A.clone().sub(a1[1]).negate()).setY(0).normalize(); // heading into the hub
+      const tb=(l2.end==='b'?B.clone().sub(b1.at(-2)):B.clone().sub(b1[1]).negate()).setY(0).normalize();
+      const span=A.distanceTo(B);
+      const curve=new THREE.CubicBezierCurve3(A.clone(),A.clone().addScaledVector(ta,span*.38),B.clone().addScaledVector(tb,span*.38),B.clone());
+      const n=Math.max(8,Math.ceil(curve.getLength()/.25)),pts=curve.getSpacedPoints(n);
+      pts.forEach((p,i)=>{p.y=THREE.MathUtils.lerp(A.y,B.y,i/n);});pts[0]=A;pts[pts.length-1]=B;
+      const conn={from:l1.piece,pts};
+      l1.piece.links[l1.end]={piece:l2.piece,end:l2.end,conn};l2.piece.links[l2.end]={piece:l1.piece,end:l1.end,conn};
+    }
+    const plan={hb,C,kind,throughs,ends};
+    if(kind==='clover'){plan.lift=1.35;plan.liftRef=throughs[1][0].pt;}
+    if(kind==='through')interchangeStats.throughs++;
+    return plan;
+  }
+  function buildHubRamps(gE,plan,chains){
+    const {hb,C,kind}=plan,halfW=ROAD_W/2;
+    if(kind==='through')return;
+    const chainOf=l=>chains.find(c=>c.pts.includes(l.pt));
+    const sample=(curve,step=.25)=>{const n=Math.max(8,Math.ceil(curve.getLength()/step));return curve.getSpacedPoints(n);};
+    function heightOn(road,p){let best=null;for(const q of road){const d=(q.x-p.x)**2+(q.z-p.z)**2;if(!best||d<best.d)best={d,y:q.y};}return best?best.y:deckHeight(p.x,p.z,2.46);}
+    function ramp(pts,id,hump=0){
+      const y0=pts[0].y,y1=pts.at(-1).y;
+      pts.forEach((p,i)=>{const t=i/(pts.length-1);p.y=THREE.MathUtils.lerp(y0,y1,t)+hump*Math.sin(Math.PI*t);});
+      gE.add(roadStrip(pts,.55,rampTex(),2),skirts(pts,.55,.2,0xaebdb9),piers(pts,1.7,0xbdb8ad,.11));
+      occupied.push({points:pts,radius:.6});
+      roadPaths.push({id:'hub-'+hb.name+'-'+id,name:(hb.name==='Hirakhand City'?'Hirakhand Central':hb.name)+' interchange ramp',pts,width:.55,lanes:2,limit:1.3,cls:'ramp'});
+    }
+    const side=(h,toward)=>{const n=new THREE.Vector3(-h.z,0,h.x);return n.dot(toward)>=0?n:n.negate();};
+    const onRoad=(road,h,d,n)=>{const p=C.clone().addScaledVector(h,d).addScaledVector(n,halfW*.55);p.y=heightOn(road,p);return p;};
+    const par=(road,h,n,d)=>{const p=C.clone().addScaledVector(h,d).addScaledVector(n,halfW+1.2);p.y=heightOn(road,p);return p;};
+    const rot=(v,a)=>new THREE.Vector3(v.x*Math.cos(a)-v.z*Math.sin(a),0,v.x*Math.sin(a)+v.z*Math.cos(a));
+    if(kind==='clover'){
+      const [P,Q]=plan.throughs,rA=chainOf(P[0]).pts,rB=chainOf(Q[0]).pts;
+      const axes=[{h:P[0].dir,r:rA},{h:P[1].dir,r:rA},{h:Q[0].dir,r:rB},{h:Q[1].dir,r:rB}];
+      axes.forEach(a=>a.ang=Math.atan2(a.h.z,a.h.x));axes.sort((a,b)=>a.ang-b.ang);
+      const R=2.3,gap=1.2,CDO=halfW+.55,reach=10.5;
+      // Collector-distributor roads, as TxDOT's Roadway Design Manual (section 15-3) asks of
+      // cloverleafs: on each side of each road a separate two-lane road beside the main lanes
+      // collects and distributes the ramp traffic, so the weaving between loops happens off the
+      // expressway. Each leaves the main lanes before the interchange and rejoins after it.
+      const cd=new Map();
+      for(const road of [rA,rB])for(const sgnSide of [1,-1]){
+        const idx=[];road.forEach((q,i)=>{if(Math.hypot(q.x-C.x,q.z-C.z)<reach)idx.push(i);});
+        if(idx.length<6)continue;const i0=idx[0],i1=idx[idx.length-1];
+        const out=[];for(let i=i0;i<=i1;i++){const a=road[Math.max(0,i-1)],b=road[Math.min(road.length-1,i+1)],nx=-(b.z-a.z),nz=b.x-a.x,nl=Math.hypot(nx,nz)||1;
+          const tt=Math.min(i-i0,i1-i)*.25,off=THREE.MathUtils.lerp(halfW*.55,CDO,THREE.MathUtils.smoothstep(tt,0,1.6));
+          out.push(new THREE.Vector3(road[i].x+nx/nl*off*sgnSide,road[i].y,road[i].z+nz/nl*off*sgnSide));}
+        const key=(road===rA?'A':'B')+sgnSide;cd.set(key,{pts:out,road,sgnSide});
+        gE.add(roadStrip(out,.55,rampTex(),2),skirts(out,.55,.2,0xaebdb9));
+        occupied.push({points:out,radius:.5});
+        roadPaths.push({id:'hub-'+hb.name+'-cd'+key,name:(hb.name==='Hirakhand City'?'Hirakhand Central':hb.name)+' collector road',pts:out,width:.55,lanes:2,limit:1.5,cls:'ramp'});
+      }
+      // which collector road lies on side n of a road, and a point on it at distance d along axis h
+      const cdOf=(road,n)=>{for(const [,c] of cd)if(c.road===road){const i=Math.floor(c.pts.length/2),q=c.pts[i],r=c.road.reduce((b,p)=>{const dd=(p.x-q.x)**2+(p.z-q.z)**2;return !b||dd<b.d?{d:dd,p}:b;},null).p;
+          if((q.x-r.x)*n.x+(q.z-r.z)*n.z>0)return c;}return null;};
+      const onCD=(road,h,d,n)=>{const c=cdOf(road,n),target=C.clone().addScaledVector(h,d).addScaledVector(n,CDO);if(!c)return onRoad(road,h,d,n);
+        let best=null;for(const q of c.pts){const dd=(q.x-target.x)**2+(q.z-target.z)**2;if(!best||dd<best.d)best={d:dd,q};}return best.q.clone();};
+      for(let k=0;k<4;k++){
+        const a1=axes[k],a2=axes[(k+1)%4];if(a1.r===a2.r)continue;
+        const bis=a1.h.clone().add(a2.h);if(bis.lengthSq()<1e-6)continue;bis.normalize();
+        const th=Math.acos(THREE.MathUtils.clamp(a1.h.dot(a2.h),-1,1))/2,dist=(halfW+gap+R)/Math.max(Math.sin(th),.35),along=dist*Math.cos(th);
+        const O=C.clone().addScaledVector(bis,dist),n1=side(a1.h,bis),n2=side(a2.h,bis);
+        // loop ramp: leaves road 1 outside the crossing, runs beside it, turns 270° round O and
+        // comes back beside road 2 into its carriageway
+        const r0=n1.clone().negate(),sgn=rot(r0,Math.PI/2).dot(a1.h)>0?1:-1,tgt=n2.clone().negate();
+        let sw=Math.atan2(tgt.z,tgt.x)-Math.atan2(r0.z,r0.x);sw=((sw*sgn)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+        const arc=[];for(let i=0;i<=36;i++){const q=O.clone().add(rot(r0,sgn*sw*i/36).multiplyScalar(R));arc.push(q);}
+        const d0=Math.max(halfW*2+.9,along-2.2);
+        const D1=onCD(a1.r,a1.h,d0,n1),D2=onCD(a2.r,a2.h,d0,n2);
+        const lp=sample(new THREE.CatmullRomCurve3([D1,par(a1.r,a1.h,n1,(d0+along)/2),...arc,par(a2.r,a2.h,n2,(d0+along)/2),D2],false,'centripetal'),.25);
+        lp[0].copy(D1);lp[lp.length-1].copy(D2);ramp(lp,'loop'+k);
+        // outer slip ramp for the other turn, round the outside of the loop
+        const G1=onCD(a1.r,a1.h,along+R+2.2,n1),G2=onCD(a2.r,a2.h,along+R+2.2,n2);
+        const out=[G1,par(a1.r,a1.h,n1,along+R+1.6).addScaledVector(n1,.6)];
+        for(let i=0;i<=16;i++){const u=a1.h.clone().lerp(a2.h,i/16).normalize();out.push(O.clone().addScaledVector(u,R+1.3));}
+        out.push(par(a2.r,a2.h,n2,along+R+1.6).addScaledVector(n2,.6),G2);
+        const op=sample(new THREE.CatmullRomCurve3(out,false,'centripetal'),.25);op[0].copy(G1);op[op.length-1].copy(G2);ramp(op,'slip'+k);
+      }
+      interchangeStats.cloverleafs++;(interchangeStats.list||(interchangeStats.list=[])).push(['cloverleaf',hb.name]);return;
+    }
+    // trumpet: the stem ends on the through road and splits into a direct ramp and a loop ramp
+    const [T0,T1]=plan.throughs[0],stem=plan.ends[0],road=chainOf(T0).pts;
+    const hS=stem.dir,E0=stem.pt.clone();
+    const sideA=T0.dir.dot(hS)>T1.dir.dot(hS)?T0.dir:T1.dir,sideB=sideA===T0.dir?T1.dir:T0.dir;
+    const nA=side(sideA,hS),nB=side(sideB,hS);
+    const Jd=onRoad(road,sideA,halfW+5.5,nA),Jl=onRoad(road,sideB,halfW+3.5,nB);
+    const K=C.clone().addScaledVector(hS,halfW+2.0);K.y=E0.y;
+    const d1=sample(new THREE.CatmullRomCurve3([E0,K.clone().lerp(E0,.5),C.clone().addScaledVector(hS,halfW+1.0).addScaledVector(sideA,1.2),Jd],false,'centripetal'));d1[0].copy(E0);d1[d1.length-1].copy(Jd);ramp(d1,'direct');
+    const bis=hS.clone().add(sideA).normalize(),R=2.1,O=C.clone().addScaledVector(bis,(halfW+.35+R)/Math.max(Math.sin(Math.acos(THREE.MathUtils.clamp(hS.dot(sideA),-1,1))/2),.35));
+    const ring=[];for(let i=0;i<=24;i++){const a=Math.atan2(bis.z,bis.x)+Math.PI*.75-Math.PI*1.5*i/24;ring.push(new THREE.Vector3(O.x+Math.cos(a)*R,0,O.z+Math.sin(a)*R));}
+    const d2=sample(new THREE.CatmullRomCurve3([E0,K,...ring,C.clone().addScaledVector(sideB,halfW+.6).addScaledVector(hS,halfW+.3),Jl],false,'centripetal'),.2);d2[0].copy(E0);d2[d2.length-1].copy(Jl);ramp(d2,'loop',1.35);
+    interchangeStats.trumpets++;(interchangeStats.list||(interchangeStats.list=[])).push(['trumpet',hb.name]);
   }
   function interchange([lo,la],k=1){
     const g=new THREE.Group(),pts=[];
@@ -3040,15 +3254,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const waterRow=h('div',{class:'gmSubRow'},subBtn('ship',T('Mahanadi cruise','ମହାନଦୀ')),subBtn('tel',T('Tel cruise','ତେଲ୍')),subBtn('dam',T('Hirakud dam','ହୀରାକୁଦ ବନ୍ଧ')));
   const trafficRow=h('div',{class:'gmSubRow'},subBtn('cam:car',T('Follow a car','ଗାଡ଼ି ପଛେ')),subBtn('cam:highway',T('Highway','ରାଜପଥ')),subBtn('cam:driver',T('Driver view','ଚାଳକ')),subBtn('cam:bus',T('Bus','ବସ୍')),subBtn('cam:junction',T('Junction','ଛକ')),subBtn('city',T('Old flow view','ପୁରୁଣା')));
   trafficRow.lastChild.remove();
-  const airPicker=h('select',{'aria-label':T('Aircraft','ଉଡ଼ାଜାହାଜ୍')},
-    ...fleet.map((s,i)=>h('option',{value:String(i),text:s.name})));
-  const airNumber=Number(new URLSearchParams(location.hash.split('?')[1]).get('air'));
-  airIndex=Number.isInteger(airNumber)&&airNumber>=1&&airNumber<=6?airNumber-1:0;
-  airPicker.value=String(airIndex);
-  const paintChip=()=>{airPicker.style.borderLeft='9px solid '+fleet[airIndex].color};
-  airPicker.onchange=()=>{airIndex=Number(airPicker.value);paintChip()};
-  paintChip();
-  railMenu.append(airPicker,corridorRow,waterRow,trafficRow,stops,overhead);stage.append(railMenu);
+  railMenu.append(corridorRow,waterRow,trafficRow,stops,overhead);stage.append(railMenu);
   function trafficCam(mode){
     if(!layers.traffic)layerBox.children[layerDefs.findIndex(d=>d[0]==='traffic')].click();
     selectView('map','traffic');
@@ -3059,9 +3265,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   }
   function selectView(key,shown=key){
     const grp=groupOf(shown);
-    airPicker.hidden=key!=='air';
-    railMenu.hidden=!(key==='air'||railViews.includes(key)||grp==='ship'||grp==='traffic');
-    corridorRow.hidden=grp!=='rail';waterRow.hidden=grp!=='ship';trafficRow.hidden=grp!=='traffic';overhead.hidden=grp==='ship'||grp==='traffic'||key==='air';
+    railMenu.hidden=!(railViews.includes(key)||grp==='ship'||grp==='traffic');
+    corridorRow.hidden=grp!=='rail';waterRow.hidden=grp!=='ship';trafficRow.hidden=grp!=='traffic';overhead.hidden=grp==='ship'||grp==='traffic';
     railMenu.querySelectorAll('[data-sub]').forEach(b=>{if(!b.dataset.sub.startsWith('cam:'))b.setAttribute('aria-pressed',String(b.dataset.sub===key));});
     stops.hidden=key!=='rail'&&key!=='west';
     if(!stops.hidden){
@@ -3116,7 +3321,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const dam=sites.find(p=>p.model==='hirakud');
     const target=active==='dam'&&dam?new THREE.Vector3(lonToX(dam.lon),.19*ex,latToZ(dam.lat)):
       active==='tel'?cruises.find(c=>c.tel)?.ship.position:active==='city'&&city?new THREE.Vector3(lonToX(city[0]),yAt(...city)+1.8,latToZ(city[1])):
-      active==='air'?flights[airIndex]?.plane.position:railViews.includes(active)?railCenter:cruises[0]?.ship.position;
+      active==='air'?flights[0]?.plane.position:railViews.includes(active)?railCenter:cruises[0]?.ship.position;
     if(!target){flyHome();return;}
     let offset={city:[-25,23,30],air:[-13,12,19],ship:[-11,10,10],tel:[-10,9,12],dam:[14,15,22]}[active];
     if(railViews.includes(active)){
@@ -3128,17 +3333,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       offset=top?[-.0046*nearHub,25+15*nearHub,.01]:[(-railAxis.z*10-railAxis.x*4)*scale,7.6*scale,(railAxis.x*10-railAxis.z*4)*scale];
     }
     controls.target.copy(target);
-    const zoom=active==='air'?Math.max(.14,flights[airIndex].plane.scale.x):1;
-    if(active==='air'){
-      const plane=flights[airIndex].plane,heading=plane.getWorldDirection(new THREE.Vector3());
-      const dir=plane.userData.chase??=heading.clone();
-      const elapsed=Math.max(0,simTime-(plane.userData.chaseTime??simTime));
-      dir.lerp(heading,1-Math.exp(-elapsed*4)).normalize();
-      plane.userData.chaseTime=simTime;
-      const length=plane.userData.length;
-      offset=[-1.92*dir.x+1.5*dir.z,1.03,-1.92*dir.z-1.5*dir.x].map(c=>c*length);
-      controls.target.y+=length*zoom*.14;
-    }
+    const zoom=active==='air'?clamp(flights[0].plane.scale.x,.36,1):1;
     camera.position.set(...offset).multiplyScalar(zoom*(camera.aspect<1?1.3:1)).add(target);
     camera.position.y=Math.max(camera.position.y,heightAt(camera.position.x,camera.position.z)+3);
     camera.lookAt(target);
