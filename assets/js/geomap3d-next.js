@@ -855,22 +855,57 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const hubLegs=[];
     const edgePt=(a,b,hb)=>{let lo=0,hi=1;for(let k=0;k<24;k++){const m=(lo+hi)/2,x=a.x+(b.x-a.x)*m,z=a.z+(b.z-a.z)*m;if(Math.hypot(x-hb.c.x,z-hb.c.y)<hb.r)hi=m;else lo=m;}
       const x=a.x+(b.x-a.x)*lo,z=a.z+(b.z-a.z)*lo;return new THREE.Vector3(x,deckHeight(x,z,2.46),z);};
+    // 1. cut each expressway at the hub circles, remembering which arm meets which hub
+    const gridPieces=[];
     EXP.forEach(([name, stops]) => {
       const ll = stops.map(nodeLL).filter(Boolean); if (ll.length < 2) return;
-      const full=deckPath(ll,2.46),pieces=[];let cur=[],startHub=null;
+      const full=deckPath(ll,2.46);let cur=[],startHub=null;
+      const close=(endHub)=>{if(cur.length>1){const pc={name,stops,pts:cur,links:{}};gridPieces.push(pc);
+          if(endHub)hubLegs.push({hb:endHub,name,pt:cur.at(-1),piece:pc,end:'b'});if(startHub)hubLegs.push({hb:startHub,name,pt:cur[0],piece:pc,end:'a'});}
+        cur=[];startHub=null;};
       for(let i=0;i<full.length;i++){const p=full[i],hb=hubAt(p);
         if(!hb){if(!cur.length&&i){const hp=hubAt(full[i-1]);if(hp){cur.push(edgePt(p,full[i-1],hp));startHub=hp;}}cur.push(p);}
-        else if(cur.length){cur.push(edgePt(full[i-1],p,hb));if(cur.length>1){pieces.push(cur);hubLegs.push({hb,name,pt:cur.at(-1),next:cur.at(-2)});if(startHub)hubLegs.push({hb:startHub,name,pt:cur[0],next:cur[1]});}cur=[];startHub=null;}}
-      if(cur.length>1){pieces.push(cur);if(startHub)hubLegs.push({hb:startHub,name,pt:cur[0],next:cur[1]});}
-      pieces.forEach((pts,k)=>{
-        gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + name)));
-        gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
-        gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
-        roadPaths.push({ id: 'grid-' + name + (k?'~'+k:''), name: name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway', towns: stops.slice(), median: .46, grp: gE });
-        gardenJob(roadPaths.at(-1));
-      });
+        else if(cur.length){cur.push(edgePt(full[i-1],p,hb));close(hb);}}
+      close(null);
     });
-    for(const hb of hubsX){if(systemInterchange(gE,hb,hubLegs.filter(l=>l.hb===hb)))continue;const {g,pts}=interchange(hb.ll,hb.r/3.05);gE.add(g);
+    // 2. plan each hub: which arms are joined straight through, and which road flies over
+    const hubPlans=[];
+    for(const hb of hubsX){const plan=planHub(hb,hubLegs.filter(l=>l.hb===hb));if(plan)hubPlans.push(plan);else hb.roundabout=true;}
+    // 3. join the arms into continuous roads, one deck and one median each, and lift the flyovers
+    const chains=[],seen=new Set();
+    const other=(pc,end)=>pc.links[end];
+    for(const start of gridPieces){
+      if(seen.has(start))continue;
+      // walk back to one end of the chain
+      let pc=start,end='a',guard=0;
+      while(other(pc,end)&&guard++<50){const L=other(pc,end);if(L.piece===start)break;pc=L.piece;end=L.end==='a'?'b':'a';}
+      // now walk forward from pc, entering at `end`
+      const pts=[],names=[];let cur=pc,inEnd=end;guard=0;
+      while(cur&&!seen.has(cur)&&guard++<50){seen.add(cur);names.push(cur);
+        const seg=inEnd==='a'?cur.pts:cur.pts.slice().reverse();pts.push(...(pts.length?seg.slice(1):seg));
+        const outEnd=inEnd==='a'?'b':'a',L=cur.links[outEnd];if(!L)break;
+        const conn=L.conn.from===cur?L.conn.pts:L.conn.pts.slice().reverse();pts.push(...conn.slice(1,-1));
+        cur=L.piece;inEnd=L.end;}
+      chains.push({name:start.name,stops:start.stops,pts});
+    }
+    for(const plan of hubPlans)if(plan.lift){const C=plan.C;
+      const ch=chains.find(c=>c.pts.includes(plan.liftRef));if(!ch)continue;
+      for(const p of ch.pts){const d=Math.hypot(p.x-C.x,p.z-C.z);if(d<8)p.y+=plan.lift*Math.cos(Math.PI/2*d/8)**2;}}
+    const chainK=new Map();
+    for(const ch of chains){
+      const k=chainK.get(ch.name)||0;chainK.set(ch.name,k+1);
+      const pts=ch.pts;
+      gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + ch.name)));
+      gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
+      gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
+      occupied.push({points:pts,radius:1.6});
+      roadPaths.push({ id: 'grid-' + ch.name + (k?'~'+k:''), name: ch.name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway', towns: ch.stops.slice(), median: .46, grp: gE });
+      gardenJob(roadPaths.at(-1));
+      ch.rp=roadPaths.at(-1);
+    }
+    // 4. ramps, built on the finished roads
+    for(const plan of hubPlans)buildHubRamps(gE,plan,chains);
+    for(const hb of hubsX){if(!hb.roundabout)continue;const {g,pts}=interchange(hb.ll,hb.r/3.05);gE.add(g);
       roadPaths.push({id:'ring-'+hb.name,name:(hb.name==='Hirakhand City'?'Hirakhand Central':hb.name)+' roundabout',pts,width:1.3,lanes:2,limit:1.2,cls:'ramp',closed:true});interchangeStats.roundabouts++;}
     // bullet train: concrete viaduct with twin tracks, pylons and a moving train
     const gT = G('rail');
@@ -2437,34 +2472,40 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
    *  - one expressway simply passing through: the two halves are joined.
    * Anything else keeps the roundabout. The arms of the expressways stay exactly where they were;
    * only the junction inside the hub circle changes. */
-  function systemInterchange(gE,hb,legs){
-    if(!legs.length)return false;
-    const C=new THREE.Vector3(hb.c.x,0,hb.c.y),halfW=ROAD_W/2,LIFT=1.05;
-    const dirOf=l=>new THREE.Vector3(l.pt.x-C.x,0,l.pt.z-C.z).normalize();
-    legs.forEach(l=>{l.dir=dirOf(l);});
-    // pair the arms of the same expressway; otherwise pair the two most opposed arms
+  function planHub(hb,legs){
+    if(!legs.length)return null;
+    const C=new THREE.Vector3(hb.c.x,0,hb.c.y);
+    legs.forEach(l=>{l.dir=new THREE.Vector3(l.pt.x-C.x,0,l.pt.z-C.z).normalize();});
     const byName=new Map();legs.forEach(l=>{if(!byName.has(l.name))byName.set(l.name,[]);byName.get(l.name).push(l);});
     const throughs=[],ends=[];
     for(const [,ls] of byName){if(ls.length===2)throughs.push(ls);else ends.push(...ls);}
     if(ends.length>=2){let best=null;for(let i=0;i<ends.length;i++)for(let j=i+1;j<ends.length;j++){const d=ends[i].dir.dot(ends[j].dir);if(!best||d<best.d)best={d,i,j};}
       if(best.d<-.5){throughs.push([ends[best.i],ends[best.j]]);ends.splice(best.j,1);ends.splice(best.i,1);}}
     const kind=throughs.length===2&&!ends.length?'clover':throughs.length===1&&ends.length===1?'trumpet':throughs.length===1&&!ends.length?'through':null;
-    if(!kind){(interchangeStats.list||(interchangeStats.list=[])).push(['kept',hb.name,legs.map(l=>l.name+'@'+Math.round(Math.atan2(l.dir.z,l.dir.x)*57.3))]);return false;}
-    const at=(p,y)=>new THREE.Vector3(p.x,y,p.z);
-    const base=(x,z)=>deckHeight(x,z,2.46);
-    const sample=(curve,step=.25)=>{const n=Math.max(8,Math.ceil(curve.getLength()/step));return curve.getSpacedPoints(n);};
-    // a through road across the hub, lifted by `lift` at the centre for a flyover
-    function joinRoad(a,b,lift,name){
-      const A=a.pt,B=b.pt,mid=C.clone();
-      const curve=new THREE.QuadraticBezierCurve3(at(A,0),at(mid,0).lerp(at(A.clone().add(B).multiplyScalar(.5),0),.35),at(B,0));
-      const pts=sample(curve);pts.forEach((p,i)=>{const t=i/(pts.length-1);p.y=THREE.MathUtils.lerp(A.y,B.y,t)+lift*Math.sin(Math.PI*t)**.8;});
-      pts[0].copy(A);pts[pts.length-1].copy(B);
-      gE.add(roadStrip(pts,ROAD_W,roadTex(),9),skirts(pts,ROAD_W,.32,0xc4d1cc),piers(pts,2.2,0xbdb8ad,.21));
-      occupied.push({points:pts,radius:1.6});
-      roadPaths.push({id:'hub-'+hb.name+'-'+name,name:name+' expressway',pts,width:ROAD_W,lanes:6,limit:3.0,cls:'xway',median:.46,grp:gE});gardenJob(roadPaths.at(-1));
-      return pts;
+    if(!kind){(interchangeStats.list||(interchangeStats.list=[])).push(['kept',hb.name,legs.map(l=>l.name)]);return null;}
+    // join each through pair with a smooth connector across the hub
+    for(const [l1,l2] of throughs){
+      const A=l1.pt,B=l2.pt,a1=l1.piece.pts,b1=l2.piece.pts;
+      const ta=(l1.end==='b'?A.clone().sub(a1.at(-2)):A.clone().sub(a1[1]).negate()).setY(0).normalize(); // heading into the hub
+      const tb=(l2.end==='b'?B.clone().sub(b1.at(-2)):B.clone().sub(b1[1]).negate()).setY(0).normalize();
+      const span=A.distanceTo(B);
+      const curve=new THREE.CubicBezierCurve3(A.clone(),A.clone().addScaledVector(ta,span*.38),B.clone().addScaledVector(tb,span*.38),B.clone());
+      const n=Math.max(8,Math.ceil(curve.getLength()/.25)),pts=curve.getSpacedPoints(n);
+      pts.forEach((p,i)=>{p.y=THREE.MathUtils.lerp(A.y,B.y,i/n);});pts[0]=A;pts[pts.length-1]=B;
+      const conn={from:l1.piece,pts};
+      l1.piece.links[l1.end]={piece:l2.piece,end:l2.end,conn};l2.piece.links[l2.end]={piece:l1.piece,end:l1.end,conn};
     }
-    function heightOn(road,p){let best=null;for(const q of road){const d=(q.x-p.x)**2+(q.z-p.z)**2;if(!best||d<best.d)best={d,y:q.y};}return best?best.y:base(p.x,p.z);}
+    const plan={hb,C,kind,throughs,ends};
+    if(kind==='clover'){plan.lift=1.35;plan.liftRef=throughs[1][0].pt;}
+    if(kind==='through')interchangeStats.throughs++;
+    return plan;
+  }
+  function buildHubRamps(gE,plan,chains){
+    const {hb,C,kind}=plan,halfW=ROAD_W/2;
+    if(kind==='through')return;
+    const chainOf=l=>chains.find(c=>c.pts.includes(l.pt));
+    const sample=(curve,step=.25)=>{const n=Math.max(8,Math.ceil(curve.getLength()/step));return curve.getSpacedPoints(n);};
+    function heightOn(road,p){let best=null;for(const q of road){const d=(q.x-p.x)**2+(q.z-p.z)**2;if(!best||d<best.d)best={d,y:q.y};}return best?best.y:deckHeight(p.x,p.z,2.46);}
     function ramp(pts,id,hump=0){
       const y0=pts[0].y,y1=pts.at(-1).y;
       pts.forEach((p,i)=>{const t=i/(pts.length-1);p.y=THREE.MathUtils.lerp(y0,y1,t)+hump*Math.sin(Math.PI*t);});
@@ -2473,58 +2514,49 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       roadPaths.push({id:'hub-'+hb.name+'-'+id,name:(hb.name==='Hirakhand City'?'Hirakhand Central':hb.name)+' interchange ramp',pts,width:.55,lanes:2,limit:1.3,cls:'ramp'});
     }
     const side=(h,toward)=>{const n=new THREE.Vector3(-h.z,0,h.x);return n.dot(toward)>=0?n:n.negate();};
-    // a point on the carriageway of `road` at distance d from the centre along axis h, on side n
     const onRoad=(road,h,d,n)=>{const p=C.clone().addScaledVector(h,d).addScaledVector(n,halfW*.55);p.y=heightOn(road,p);return p;};
-    if(kind==='through'){joinRoad(throughs[0][0],throughs[0][1],0,throughs[0][0].name);interchangeStats.throughs++;return true;}
+    const par=(road,h,n,d)=>{const p=C.clone().addScaledVector(h,d).addScaledVector(n,halfW+.35);p.y=heightOn(road,p);return p;};
+    const rot=(v,a)=>new THREE.Vector3(v.x*Math.cos(a)-v.z*Math.sin(a),0,v.x*Math.sin(a)+v.z*Math.cos(a));
     if(kind==='clover'){
-      const [P,Q]=throughs,roadA=joinRoad(P[0],P[1],0,P[0].name),roadB=joinRoad(Q[0],Q[1],LIFT,Q[0].name);
-      const axes=[{h:P[0].dir,r:roadA},{h:P[1].dir,r:roadA},{h:Q[0].dir,r:roadB},{h:Q[1].dir,r:roadB}];
+      const [P,Q]=plan.throughs,rA=chainOf(P[0]).pts,rB=chainOf(Q[0]).pts;
+      const axes=[{h:P[0].dir,r:rA},{h:P[1].dir,r:rA},{h:Q[0].dir,r:rB},{h:Q[1].dir,r:rB}];
       axes.forEach(a=>a.ang=Math.atan2(a.h.z,a.h.x));axes.sort((a,b)=>a.ang-b.ang);
-      // Loop radius about the width of the road, as on real cloverleafs (a loop of 50-60 m beside a
-      // six-lane road of about 45 m).
       const R=2.3,gap=.35;
-      const rot=(v,a)=>new THREE.Vector3(v.x*Math.cos(a)-v.z*Math.sin(a),0,v.x*Math.sin(a)+v.z*Math.cos(a));
       for(let k=0;k<4;k++){
         const a1=axes[k],a2=axes[(k+1)%4];if(a1.r===a2.r)continue;
         const bis=a1.h.clone().add(a2.h);if(bis.lengthSq()<1e-6)continue;bis.normalize();
         const th=Math.acos(THREE.MathUtils.clamp(a1.h.dot(a2.h),-1,1))/2,dist=(halfW+gap+R)/Math.max(Math.sin(th),.35),along=dist*Math.cos(th);
         const O=C.clone().addScaledVector(bis,dist),n1=side(a1.h,bis),n2=side(a2.h,bis);
-        // Loop ramp (270°): leaves road 1 heading away from the centre, runs beside it, turns round
-        // the far side of O and comes back beside road 2 heading into the centre, then merges.
-        const r0=n1.clone().negate();const sgn=rot(r0,Math.PI/2).dot(a1.h)>0?1:-1;
-        const tgt=n2.clone().negate();let sw=Math.atan2(tgt.z,tgt.x)-Math.atan2(r0.z,r0.x);
-        // rot() turns by +a from x towards z; sweep in the sgn sense, always the long way round
-        sw=((sw*sgn)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
-        const arc=[];for(let i=0;i<=36;i++)arc.push(O.clone().add(rot(r0,sgn*sw*i/36).multiplyScalar(R)));
-        const par=(h,n,d)=>C.clone().addScaledVector(h,d).addScaledVector(n,halfW+gap);
-        const D1=onRoad(a1.r,a1.h,Math.max(halfW+.9,along-2.6),n1),D2=onRoad(a2.r,a2.h,Math.max(halfW+.9,along-2.6),n2);
-        const loop=[D1,par(a1.h,n1,along-1.2),...arc,par(a2.h,n2,along-1.2),D2];
-        const lp=sample(new THREE.CatmullRomCurve3(loop,false,'centripetal'),.25);lp[0].copy(D1);lp[lp.length-1].copy(D2);ramp(lp,'loop'+k);
-        // Outer slip ramp for the other turn: beside road 1 further out, round the outside of the loop
-        // and back beside road 2.
-        const G1=onRoad(a1.r,a1.h,along+R+4.2,n1),G2=onRoad(a2.r,a2.h,along+R+4.2,n2);
-        const out=[G1,par(a1.h,n1,along+R+2.6)];
+        // loop ramp: leaves road 1 outside the crossing, runs beside it, turns 270° round O and
+        // comes back beside road 2 into its carriageway
+        const r0=n1.clone().negate(),sgn=rot(r0,Math.PI/2).dot(a1.h)>0?1:-1,tgt=n2.clone().negate();
+        let sw=Math.atan2(tgt.z,tgt.x)-Math.atan2(r0.z,r0.x);sw=((sw*sgn)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+        const arc=[];for(let i=0;i<=36;i++){const q=O.clone().add(rot(r0,sgn*sw*i/36).multiplyScalar(R));arc.push(q);}
+        const d0=Math.max(halfW*2+.9,along-2.2);
+        const D1=onRoad(a1.r,a1.h,d0,n1),D2=onRoad(a2.r,a2.h,d0,n2);
+        const lp=sample(new THREE.CatmullRomCurve3([D1,par(a1.r,a1.h,n1,(d0+along)/2),...arc,par(a2.r,a2.h,n2,(d0+along)/2),D2],false,'centripetal'),.25);
+        lp[0].copy(D1);lp[lp.length-1].copy(D2);ramp(lp,'loop'+k);
+        // outer slip ramp for the other turn, round the outside of the loop
+        const G1=onRoad(a1.r,a1.h,along+R+4.4,n1),G2=onRoad(a2.r,a2.h,along+R+4.4,n2);
+        const out=[G1,par(a1.r,a1.h,n1,along+R+2.8)];
         for(let i=0;i<=16;i++){const u=a1.h.clone().lerp(a2.h,i/16).normalize();out.push(O.clone().addScaledVector(u,R+1.3));}
-        out.push(par(a2.h,n2,along+R+2.6),G2);
+        out.push(par(a2.r,a2.h,n2,along+R+2.8),G2);
         const op=sample(new THREE.CatmullRomCurve3(out,false,'centripetal'),.25);op[0].copy(G1);op[op.length-1].copy(G2);ramp(op,'slip'+k);
       }
-      interchangeStats.cloverleafs++;(interchangeStats.list||(interchangeStats.list=[])).push(['cloverleaf',hb.name]);return true;
+      interchangeStats.cloverleafs++;(interchangeStats.list||(interchangeStats.list=[])).push(['cloverleaf',hb.name]);return;
     }
-    // trumpet: a through road and a stem that ends on it
-    const [T0,T1]=throughs[0],stem=ends[0],road=joinRoad(T0,T1,0,T0.name);
+    // trumpet: the stem ends on the through road and splits into a direct ramp and a loop ramp
+    const [T0,T1]=plan.throughs[0],stem=plan.ends[0],road=chainOf(T0).pts;
     const hS=stem.dir,E0=stem.pt.clone();
-    // the stem is extended towards the road, then splits
     const sideA=T0.dir.dot(hS)>T1.dir.dot(hS)?T0.dir:T1.dir,sideB=sideA===T0.dir?T1.dir:T0.dir;
     const nA=side(sideA,hS),nB=side(sideB,hS);
     const Jd=onRoad(road,sideA,halfW+5.5,nA),Jl=onRoad(road,sideB,halfW+3.5,nB);
     const K=C.clone().addScaledVector(hS,halfW+2.0);K.y=E0.y;
-    // direct ramp: a smooth curve from the stem into the road
     const d1=sample(new THREE.CatmullRomCurve3([E0,K.clone().lerp(E0,.5),C.clone().addScaledVector(hS,halfW+1.0).addScaledVector(sideA,1.2),Jd],false,'centripetal'));d1[0].copy(E0);d1[d1.length-1].copy(Jd);ramp(d1,'direct');
-    // loop ramp: swings out over the direct ramp and turns 270° into the road the other way
     const bis=hS.clone().add(sideA).normalize(),R=2.1,O=C.clone().addScaledVector(bis,(halfW+.35+R)/Math.max(Math.sin(Math.acos(THREE.MathUtils.clamp(hS.dot(sideA),-1,1))/2),.35));
     const ring=[];for(let i=0;i<=24;i++){const a=Math.atan2(bis.z,bis.x)+Math.PI*.75-Math.PI*1.5*i/24;ring.push(new THREE.Vector3(O.x+Math.cos(a)*R,0,O.z+Math.sin(a)*R));}
-    const d2=sample(new THREE.CatmullRomCurve3([E0,K,...ring,C.clone().addScaledVector(sideB,halfW+.6).addScaledVector(hS,halfW+.3),Jl],false,'centripetal'),.2);d2[0].copy(E0);d2[d2.length-1].copy(Jl);ramp(d2,'loop',LIFT);
-    interchangeStats.trumpets++;(interchangeStats.list||(interchangeStats.list=[])).push(['trumpet',hb.name]);return true;
+    const d2=sample(new THREE.CatmullRomCurve3([E0,K,...ring,C.clone().addScaledVector(sideB,halfW+.6).addScaledVector(hS,halfW+.3),Jl],false,'centripetal'),.2);d2[0].copy(E0);d2[d2.length-1].copy(Jl);ramp(d2,'loop',1.35);
+    interchangeStats.trumpets++;(interchangeStats.list||(interchangeStats.list=[])).push(['trumpet',hb.name]);
   }
   function interchange([lo,la],k=1){
     const g=new THREE.Group(),pts=[];
