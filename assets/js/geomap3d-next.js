@@ -2475,26 +2475,33 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const [P,Q]=throughs,roadA=joinRoad(P[0],P[1],0,P[0].name),roadB=joinRoad(Q[0],Q[1],LIFT,Q[0].name);
       const axes=[{h:P[0].dir,r:roadA},{h:P[1].dir,r:roadA},{h:Q[0].dir,r:roadB},{h:Q[1].dir,r:roadB}];
       axes.forEach(a=>a.ang=Math.atan2(a.h.z,a.h.x));axes.sort((a,b)=>a.ang-b.ang);
-      const R=.95,gap=.2;
+      // Loop radius about the width of the road, as on real cloverleafs (a loop of 50-60 m beside a
+      // six-lane road of about 45 m).
+      const R=2.3,gap=.35;
+      const rot=(v,a)=>new THREE.Vector3(v.x*Math.cos(a)-v.z*Math.sin(a),0,v.x*Math.sin(a)+v.z*Math.cos(a));
       for(let k=0;k<4;k++){
         const a1=axes[k],a2=axes[(k+1)%4];if(a1.r===a2.r)continue;
         const bis=a1.h.clone().add(a2.h);if(bis.lengthSq()<1e-6)continue;bis.normalize();
-        const th=Math.acos(THREE.MathUtils.clamp(a1.h.dot(a2.h),-1,1))/2,dist=(halfW+R+gap)/Math.max(Math.sin(th),.3),along=dist*Math.cos(th);
+        const th=Math.acos(THREE.MathUtils.clamp(a1.h.dot(a2.h),-1,1))/2,dist=(halfW+gap+R)/Math.max(Math.sin(th),.35),along=dist*Math.cos(th);
         const O=C.clone().addScaledVector(bis,dist),n1=side(a1.h,bis),n2=side(a2.h,bis);
-        // loop ramp: leaves one road, turns 270° round O away from the centre, joins the other
-        const S=onRoad(a1.r,a1.h,along+R*1.35,n1),E=onRoad(a2.r,a2.h,along+R*1.35,n2);
-        const t1=Math.atan2(-n1.z,-n1.x),t2=Math.atan2(-n2.z,-n2.x),tb=Math.atan2(bis.z,bis.x);
-        let span=t2-t1;while(span<=0)span+=Math.PI*2;          // counter-clockwise from t1 to t2
-        const mid=t1+span/2;let cw=Math.cos(mid-tb)<0;            // the long arc must pass the far side
-        if(cw)span=span-Math.PI*2;
-        const loop=[S];
-        for(let i=0;i<=28;i++){const a=t1+span*i/28;loop.push(new THREE.Vector3(O.x+Math.cos(a)*R,0,O.z+Math.sin(a)*R));}
-        loop.push(E);
-        const lp=sample(new THREE.CatmullRomCurve3(loop,false,'centripetal'),.2);lp[0].copy(S);lp[lp.length-1].copy(E);ramp(lp,'loop'+k);
-        // outer slip ramp round the outside of the loop
-        const G1=onRoad(a1.r,a1.h,along+R+2.4,n1),G2=onRoad(a2.r,a2.h,along+R+2.4,n2),M=C.clone().addScaledVector(bis,dist+R+.9);
-        const op=sample(new THREE.CatmullRomCurve3([G1,C.clone().addScaledVector(a1.h,along+R+1.2).addScaledVector(n1,halfW+.9),M,C.clone().addScaledVector(a2.h,along+R+1.2).addScaledVector(n2,halfW+.9),G2],false,'centripetal'),.25);
-        op[0].copy(G1);op[op.length-1].copy(G2);ramp(op,'slip'+k);
+        // Loop ramp (270°): leaves road 1 heading away from the centre, runs beside it, turns round
+        // the far side of O and comes back beside road 2 heading into the centre, then merges.
+        const r0=n1.clone().negate();const sgn=rot(r0,Math.PI/2).dot(a1.h)>0?1:-1;
+        const tgt=n2.clone().negate();let sw=Math.atan2(tgt.z,tgt.x)-Math.atan2(r0.z,r0.x);
+        // rot() turns by +a from x towards z; sweep in the sgn sense, always the long way round
+        sw=((sw*sgn)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+        const arc=[];for(let i=0;i<=36;i++)arc.push(O.clone().add(rot(r0,sgn*sw*i/36).multiplyScalar(R)));
+        const par=(h,n,d)=>C.clone().addScaledVector(h,d).addScaledVector(n,halfW+gap);
+        const D1=onRoad(a1.r,a1.h,Math.max(halfW+.9,along-2.6),n1),D2=onRoad(a2.r,a2.h,Math.max(halfW+.9,along-2.6),n2);
+        const loop=[D1,par(a1.h,n1,along-1.2),...arc,par(a2.h,n2,along-1.2),D2];
+        const lp=sample(new THREE.CatmullRomCurve3(loop,false,'centripetal'),.25);lp[0].copy(D1);lp[lp.length-1].copy(D2);ramp(lp,'loop'+k);
+        // Outer slip ramp for the other turn: beside road 1 further out, round the outside of the loop
+        // and back beside road 2.
+        const G1=onRoad(a1.r,a1.h,along+R+4.2,n1),G2=onRoad(a2.r,a2.h,along+R+4.2,n2);
+        const out=[G1,par(a1.h,n1,along+R+2.6)];
+        for(let i=0;i<=16;i++){const u=a1.h.clone().lerp(a2.h,i/16).normalize();out.push(O.clone().addScaledVector(u,R+1.3));}
+        out.push(par(a2.h,n2,along+R+2.6),G2);
+        const op=sample(new THREE.CatmullRomCurve3(out,false,'centripetal'),.25);op[0].copy(G1);op[op.length-1].copy(G2);ramp(op,'slip'+k);
       }
       interchangeStats.cloverleafs++;(interchangeStats.list||(interchangeStats.list=[])).push(['cloverleaf',hb.name]);return true;
     }
@@ -2504,12 +2511,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     // the stem is extended towards the road, then splits
     const sideA=T0.dir.dot(hS)>T1.dir.dot(hS)?T0.dir:T1.dir,sideB=sideA===T0.dir?T1.dir:T0.dir;
     const nA=side(sideA,hS),nB=side(sideB,hS);
-    const Jd=onRoad(road,sideA,halfW+2.2,nA),Jl=onRoad(road,sideB,halfW+1.2,nB);
+    const Jd=onRoad(road,sideA,halfW+5.5,nA),Jl=onRoad(road,sideB,halfW+3.5,nB);
     const K=C.clone().addScaledVector(hS,halfW+2.0);K.y=E0.y;
     // direct ramp: a smooth curve from the stem into the road
     const d1=sample(new THREE.CatmullRomCurve3([E0,K.clone().lerp(E0,.5),C.clone().addScaledVector(hS,halfW+1.0).addScaledVector(sideA,1.2),Jd],false,'centripetal'));d1[0].copy(E0);d1[d1.length-1].copy(Jd);ramp(d1,'direct');
     // loop ramp: swings out over the direct ramp and turns 270° into the road the other way
-    const bis=hS.clone().add(sideA).normalize(),O=C.clone().addScaledVector(bis,halfW+2.4),R=.95;
+    const bis=hS.clone().add(sideA).normalize(),R=2.1,O=C.clone().addScaledVector(bis,(halfW+.35+R)/Math.max(Math.sin(Math.acos(THREE.MathUtils.clamp(hS.dot(sideA),-1,1))/2),.35));
     const ring=[];for(let i=0;i<=24;i++){const a=Math.atan2(bis.z,bis.x)+Math.PI*.75-Math.PI*1.5*i/24;ring.push(new THREE.Vector3(O.x+Math.cos(a)*R,0,O.z+Math.sin(a)*R));}
     const d2=sample(new THREE.CatmullRomCurve3([E0,K,...ring,C.clone().addScaledVector(sideB,halfW+.6).addScaledVector(hS,halfW+.3),Jl],false,'centripetal'),.2);d2[0].copy(E0);d2[d2.length-1].copy(Jl);ramp(d2,'loop',LIFT);
     interchangeStats.trumpets++;(interchangeStats.list||(interchangeStats.list=[])).push(['trumpet',hb.name]);return true;
