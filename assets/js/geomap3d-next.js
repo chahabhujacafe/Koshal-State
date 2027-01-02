@@ -3281,6 +3281,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function placeLabels() {
     const w = canvas.clientWidth, hgt = canvas.clientHeight, camDist = camera.position.distanceTo(controls.target);
     labels.classList.toggle('gmFar', camDist > 470); labels.classList.toggle('gmNear', camDist < 230);
+    // the district and state border ribbons are drawn wide to read from far away; close to the
+    // ground they look like paper strips lying on the fields, so they fade out there
+    if (groups.districts) groups.districts.visible = !!layers.districts && camDist > 45;
     const compact=!stage.classList.contains('gmExpanded');
     for (const it of labelItems) {
       if(compact&&!it.el.matches('.gmCap,.gmLabPlace,.gmCampus')&&
