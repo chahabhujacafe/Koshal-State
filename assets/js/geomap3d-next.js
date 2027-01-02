@@ -2433,7 +2433,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         const halfRoad=rp.width/2;
         for(const [p,yaw] of lamps){for(const sx of [-1,1]){
           o.position.set(p.x,p.y,p.z);o.rotation.set(0,yaw,0);o.scale.set(1,1,1);o.translateX(sx*.24);o.translateY(.593);o.updateMatrix();heads.setMatrixAt(hi,o.matrix);
-          o.position.set(p.x,p.y,p.z);o.translateX(sx*(w/2+(halfRoad-w/2)*.5));o.translateY(.014);o.scale.set(halfRoad*.9,1,.75);o.updateMatrix();pools.setMatrixAt(hi,o.matrix);hi++;}}
+          o.position.set(p.x,p.y,p.z);o.translateX(sx*(w/2+(halfRoad-w/2)*.5));o.translateY(.014);o.scale.set((halfRoad-w/2)*.6,1,.42);o.updateMatrix();pools.setMatrixAt(hi,o.matrix);hi++;}}
         pools.visible=(()=>{try{return DAY[dayKey].night;}catch(e){return false;}})();if(_medLamp&&pools.visible)_medLamp.emissiveIntensity=2.4;pools.renderOrder=3;poolMeshes.push(pools);g.add(heads,pools);
       }
       if(rp.cls==='xway'){ // overhead sign gantries across both carriageways, about every 14 km
@@ -2456,7 +2456,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   function poolMat(){
     if(_poolMat)return _poolMat;
     const tex=canvasTex('lampPool',128,128,g=>{const gr=g.createRadialGradient(64,64,0,64,64,64);gr.addColorStop(0,'rgba(255,214,150,.85)');gr.addColorStop(.45,'rgba(255,196,120,.35)');gr.addColorStop(1,'rgba(255,180,100,0)');g.fillStyle=gr;g.fillRect(0,0,128,128);},false);
-    _poolMat=new THREE.MeshBasicMaterial({map:tex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:.55,polygonOffset:true,polygonOffsetFactor:-2});
+    _poolMat=new THREE.MeshBasicMaterial({map:tex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:.34,polygonOffset:true,polygonOffsetFactor:-2});
     _poolMat.userData.glow=true;return _poolMat;
   }
   function gantryMat(){return _gantryMat||(_gantryMat=new THREE.MeshStandardMaterial({color:0x8e969c,metalness:.6,roughness:.4}));}
@@ -3603,7 +3603,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     if(trafficSim)trafficSim.setNight(d.night);
     if(streetLampMat)streetLampMat.emissiveIntensity=d.night?2.2:0;
     if(_medLamp)_medLamp.emissiveIntensity=d.night?2.4:0;
-    if(_poolMat)_poolMat.opacity=k==='night'?.75:.55;
+    if(_poolMat)_poolMat.opacity=k==='night'?.5:.34;
     for(const pm of poolMeshes)pm.visible=d.night;
     for(const bm of _boards.values())bm.emissiveIntensity=d.night?.55:.12;
     settingsBox.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===k)));
