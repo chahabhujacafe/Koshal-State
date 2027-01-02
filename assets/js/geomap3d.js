@@ -901,9 +901,12 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       // now walk forward from pc, entering at `end`
       const pts=[],names=[];let cur=pc,inEnd=end;guard=0;
       while(cur&&!seen.has(cur)&&guard++<50){seen.add(cur);names.push(cur);
-        const seg=inEnd==='a'?cur.pts:cur.pts.slice().reverse();pts.push(...(pts.length?seg.slice(1):seg));
-        const outEnd=inEnd==='a'?'b':'a',L=cur.links[outEnd];if(!L)break;
-        const conn=L.conn.from===cur?L.conn.pts:L.conn.pts.slice().reverse();pts.push(...conn.slice(1,-1));
+        // orient each piece and connector by which of its ends meets the road so far, so the
+        // chain never doubles back on itself where a piece meets a connector
+        const near=(arr)=>{if(!pts.length)return arr;const q=pts.at(-1);return q.distanceToSquared(arr[0])<=q.distanceToSquared(arr.at(-1))?arr:arr.slice().reverse();};
+        const seg=pts.length?near(cur.pts):(inEnd==='a'?cur.pts:cur.pts.slice().reverse());pts.push(...(pts.length?seg.slice(1):seg));
+        const outEnd=seg[0]===cur.pts[0]?'b':'a',L=cur.links[outEnd];if(!L)break;
+        const conn=near(L.conn.pts);pts.push(...conn.slice(1,-1));
         cur=L.piece;inEnd=L.end;}
       chains.push({name:start.name,stops:start.stops,pts});
     }
@@ -2596,8 +2599,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     // join each through pair with a smooth connector across the hub
     for(const [l1,l2] of throughs){
       const A=l1.pt,B=l2.pt,a1=l1.piece.pts,b1=l2.piece.pts;
-      const ta=(l1.end==='b'?A.clone().sub(a1.at(-2)):A.clone().sub(a1[1]).negate()).setY(0).normalize(); // heading into the hub
-      const tb=(l2.end==='b'?B.clone().sub(b1.at(-2)):B.clone().sub(b1[1]).negate()).setY(0).normalize();
+      // heading into the hub at each arm's end, measured over the last ~1.5 km of the arm so a
+      // short last segment can't tip it (an 'a' end heads from pts[k] toward pts[0])
+      const head=(arr,end,P)=>{let q=null,dd=0;const seq=end==='b'?arr.slice().reverse():arr;for(let i=1;i<seq.length;i++){q=seq[i];dd=P.distanceTo(q);if(dd>1.5)break;}return P.clone().sub(q).setY(0).normalize();};
+      const ta=head(a1,l1.end,A),tb=head(b1,l2.end,B);
       const span=A.distanceTo(B);
       const curve=new THREE.CubicBezierCurve3(A.clone(),A.clone().addScaledVector(ta,span*.38),B.clone().addScaledVector(tb,span*.38),B.clone());
       const n=Math.max(8,Math.ceil(curve.getLength()/.25)),pts=curve.getSpacedPoints(n);
@@ -2616,7 +2621,22 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const chainOf=l=>chains.find(c=>c.pts.includes(l.pt));
     const sample=(curve,step=.25)=>{const n=Math.max(8,Math.ceil(curve.getLength()/step));return curve.getSpacedPoints(n);};
     function heightOn(road,p){let best=null;for(const q of road){const d=(q.x-p.x)**2+(q.z-p.z)**2;if(!best||d<best.d)best={d,y:q.y};}return best?best.y:deckHeight(p.x,p.z,2.46);}
+    // Drop points that step backwards or sit on top of each other (where an offset line folds
+    // at a tight bend, or a spline overshoots), then resample evenly so the ramp has no kinks.
+    function cleanPath(pts,maxTurn=70,step=.25){
+      const keep=[pts[0]];
+      for(let i=1;i<pts.length;i++){const q=pts[i],a=keep.at(-1),dx=q.x-a.x,dz=q.z-a.z,l=Math.hypot(dx,dz);
+        if(l<step*.4&&i<pts.length-1)continue;
+        if(keep.length>1){const b=keep.at(-2),ex=a.x-b.x,ez=a.z-b.z,le=Math.hypot(ex,ez)||1;
+          if((dx*ex+dz*ez)/(l*le)<Math.cos(maxTurn*Math.PI/180)){if(i===pts.length-1){keep[keep.length-1]=q;}continue;}}
+        keep.push(q);}
+      if(keep.length<3)return pts;
+      const out=sample(new THREE.CatmullRomCurve3(keep,false,'centripetal'),step);
+      out[0].copy(pts[0]);out[out.length-1].copy(pts.at(-1));return out;
+    }
     function ramp(pts,id,hump=0){
+      pts=cleanPath(pts);
+      for(let it=0;it<4;it++){const c=pts.map(q=>q.clone());for(let i=2;i<pts.length-2;i++){pts[i].x=.25*c[i-1].x+.5*c[i].x+.25*c[i+1].x;pts[i].z=.25*c[i-1].z+.5*c[i].z+.25*c[i+1].z;}}
       const y0=pts[0].y,y1=pts.at(-1).y;
       pts.forEach((p,i)=>{const t=i/(pts.length-1);p.y=THREE.MathUtils.lerp(y0,y1,t)+hump*Math.sin(Math.PI*t);});
       gE.add(roadStrip(pts,.55,rampTex(),2),skirts(pts,.55,.2,0xaebdb9),piers(pts,1.7,0xbdb8ad,.11));
@@ -2631,7 +2651,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const [P,Q]=plan.throughs,rA=chainOf(P[0]).pts,rB=chainOf(Q[0]).pts;
       const axes=[{h:P[0].dir,r:rA},{h:P[1].dir,r:rA},{h:Q[0].dir,r:rB},{h:Q[1].dir,r:rB}];
       axes.forEach(a=>a.ang=Math.atan2(a.h.z,a.h.x));axes.sort((a,b)=>a.ang-b.ang);
-      const R=2.3,gap=1.2,CDO=halfW+.55,reach=10.5;
+      const R=2.3,gap=1.2,CDO=halfW+.55,reach=15;
       // Collector-distributor roads, as TxDOT's Roadway Design Manual (section 15-3) asks of
       // cloverleafs: on each side of each road a separate two-lane road beside the main lanes
       // collects and distributes the ramp traffic, so the weaving between loops happens off the
@@ -2643,6 +2663,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         const out=[];for(let i=i0;i<=i1;i++){const a=road[Math.max(0,i-1)],b=road[Math.min(road.length-1,i+1)],nx=-(b.z-a.z),nz=b.x-a.x,nl=Math.hypot(nx,nz)||1;
           const tt=Math.min(i-i0,i1-i)*.25,off=THREE.MathUtils.lerp(halfW*.55,CDO,THREE.MathUtils.smoothstep(tt,0,1.6));
           out.push(new THREE.Vector3(road[i].x+nx/nl*off*sgnSide,road[i].y,road[i].z+nz/nl*off*sgnSide));}
+        {const c=cleanPath(out);out.length=0;out.push(...c);}
         const key=(road===rA?'A':'B')+sgnSide;cd.set(key,{pts:out,road,sgnSide});
         gE.add(roadStrip(out,.55,rampTex(),2),skirts(out,.55,.2,0xaebdb9));
         occupied.push({points:out,radius:.5});
@@ -2653,26 +2674,49 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
           if((q.x-r.x)*n.x+(q.z-r.z)*n.z>0)return c;}return null;};
       const onCD=(road,h,d,n)=>{const c=cdOf(road,n),target=C.clone().addScaledVector(h,d).addScaledVector(n,CDO);if(!c)return onRoad(road,h,d,n);
         let best=null;for(const q of c.pts){const dd=(q.x-target.x)**2+(q.z-target.z)**2;if(!best||dd<best.d)best={d:dd,q};}return best.q.clone();};
-      for(let k=0;k<4;k++){
-        const a1=axes[k],a2=axes[(k+1)%4];if(a1.r===a2.r)continue;
-        const bis=a1.h.clone().add(a2.h);if(bis.lengthSq()<1e-6)continue;bis.normalize();
-        const th=Math.acos(THREE.MathUtils.clamp(a1.h.dot(a2.h),-1,1))/2,dist=(halfW+gap+R)/Math.max(Math.sin(th),.35),along=dist*Math.cos(th);
-        const O=C.clone().addScaledVector(bis,dist),n1=side(a1.h,bis),n2=side(a2.h,bis);
-        // loop ramp: leaves road 1 outside the crossing, runs beside it, turns 270° round O and
-        // comes back beside road 2 into its carriageway
-        const r0=n1.clone().negate(),sgn=rot(r0,Math.PI/2).dot(a1.h)>0?1:-1,tgt=n2.clone().negate();
-        let sw=Math.atan2(tgt.z,tgt.x)-Math.atan2(r0.z,r0.x);sw=((sw*sgn)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
-        const arc=[];for(let i=0;i<=36;i++){const q=O.clone().add(rot(r0,sgn*sw*i/36).multiplyScalar(R));arc.push(q);}
-        const d0=Math.max(halfW*2+.9,along-2.2);
-        const D1=onCD(a1.r,a1.h,d0,n1),D2=onCD(a2.r,a2.h,d0,n2);
-        const lp=sample(new THREE.CatmullRomCurve3([D1,par(a1.r,a1.h,n1,(d0+along)/2),...arc,par(a2.r,a2.h,n2,(d0+along)/2),D2],false,'centripetal'),.25);
-        lp[0].copy(D1);lp[lp.length-1].copy(D2);ramp(lp,'loop'+k);
-        // outer slip ramp for the other turn, round the outside of the loop
-        const G1=onCD(a1.r,a1.h,along+R+2.2,n1),G2=onCD(a2.r,a2.h,along+R+2.2,n2);
-        const out=[G1,par(a1.r,a1.h,n1,along+R+1.6).addScaledVector(n1,.6)];
-        for(let i=0;i<=16;i++){const u=a1.h.clone().lerp(a2.h,i/16).normalize();out.push(O.clone().addScaledVector(u,R+1.3));}
-        out.push(par(a2.r,a2.h,n2,along+R+1.6).addScaledVector(n2,.6),G2);
-        const op=sample(new THREE.CatmullRomCurve3(out,false,'centripetal'),.25);op[0].copy(G1);op[op.length-1].copy(G2);ramp(op,'slip'+k);
+      // Loops and outer ramps built on the real geometry: find where the two roads actually cross,
+      // measure each arm's direction over 2-9 km from the crossing, and fit each loop as a circle
+      // tangent to the two collector roads of its quadrant, so it leaves and rejoins them smoothly.
+      let X=null,iA=0,iB=0;{let bd=1e9;for(let i=0;i<rA.length;i+=2)for(let j=0;j<rB.length;j+=2){const d=(rA[i].x-rB[j].x)**2+(rA[i].z-rB[j].z)**2;if(d<bd){bd=d;iA=i;iB=j;}}
+        X=new THREE.Vector3((rA[iA].x+rB[iB].x)/2,0,(rA[iA].z+rB[iB].z)/2);}
+      const arm=(road,i0,sg)=>{let acc=0,P2=null,P9=null;for(let i=i0+sg;i>=0&&i<road.length;i+=sg){acc+=Math.hypot(road[i].x-road[i-sg].x,road[i].z-road[i-sg].z);if(!P2&&acc>=2)P2=road[i];if(acc>=9){P9=road[i];break;}P9=road[i];}
+        if(!P2||!P9||P2===P9)return null;const d=new THREE.Vector3(P9.x-P2.x,0,P9.z-P2.z).normalize();return {road,sg,dir:d,key:road===rA?'A':'B'};};
+      const arms=[arm(rA,iA,1),arm(rA,iA,-1),arm(rB,iB,1),arm(rB,iB,-1)].filter(Boolean);
+      arms.forEach(a=>a.ang=Math.atan2(a.dir.z,a.dir.x));arms.sort((p,q)=>p.ang-q.ang);
+      const proj=(p,a)=>(p.x-X.x)*a.dir.x+(p.z-X.z)*a.dir.z;
+      const cdFor=(a,toward)=>{const t=a.dir.clone().multiplyScalar(a.sg),nrm=new THREE.Vector3(-t.z,0,t.x);return cd.get(a.key+(nrm.dot(toward)>=0?1:-1));};
+      const fitLine=(c,a)=>{const pts=c.pts.filter(q=>{const u=proj(q,a);return u>=1.5&&u<=6.5;});if(pts.length<4)return null;
+        const p0=pts.reduce((b,q)=>proj(q,a)<proj(b,a)?q:b),p1=pts.reduce((b,q)=>proj(q,a)>proj(b,a)?q:b);
+        return {p:new THREE.Vector3(p0.x,0,p0.z),d:new THREE.Vector3(p1.x-p0.x,0,p1.z-p0.z).normalize()};};
+      const nearestOn=(c,T)=>{let best=null;for(const q of c.pts){const dd=(q.x-T.x)**2+(q.z-T.z)**2;if(!best||dd<best.d)best={d:dd,q};}return best;};
+      const atProj=(c,a,u)=>{let best=null;for(const q of c.pts){const dd=Math.abs(proj(q,a)-u)+.5*Math.abs(((q.x-X.x)*-a.dir.z+(q.z-X.z)*a.dir.x))*0;if(!best||dd<best.d)best={d:dd,q};}return best&&best.d<.5?best.q:null;};
+      for(let k=0;k<arms.length;k++){
+        const a1=arms[k],a2=arms[(k+1)%arms.length];if(a1.road===a2.road)continue;
+        const c1=cdFor(a1,a2.dir),c2=cdFor(a2,a1.dir);if(!c1||!c2)continue;
+        const L1=fitLine(c1,a1),L2=fitLine(c2,a2);if(!L1||!L2)continue;
+        // corner V where the two collector lines meet, then the tangent circle in the quadrant
+        const den=L1.d.x*L2.d.z-L1.d.z*L2.d.x;if(Math.abs(den)<.05)continue;
+        const w0x=L2.p.x-L1.p.x,w0z=L2.p.z-L1.p.z,t1=(w0x*L2.d.z-w0z*L2.d.x)/den;
+        const V=L1.p.clone().addScaledVector(L1.d,t1);
+        const th=Math.acos(THREE.MathUtils.clamp(L1.d.dot(L2.d),-1,1))/2,tl=R/Math.tan(th);
+        const T1=V.clone().addScaledVector(L1.d,tl),T2=V.clone().addScaledVector(L2.d,tl);
+        const n1=new THREE.Vector3(-L1.d.z,0,L1.d.x);if(n1.dot(L2.d)<0)n1.negate();
+        const O=T1.clone().addScaledVector(n1,R);
+        const s1=nearestOn(c1,T1),s2=nearestOn(c2,T2);if(s1.d>.64||s2.d>.64){(interchangeStats.list||(interchangeStats.list=[])).push(['loop-skipped',hb.name,k]);continue;}
+        const ph1=Math.atan2(T1.z-O.z,T1.x-O.x),ph2=Math.atan2(T2.z-O.z,T2.x-O.x);
+        const sg=(-Math.sin(ph1)*L1.d.x+Math.cos(ph1)*L1.d.z)>0?1:-1;
+        let sw=(ph2-ph1)*sg;sw=((sw%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
+        const nArc=Math.max(24,Math.ceil(sw*R/.22)),loop=[s1.q.clone()];
+        for(let i=1;i<nArc;i++){const ph=ph1+sg*sw*i/nArc;loop.push(new THREE.Vector3(O.x+Math.cos(ph)*R,0,O.z+Math.sin(ph)*R));}
+        loop.push(s2.q.clone());ramp(loop,'loop'+k);
+        // outer ramp for the other turn, round the outside of the loop
+        const u1=proj(T1,a1)+R+1.4,u2=proj(T2,a2)+R+1.4,Q1=atProj(c1,a1,u1),Q2=atProj(c2,a2,u2);
+        if(!Q1||!Q2){(interchangeStats.list||(interchangeStats.list=[])).push(['slip-skipped',hb.name,k]);continue;}
+        let kk=Q1.distanceTo(Q2)*.5,curve=null;
+        for(let it=0;it<6;it++){curve=new THREE.CubicBezierCurve3(new THREE.Vector3(Q1.x,0,Q1.z),new THREE.Vector3(Q1.x,0,Q1.z).addScaledVector(L1.d,kk),new THREE.Vector3(Q2.x,0,Q2.z).addScaledVector(L2.d,kk),new THREE.Vector3(Q2.x,0,Q2.z));
+          const sp=curve.getSpacedPoints(60);curve.clear=Math.min(...sp.map(q=>Math.hypot(q.x-O.x,q.z-O.z)))>=R+1;if(curve.clear)break;kk*=1.3;}
+        if(!curve.clear){(interchangeStats.list||(interchangeStats.list=[])).push(['slip-skipped',hb.name,k]);continue;}
+        const op=sample(curve,.25);op[0]=Q1.clone();op[op.length-1]=Q2.clone();ramp(op,'slip'+k);
       }
       interchangeStats.cloverleafs++;(interchangeStats.list||(interchangeStats.list=[])).push(['cloverleaf',hb.name]);return;
     }
