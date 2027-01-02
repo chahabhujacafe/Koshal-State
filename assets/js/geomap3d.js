@@ -2151,10 +2151,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         const curve=new THREE.CubicBezierCurve3(p.clone(),c1,c2,t.q.clone()),pts=curve.getSpacedPoints(Math.max(8,Math.ceil(curve.getLength()/.35)));
         pts.forEach((q,i)=>{const f=THREE.MathUtils.smoothstep(i/(pts.length-1),.05,.95);q.y=THREE.MathUtils.lerp(p.y,t.q.y,f);});
         pts[0].copy(p);pts[pts.length-1].copy(t.q);
-        const w=1.0;
+        const w=(r.lanes||2)>=6?1.5:1.0;
         grp.add(roadStrip(pts,w,rampTex(),2),skirts(pts,w,.2,0xaebdb9),piers(pts,1.8,0xbdb8ad,.13));
         occupied.push({points:pts,radius:.7});
-        roadPaths.push({id:r.id+'-slip'+k,name:(r.name||'')+' slip road',pts,width:w,lanes:2,limit:1.8,cls:'ramp'});
+        roadPaths.push({id:r.id+'-slip'+k,name:(r.name||'')+' slip road',pts,width:w,lanes:(r.lanes||2)>=6?4:2,limit:1.8,cls:'ramp'});
       }
     }
   }
