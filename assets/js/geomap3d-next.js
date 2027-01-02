@@ -2515,13 +2515,34 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     const side=(h,toward)=>{const n=new THREE.Vector3(-h.z,0,h.x);return n.dot(toward)>=0?n:n.negate();};
     const onRoad=(road,h,d,n)=>{const p=C.clone().addScaledVector(h,d).addScaledVector(n,halfW*.55);p.y=heightOn(road,p);return p;};
-    const par=(road,h,n,d)=>{const p=C.clone().addScaledVector(h,d).addScaledVector(n,halfW+.35);p.y=heightOn(road,p);return p;};
+    const par=(road,h,n,d)=>{const p=C.clone().addScaledVector(h,d).addScaledVector(n,halfW+1.2);p.y=heightOn(road,p);return p;};
     const rot=(v,a)=>new THREE.Vector3(v.x*Math.cos(a)-v.z*Math.sin(a),0,v.x*Math.sin(a)+v.z*Math.cos(a));
     if(kind==='clover'){
       const [P,Q]=plan.throughs,rA=chainOf(P[0]).pts,rB=chainOf(Q[0]).pts;
       const axes=[{h:P[0].dir,r:rA},{h:P[1].dir,r:rA},{h:Q[0].dir,r:rB},{h:Q[1].dir,r:rB}];
       axes.forEach(a=>a.ang=Math.atan2(a.h.z,a.h.x));axes.sort((a,b)=>a.ang-b.ang);
-      const R=2.3,gap=.35;
+      const R=2.3,gap=1.2,CDO=halfW+.55,reach=10.5;
+      // Collector-distributor roads, as TxDOT's Roadway Design Manual (section 15-3) asks of
+      // cloverleafs: on each side of each road a separate two-lane road beside the main lanes
+      // collects and distributes the ramp traffic, so the weaving between loops happens off the
+      // expressway. Each leaves the main lanes before the interchange and rejoins after it.
+      const cd=new Map();
+      for(const road of [rA,rB])for(const sgnSide of [1,-1]){
+        const idx=[];road.forEach((q,i)=>{if(Math.hypot(q.x-C.x,q.z-C.z)<reach)idx.push(i);});
+        if(idx.length<6)continue;const i0=idx[0],i1=idx[idx.length-1];
+        const out=[];for(let i=i0;i<=i1;i++){const a=road[Math.max(0,i-1)],b=road[Math.min(road.length-1,i+1)],nx=-(b.z-a.z),nz=b.x-a.x,nl=Math.hypot(nx,nz)||1;
+          const tt=Math.min(i-i0,i1-i)*.25,off=THREE.MathUtils.lerp(halfW*.55,CDO,THREE.MathUtils.smoothstep(tt,0,1.6));
+          out.push(new THREE.Vector3(road[i].x+nx/nl*off*sgnSide,road[i].y,road[i].z+nz/nl*off*sgnSide));}
+        const key=(road===rA?'A':'B')+sgnSide;cd.set(key,{pts:out,road,sgnSide});
+        gE.add(roadStrip(out,.55,rampTex(),2),skirts(out,.55,.2,0xaebdb9));
+        occupied.push({points:out,radius:.5});
+        roadPaths.push({id:'hub-'+hb.name+'-cd'+key,name:(hb.name==='Hirakhand City'?'Hirakhand Central':hb.name)+' collector road',pts:out,width:.55,lanes:2,limit:1.5,cls:'ramp'});
+      }
+      // which collector road lies on side n of a road, and a point on it at distance d along axis h
+      const cdOf=(road,n)=>{for(const [,c] of cd)if(c.road===road){const i=Math.floor(c.pts.length/2),q=c.pts[i],r=c.road.reduce((b,p)=>{const dd=(p.x-q.x)**2+(p.z-q.z)**2;return !b||dd<b.d?{d:dd,p}:b;},null).p;
+          if((q.x-r.x)*n.x+(q.z-r.z)*n.z>0)return c;}return null;};
+      const onCD=(road,h,d,n)=>{const c=cdOf(road,n),target=C.clone().addScaledVector(h,d).addScaledVector(n,CDO);if(!c)return onRoad(road,h,d,n);
+        let best=null;for(const q of c.pts){const dd=(q.x-target.x)**2+(q.z-target.z)**2;if(!best||dd<best.d)best={d:dd,q};}return best.q.clone();};
       for(let k=0;k<4;k++){
         const a1=axes[k],a2=axes[(k+1)%4];if(a1.r===a2.r)continue;
         const bis=a1.h.clone().add(a2.h);if(bis.lengthSq()<1e-6)continue;bis.normalize();
@@ -2533,14 +2554,14 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         let sw=Math.atan2(tgt.z,tgt.x)-Math.atan2(r0.z,r0.x);sw=((sw*sgn)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
         const arc=[];for(let i=0;i<=36;i++){const q=O.clone().add(rot(r0,sgn*sw*i/36).multiplyScalar(R));arc.push(q);}
         const d0=Math.max(halfW*2+.9,along-2.2);
-        const D1=onRoad(a1.r,a1.h,d0,n1),D2=onRoad(a2.r,a2.h,d0,n2);
+        const D1=onCD(a1.r,a1.h,d0,n1),D2=onCD(a2.r,a2.h,d0,n2);
         const lp=sample(new THREE.CatmullRomCurve3([D1,par(a1.r,a1.h,n1,(d0+along)/2),...arc,par(a2.r,a2.h,n2,(d0+along)/2),D2],false,'centripetal'),.25);
         lp[0].copy(D1);lp[lp.length-1].copy(D2);ramp(lp,'loop'+k);
         // outer slip ramp for the other turn, round the outside of the loop
-        const G1=onRoad(a1.r,a1.h,along+R+4.4,n1),G2=onRoad(a2.r,a2.h,along+R+4.4,n2);
-        const out=[G1,par(a1.r,a1.h,n1,along+R+2.8)];
+        const G1=onCD(a1.r,a1.h,along+R+2.2,n1),G2=onCD(a2.r,a2.h,along+R+2.2,n2);
+        const out=[G1,par(a1.r,a1.h,n1,along+R+1.6).addScaledVector(n1,.6)];
         for(let i=0;i<=16;i++){const u=a1.h.clone().lerp(a2.h,i/16).normalize();out.push(O.clone().addScaledVector(u,R+1.3));}
-        out.push(par(a2.r,a2.h,n2,along+R+2.8),G2);
+        out.push(par(a2.r,a2.h,n2,along+R+1.6).addScaledVector(n2,.6),G2);
         const op=sample(new THREE.CatmullRomCurve3(out,false,'centripetal'),.25);op[0].copy(G1);op[op.length-1].copy(G2);ramp(op,'slip'+k);
       }
       interchangeStats.cloverleafs++;(interchangeStats.list||(interchangeStats.list=[])).push(['cloverleaf',hb.name]);return;

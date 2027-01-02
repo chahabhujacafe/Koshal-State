@@ -318,7 +318,7 @@ export function createTraffic(ctx) {
     n.deg = n.edges.length;
     n.exit = n.deg === 1 && (n.p.x < boxM.minX + 1.5 || n.p.x > boxM.maxX - 1.5 || n.p.z < boxM.minZ + 1.5 || n.p.z > boxM.maxZ - 1.5);
     n.turn = n.deg === 1 && !n.exit;
-    n.signal = n.deg >= 3 && !n.edges.some(e => e.cls === 'xway') && !n.edges.every(e => e.cls === 'street');
+    n.signal = n.deg >= 3 && !n.edges.some(e => e.cls === 'xway') && !n.edges.every(e => e.cls === 'street') && !n.edges.every(e => e.cls === 'ramp');
     n.phaseT = Math.random() * 20;
     // two signal phases by axis: approaches that line up (both directions of one road, or
     // streets crossing a highway on the same line) go together, as at a real crossroads
