@@ -665,25 +665,43 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
     });
   }
+  // Trees drawn the way the Hira Rush game draws them (hirakhand3d.js, leafCardTexture and
+  // cardTreeGeometry): a thin trunk and crossed leaf cards cut out of a painted canopy texture,
+  // in three shapes (round, tall, umbrella), instead of single low-poly lumps.
+  function leafCards(){return canvasTex('leafCards',256,256,g=>{
+    g.clearRect(0,0,256,256);let sd=808;const r=()=>((sd=Math.imul(sd,1664525)+1013904223>>>0)/4294967296);
+    for(const [cx,cy,rr] of [[128,122,92],[92,110,52],[164,112,54],[128,80,56],[110,150,50],[150,150,50]]){const gr=g.createRadialGradient(cx,cy,rr*.3,cx,cy,rr);gr.addColorStop(0,'rgba(58,96,40,1)');gr.addColorStop(.8,'rgba(58,96,40,.95)');gr.addColorStop(1,'rgba(58,96,40,0)');g.fillStyle=gr;g.beginPath();g.arc(cx,cy,rr,0,Math.PI*2);g.fill();}
+    for(let i=0;i<900;i++){const a=r()*Math.PI*2,d=Math.sqrt(r())*112,x=128+Math.cos(a)*d,y=122+Math.sin(a)*d*.9;const l=30+r()*30|0;g.fillStyle=`hsl(${95+r()*30},${45+r()*20}%,${l}%)`;g.save();g.translate(x,y);g.rotate(r()*Math.PI*2);g.beginPath();g.ellipse(0,0,4+r()*5,2+r()*2.4,0,0,Math.PI*2);g.fill();g.restore();}
+    g.fillStyle='#5b4632';g.fillRect(240,240,16,16); // bark texel for trunks
+  },false);}
+  function cardTree(kind){
+    const P=[],bark=geo=>{const u=geo.attributes.uv;for(let i=0;i<u.count;i++)u.setXY(i,.97,.03);return geo;};
+    const trunk=new THREE.CylinderGeometry(.035,.07,kind==='umbrella'?.75:.55,5,1,true);trunk.translate(0,kind==='umbrella'?.37:.27,0);P.push(bark(trunk).toNonIndexed());
+    const cards=kind==='umbrella'?[[.85,.32,.78,3]]:kind==='tall'?[[.42,1.1,.95,3],[.32,.6,1.35,2]]:[[.7,.7,.78,3],[.46,.46,1.12,2]];
+    cards.forEach(([w,hh,y,n],ci)=>{for(let k=0;k<n;k++){const q=new THREE.PlaneGeometry(w*2,hh*2);q.rotateY(k/n*Math.PI+ci*.4);q.translate(0,y,0);P.push(q.toNonIndexed());}
+      if(kind==='umbrella'||ci===0){const top=new THREE.PlaneGeometry(w*1.9,w*1.9);top.rotateX(-Math.PI/2);top.translate(0,y+hh*.35,0);P.push(top.toNonIndexed());}});
+    return mergeGeometries(P);
+  }
   function addWoodland(){
-    // Sparse clusters outside graded corridors give the relief scale up close.
-    const m=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),new THREE.MeshStandardMaterial(),12500);
+    const kinds=['round','tall','umbrella'],mat=new THREE.MeshStandardMaterial({map:leafCards(),alphaTest:.5,side:THREE.DoubleSide,roughness:.9});
+    const meshes=kinds.map(k=>{const m=new THREE.InstancedMesh(cardTree(k),mat,6000);m.count=0;m.castShadow=true;m.receiveShadow=true;overlay.add(m);return m;});
     const o=new THREE.Object3D(),color=new THREE.Color();
-    let seed=335,i=0;
+    let seed=335;
     const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    for(let n=0;n<2300&&i<m.count;n++){
+    for(let n=0;n<2300;n++){
       const x=(random()-.5)*W_KM,z=(random()-.5)*H_KM;
       if(districtAt(xToLon(x),zToLat(z))<0)continue;
-      for(let j=0;j<25&&i<m.count;j++){
+      for(let j=0;j<25;j++){
         const a=x+(random()-.5)*7,b=z+(random()-.5)*7;
         if(heightAt(a,b,basin)>.02||heightAt(a,b,corridor)>.93)continue;
-        const r=.16+.39*random();
-        o.position.set(a,heightAt(a,b)+r*.48,b);o.scale.set(r,r*(1+random()),r);
-        o.rotation.y=random()*6;o.updateMatrix();m.setMatrixAt(i,o.matrix);
-        m.setColorAt(i++,color.setHSL(.27+random()*.1,.42,.19+random()*.14));
+        const kk=random()<.55?0:random()<.6?1:2,m=meshes[kk];if(m.count>=6000)continue;
+        const sc=.32+.55*random();
+        o.position.set(a,heightAt(a,b)-.02,b);o.scale.set(sc,sc*(.85+random()*.4),sc);
+        o.rotation.y=random()*6;o.updateMatrix();m.setMatrixAt(m.count,o.matrix);
+        m.setColorAt(m.count,color.setHSL(.22+random()*.08,.35+random()*.25,.62+random()*.3));m.count++;
       }
     }
-    m.count=i;overlay.add(m);
+    meshes.forEach(m=>{if(m.instanceColor)m.instanceColor.needsUpdate=true;});
   }
   // Symbolic town footprints keep the roads and waterfront clear.
   function buildCity(group){
@@ -2410,8 +2428,28 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         lamps.forEach(([p,yaw],i)=>{o.position.set(p.x,p.y,p.z);o.rotation.set(0,yaw,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(i,o.matrix);});
         m.castShadow=true;g.add(m);
       }
+      if(rp.cls==='xway'){ // overhead sign gantries across both carriageways, about every 14 km
+        const W2=rp.width/2+.08,steel=gantryMat(),board=gantryBoard(rp);
+        for(const run of runs){let a3=7;for(let i=1;i<run.length-1;i++){a3+=run[i].distanceTo(run[i-1]);if(a3<14)continue;a3=0;
+          const p=run[i],yaw=Math.atan2(run[i+1].x-run[i-1].x,run[i+1].z-run[i-1].z),G=new THREE.Group();G.position.copy(p);G.rotation.y=yaw;
+          for(const sx of [-1,1]){const post=new THREE.Mesh(new THREE.BoxGeometry(.05,.95,.05),steel);post.position.set(sx*W2,.475,0);G.add(post);}
+          const beam=new THREE.Mesh(new THREE.BoxGeometry(W2*2,.06,.08),steel);beam.position.set(0,.93,0);G.add(beam);
+          for(const sx of [-1,1]){const b=new THREE.Mesh(new THREE.PlaneGeometry(1.25,.34),board);b.position.set(sx*(w/2+.68),.74,-sx*.045);b.rotation.y=sx>0?Math.PI:0;G.add(b);const back=new THREE.Mesh(new THREE.BoxGeometry(1.27,.36,.02),steel);back.position.set(sx*(w/2+.68),.74,-sx*.03);G.add(back);}
+          G.updateMatrixWorld(true);for(const c of [...G.children]){c.applyMatrix4(G.matrix);g.add(c);}
+        }}
+      }
       rp.grp.add(g);
     });
+  }
+  let _gantryMat=null;const _boards=new Map();
+  function gantryMat(){return _gantryMat||(_gantryMat=new THREE.MeshStandardMaterial({color:0x8e969c,metalness:.6,roughness:.4}));}
+  function gantryBoard(rp){
+    const label=(rp.name||'Expressway').replace(/ expressway$/,'');
+    if(_boards.has(label))return _boards.get(label);
+    const tex=canvasTex('gantry-'+label,512,140,g=>{g.fillStyle='#0e6b3a';g.fillRect(0,0,512,140);g.strokeStyle='#f4f4ee';g.lineWidth=5;g.strokeRect(6,6,500,128);
+      g.fillStyle='#f4f4ee';g.font='bold 46px sans-serif';g.textBaseline='middle';g.fillText(label.slice(0,22),26,52);
+      g.font='30px sans-serif';g.fillText('Expressway  ·  100',26,104);g.beginPath();g.arc(470,104,22,0,Math.PI*2);g.lineWidth=4;g.stroke();},false);
+    const m=new THREE.MeshStandardMaterial({map:tex,roughness:.5,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:.12});_boards.set(label,m);return m;
   }
   // Viaduct supports: a single oval column with a hammerhead cap under the deck wherever the
   // ground is free. Where a lower road or water sits under the deck the pier slides along the
