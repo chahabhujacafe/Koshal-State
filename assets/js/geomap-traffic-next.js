@@ -76,7 +76,7 @@ function roundBox(w, h, l, r) {
   sh.moveTo(-hl + r, -hh); sh.lineTo(hl - r, -hh); sh.quadraticCurveTo(hl, -hh, hl, -hh + r); sh.lineTo(hl, hh - r); sh.quadraticCurveTo(hl, hh, hl - r, hh);
   sh.lineTo(-hl + r, hh); sh.quadraticCurveTo(-hl, hh, -hl, hh - r); sh.lineTo(-hl, -hh + r); sh.quadraticCurveTo(-hl, -hh, -hl + r, -hh);
   const d = Math.max(w - 2 * bs, .001);
-  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bs > 0, bevelThickness: bs, bevelSize: bs, bevelSegments: 2, curveSegments: 3 });
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bs > 0, bevelThickness: bs, bevelSize: bs, bevelSegments: 1, curveSegments: 2 });
   g.translate(0, 0, -d / 2); g.rotateY(-Math.PI / 2); return g;
 }
 // A car panel drawn as a side silhouette (z along the length, y up, as fractions of L and H)
@@ -84,7 +84,7 @@ function roundBox(w, h, l, r) {
 function sideShape(pts, L, H, w, bevel) {
   const sh = new THREE.Shape(); pts.forEach(([z, y], i) => i ? sh.lineTo(z * L, y * H) : sh.moveTo(z * L, y * H)); sh.closePath();
   const d = Math.max(w - 2 * bevel, .001);
-  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * .55, bevelSegments: 3, curveSegments: 4 });
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * .55, bevelSegments: 2, curveSegments: 2 });
   g.translate(0, 0, -d / 2); g.rotateY(-Math.PI / 2); return g;
 }
 const CAR_SHAPES = {
@@ -112,7 +112,7 @@ function vehicleGeometry(t) {
     for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * .86); p.setZ(i, p.getZ(i) * (1 - rake) - l * rake * .15); }
     g.translate(x, y, z); list.push(colored(g, color));
   };
-  const wheel = (x, z, r, w) => { w *= 1.6; const g = new THREE.CylinderGeometry(r, r, w, 18); g.rotateZ(Math.PI / 2); g.translate(x, r, z); fixed.push(colored(g, 0x16181b)); const h = new THREE.CylinderGeometry(r * .6, r * .6, w * 1.04, 12); h.rotateZ(Math.PI / 2); h.translate(x, r, z); fixed.push(colored(h, 0xb8bec6)); };
+  const wheel = (x, z, r, w) => { w *= 1.6; const g = new THREE.CylinderGeometry(r, r, w, 12); g.rotateZ(Math.PI / 2); g.translate(x, r, z); fixed.push(colored(g, 0x16181b)); const h = new THREE.CylinderGeometry(r * .6, r * .6, w * 1.04, 8); h.rotateZ(Math.PI / 2); h.translate(x, r, z); fixed.push(colored(h, 0xb8bec6)); };
   const { L, W, H, body } = t, glass = 0x1d2b38, lamp = 0xfff2c8, tail = 0xb01217;
   const four = (r = H * .22, inset = .17) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) wheel(sx * (W / 2 - .012), sz * L * (.5 - inset), r, .035); };
   const lights = (y, front = L / 2) => { for (const s of [-1, 1]) { B(W * .2, H * .07, .006, s * W * .32, y, front, lamp); B(W * .2, H * .07, .006, s * W * .32, y, -front, tail); } };
@@ -371,7 +371,7 @@ export function createTraffic(ctx) {
   }).filter(p => p.node);
   const destNodes = nodes.filter(n => n.deg >= 3 || n.exit || n.turn || n.park), parkNodes = parks.map(p => p.node);
   /* ---- 6. vehicles */
-  const Q = ctx.quality || 'medium', TARGET = { mobile: 220, low: 450, medium: 1000, high: 2000, ultra: 4000 }[Q] || 700;
+  const Q = ctx.quality || 'medium', TARGET = { mobile: 220, low: 450, medium: 1400, high: 2400, ultra: 4000 }[Q] || 700;
   const totalShare = VEHICLE_TYPES.reduce((s, t) => s + t.share, 0);
   function pickType(cls) {
     for (let k = 0; k < 8; k++) {
