@@ -1735,12 +1735,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         box(.5,.16,.7,0xf1e6cf,.45,-.6);box(.56,.03,.76,0xb8442b,.45,-.6,.16);      // food court and toilets
         box(.7,.03,.5,0xe9e9e9,-.3,.55,.22);                                         // fuel canopy
         for(const dz of [.4,.7])box(.06,.12,.06,0x2d6fb8,-.3,dz);                     // pumps
-        for(const dx of [-.8,-.6,-.4])box(.04,.1,.04,0x2fa25a,dx,-.62);               // EV chargers
+        for(const dx of [-.68,-.54,-.4])box(.04,.1,.04,0x2fa25a,dx,-.62);               // EV chargers
         const bays=[];for(let i=0;i<8;i++){const q=c.clone().addScaledVector(side,-.55+(i%4)*.26).addScaledVector(tg,i<4?-.15:.15);q.y=gy+.035;bays.push({p:q,yaw:rot+(i<4?0:Math.PI)});}
         // a two-lane slip road in and out, joined to the highway
         const a=atS(r.pts,L,s-1.2).p,b=atS(r.pts,L,s+1.2).p;
-        const mid=c.clone();mid.y=gy+.03;
-        const slip=[a.clone(),a.clone().lerp(mid,.5).addScaledVector(side,.3),mid,b.clone().lerp(mid,.5).addScaledVector(side,.3),b.clone()];
+        // the slip road runs along the lot's highway-side edge, clear of the buildings
+        const mid=c.clone().addScaledVector(side,-1.0);mid.y=gy+.03;
+        const slip=[a.clone(),a.clone().lerp(mid,.5).addScaledVector(side,.15),mid,b.clone().lerp(mid,.5).addScaledVector(side,.15),b.clone()];
         const curve=new THREE.CatmullRomCurve3(slip),sp=curve.getSpacedPoints(24);
         grp.add(roadStrip(sp,.45,rampTex(),4));
         roadPaths.push({id:'rest-'+r.id+'-'+k,name:(r.name||'')+' rest area',pts:sp.slice(0,13),width:.45,lanes:2,limit:1.2,cls:'ramp'});
@@ -1931,7 +1932,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // over in a gentle curve, never below the ground.
   const elevatedDecks=[];let clearanceFixes=[];
   function clearDecks(pts,id){
-    const NEED=.95,R=2.4,obst=[...bulletPaths.map((b,i)=>({id:'bullet'+i,pts:b.pts})),...roadPaths.filter(r=>/^(grid-|ring-)/.test(r.id)).map(r=>({id:r.id,pts:r.closed?[...r.pts,r.pts[0]]:r.pts})),...elevatedDecks];
+    const NEED=.95,R=2.4,obst=[...bulletPaths.map((b,i)=>({id:'bullet'+i,pts:b.pts})),...roadPaths.filter(r=>/^(grid-|ring-|hub-)/.test(r.id)&&r.id!==id).map(r=>({id:r.id,pts:r.closed?[...r.pts,r.pts[0]]:r.pts})),...elevatedDecks];
     const L=[0];for(let i=1;i<pts.length;i++)L.push(L[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
     const bumps=[];
     for(const o of obst){const q=o.pts;
@@ -1941,7 +1942,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
           const r1x=b.x-a.x,r1z=b.z-a.z,r2x=d.x-c.x,r2z=d.z-c.z,den=r1x*r2z-r1z*r2x;if(Math.abs(den)<1e-9)continue;
           const t=((c.x-a.x)*r2z-(c.z-a.z)*r2x)/den,u=((c.x-a.x)*r1z-(c.z-a.z)*r1x)/den;if(t<0||t>1||u<0||u>1)continue;
           if(Math.abs(r1x*r2x+r1z*r2z)/(Math.hypot(r1x,r1z)*Math.hypot(r2x,r2z)||1)>.9)continue; // merging, not crossing
-          const ya=a.y+(b.y-a.y)*t,yb=c.y+(d.y-c.y)*u,dy=ya-yb;if(Math.abs(dy)>=NEED||Math.abs(dy)<.3)continue; // level crossings are junctions
+          const ya=a.y+(b.y-a.y)*t,yb=c.y+(d.y-c.y)*u,dy=ya-yb;if(Math.abs(dy)>=NEED||(Math.abs(dy)<.3&&!/^(bullet|western)$/.test(id)))continue; // level road crossings are junctions; a railway never is
           const x=a.x+r1x*t,z=a.z+r1z*t,ground=heightAt(x,z)+.3;
           let delta=dy>=0?NEED-dy:-(NEED+dy);if(ya+delta<ground)delta=NEED-dy;
           bumps.push({s:L[i]+(L[i+1]-L[i])*t,delta});clearanceFixes.push([id,o.id,+dy.toFixed(2),+delta.toFixed(2)]);}}}
@@ -2144,7 +2145,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       for(const k of [0,1]){
         const n=r.pts.length,p=k?r.pts[n-1]:r.pts[0];
         if(Math.abs(p.x)>W_KM/2-1.6||Math.abs(p.z)>H_KM/2-1.6)continue; // leaves the map
-        if(near(p,r,1.4,.9))continue;
+        {const nb=near(p,r,1.4,.9);if(nb){
+          // the road stops a little short of the road it meets: pave the gap so the two join
+          if(nb.d>.08&&!/^hub-/.test(nb.o.id)&&nb.o.cls!=='ramp'){const w=Math.min(r.width||1,1.4),pts=[p.clone(),p.clone().lerp(nb.q,.5),nb.q.clone()];
+            grp.add(roadStrip(pts,w,r.tex||rampTex(),2),skirts(pts,w,.2,0xaebdb9));
+            roadPaths.push({id:r.id+'-join'+k,name:r.name||'',pts,width:w,lanes:r.lanes||2,limit:r.limit||1.8,cls:r.cls==='xway'?'sx':(r.cls||'ramp')});
+            (interchangeStats.list||(interchangeStats.list=[])).push(['joined',r.id,+nb.d.toFixed(2),nb.o.id]);}
+          continue;}}
         if(parkings.some(pk=>pk.at.distanceTo(p)<1.5))continue; // ends at a car park
         const t=near(p,r,9,99);if(!t)continue;
         // ramp: leave along the road's own direction, then curve onto the target road
@@ -2594,6 +2601,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const byName=new Map();legs.forEach(l=>{if(!byName.has(l.name))byName.set(l.name,[]);byName.get(l.name).push(l);});
     const throughs=[],ends=[];
     for(const [,ls] of byName){if(ls.length===2)throughs.push(ls);else ends.push(...ls);}
+    if(!throughs.length&&ends.length===2){throughs.push([ends[0],ends[1]]);ends.length=0;} // two arms: one road bending through
     if(ends.length>=2){let best=null;for(let i=0;i<ends.length;i++)for(let j=i+1;j<ends.length;j++){const d=ends[i].dir.dot(ends[j].dir);if(!best||d<best.d)best={d,i,j};}
       if(best.d<-.5){throughs.push([ends[best.i],ends[best.j]]);ends.splice(best.j,1);ends.splice(best.i,1);}}
     const kind=throughs.length===2&&!ends.length?'clover':throughs.length===1&&ends.length===1?'trumpet':throughs.length===1&&!ends.length?'through':null;
@@ -2973,6 +2981,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const {pts,sites}=linePlan(names,second,hub);
     const height=second?6.8:4.45;
     for(const p of pts)p.y=deckHeight(p.x,p.z,height);
+    clearDecks(pts,second?'western':'bullet'); // rise over interchange ramps that come too close below
     bulletPaths.push({pts,w:second?.55:1.25,second,sites});
     for(const site of sites){
       const shared=hub&&site.name==='Hirakhand City';
@@ -3701,8 +3710,11 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     if(mode==='top'){const d=Math.max(30,camera.position.distanceTo(controls.target));controls.minDistance=1;camera.position.set(controls.target.x,controls.target.y+d,controls.target.z+.01);}
     if(mode==='station'){const stops=railLines.flatMap(l=>l.stops.map(st=>({l,st})));const k=stops[(Math.random()*stops.length)|0];
       if(k){const p=k.l.curve.getPointAt(k.st.s/k.l.len),tg=k.l.curve.getTangentAt(k.st.s/k.l.len);controls.minDistance=.5;controls.target.copy(p);camera.position.set(p.x-tg.z*2.2+tg.x*1.6,p.y+1.3,p.z+tg.x*2.2+tg.z*1.6);}}
-    if(mode==='junction'&&trafficSim){const js=trafficSim.nodes.filter(n=>n.signal).sort((a,b)=>b.inLanes.length-a.inLanes.length).slice(0,12);const n=js[(Math.random()*js.length)|0];
-      if(n){controls.minDistance=.5;controls.target.copy(n.p);camera.position.set(n.p.x+3.2,n.p.y+5.2,n.p.z+3.6);}}
+    if(mode==='junction'&&trafficSim){
+      // only junctions with open sky above, so no flyover deck hides the view
+      const overhead=n=>[...roadPaths.map(r=>r.pts),...bulletPaths.map(b=>b.pts)].some(pts=>pts.some(q=>q.y>n.p.y+.5&&Math.hypot(q.x-n.p.x,q.z-n.p.z)<2.2));
+      const js=trafficSim.nodes.filter(n=>n.signal&&!overhead(n)).sort((a,b)=>b.inLanes.length-a.inLanes.length).slice(0,12);const n=js[(Math.random()*js.length)|0];
+      if(n){controls.minDistance=.5;controls.target.copy(n.p);camera.position.set(n.p.x+2.2,n.p.y+6.2,n.p.z+2.6);}}
     if((mode==='car'||mode==='driver'||mode==='train'||mode==='highway')&&!camSubject)setCamera('orbit');
   }
   let livePollAt=0;
