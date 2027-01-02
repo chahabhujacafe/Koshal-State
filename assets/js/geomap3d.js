@@ -820,7 +820,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       else o.material?.dispose();
       if(o.isInstancedMesh)o.dispose();
     });
-    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;Object.keys(interchangeStats).forEach(k=>{if(k==='list')interchangeStats.list.length=0;else interchangeStats[k]=0;});stationYards.length=0;yardSkip.length=0;integratedAt.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
+    supportJobs.length=0;occupied.length=0;roadPaths.length=0;parkings.length=0;railLines.length=0;bulletPaths.length=0;builtStations.length=0;elevatedDecks.length=0;clearanceFixes=[];Object.keys(interchangeStats).forEach(k=>{if(k==='list')interchangeStats.list.length=0;else interchangeStats[k]=0;});stationYards.length=0;yardSkip.length=0;integratedAt.length=0;sharedKm=0;carParkAt.clear();if(trafficSim){trafficSim.dispose();trafficSim=null;}overlay.clear(); flights.length=0;cruises.length=0; boats.length = 0; traffic.length = 0; trains.length = 0; pickables.length = 0;
     Object.keys(groups).forEach(k => delete groups[k]);
     const G = k => (groups[k] = groups[k] || new THREE.Group(), overlay.add(groups[k]), groups[k]);
     // district borders: shared edges thin, outer state border bold
@@ -1856,6 +1856,28 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // raised to the bullet deck and laid alongside it, so both sit on one wide structure
   // with separate tracks. Past a bullet station the conventional tracks keep clear of its
   // platforms. The line eases off the shared deck where the corridors part.
+  // Bridge clearance: where this line crosses a bullet viaduct, an expressway deck, a roundabout
+  // or another line already built with too little height between them, it dips under or rises
+  // over in a gentle curve, never below the ground.
+  const elevatedDecks=[];let clearanceFixes=[];
+  function clearDecks(pts,id){
+    const NEED=.95,R=2.4,obst=[...bulletPaths.map((b,i)=>({id:'bullet'+i,pts:b.pts})),...roadPaths.filter(r=>/^(grid-|ring-)/.test(r.id)).map(r=>({id:r.id,pts:r.closed?[...r.pts,r.pts[0]]:r.pts})),...elevatedDecks];
+    const L=[0];for(let i=1;i<pts.length;i++)L.push(L[i-1]+Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z));
+    const bumps=[];
+    for(const o of obst){const q=o.pts;
+      for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1];
+        for(let j=0;j<q.length-1;j++){const c=q[j],d=q[j+1];
+          if(Math.max(a.x,b.x)<Math.min(c.x,d.x)||Math.min(a.x,b.x)>Math.max(c.x,d.x)||Math.max(a.z,b.z)<Math.min(c.z,d.z)||Math.min(a.z,b.z)>Math.max(c.z,d.z))continue;
+          const r1x=b.x-a.x,r1z=b.z-a.z,r2x=d.x-c.x,r2z=d.z-c.z,den=r1x*r2z-r1z*r2x;if(Math.abs(den)<1e-9)continue;
+          const t=((c.x-a.x)*r2z-(c.z-a.z)*r2x)/den,u=((c.x-a.x)*r1z-(c.z-a.z)*r1x)/den;if(t<0||t>1||u<0||u>1)continue;
+          if(Math.abs(r1x*r2x+r1z*r2z)/(Math.hypot(r1x,r1z)*Math.hypot(r2x,r2z)||1)>.9)continue; // merging, not crossing
+          const ya=a.y+(b.y-a.y)*t,yb=c.y+(d.y-c.y)*u,dy=ya-yb;if(Math.abs(dy)>=NEED||Math.abs(dy)<.3)continue; // level crossings are junctions
+          const x=a.x+r1x*t,z=a.z+r1z*t,ground=heightAt(x,z)+.3;
+          let delta=dy>=0?NEED-dy:-(NEED+dy);if(ya+delta<ground)delta=NEED-dy;
+          bumps.push({s:L[i]+(L[i+1]-L[i])*t,delta});clearanceFixes.push([id,o.id,+dy.toFixed(2),+delta.toFixed(2)]);}}}
+    if(!bumps.length)return;
+    for(let k=0;k<pts.length;k++){let best=0;for(const bp of bumps){const f=Math.abs(L[k]-bp.s)/R;if(f>=1)continue;const v=bp.delta*(.5+.5*Math.cos(Math.PI*f));if(Math.abs(v)>Math.abs(best))best=v;}pts[k].y+=best;}
+  }
   function shareDeck(pts,w){
     if(!bulletPaths.length||pts.length<4)return 0;
     const near=pts.map(p=>{
@@ -2078,6 +2100,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const pts=deckPath(it.pts,level);
       easeEnds(it,pts,level);
       if(isRail&&it.kind==='rail'&&it.status==='now')sharedKm+=shareDeck(pts,S.w);
+      clearDecks(pts,it.id);if(level>=1)elevatedDecks.push({id:it.id,pts});
       if(it.ends)it.ends.forEach((e,k)=>{if(e.type==='dest')grp.add(terminus(it,pts,k,S));});
 
       grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
@@ -3437,7 +3460,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   const at = (new URLSearchParams(location.hash.split('?')[1] || '').get('at') || '').split(',').map(Number);
   const goStart = () => at.length >= 3 && at.every(isFinite) ? flyTo(lonToX(at[0]), yAt(at[0], at[1]), latToZ(at[1]), at[2], new THREE.Vector3(Math.sin(at[3] || 0) * 0.62, 0.6, Math.cos(at[3] || 0) * 0.62).normalize()) : startIdx >= 0 ? focusDistrict(startIdx) : flyHome();
   const query=new URLSearchParams(location.hash.split('?')[1]);
-  if(query.get('gmtest')==='1')window.__gm={get tunnelStats(){return tunnelStats},interchangeStats,stationYards,yardSkip,integratedAt,builtStations,rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
+  if(query.get('gmtest')==='1')window.__gm={get tunnelStats(){return tunnelStats},get clearanceFixes(){return clearanceFixes},interchangeStats,stationYards,yardSkip,integratedAt,builtStations,rawAt:(x,z)=>heightAt(x,z,rawY),heightAt:(x,z)=>heightAt(x,z),get roadPaths(){return roadPaths},get sharedKm(){return sharedKm},bulletPaths,get busStops(){return busStops},get busLines(){return busLines},railLines,railOpsUpdate,setDay,setCamera,setQuality,get hwyStats(){return hwyStats},irCab,irCoach,scene,trains,NET_ITEMS,EXP,BULLET,western,nodeLL,NODES,lonToX,latToZ,xToLon,zToLat,layers,applyLayers,camera,controls,stage,get overlay(){return overlay}};
   const initial=query.get('view');
   if(query.get('top')==='1')overhead.setAttribute('aria-pressed','true');
   if(initial==='radar')radar.toggle(true);else if(cameras.some(([k])=>k===initial))follow(initial);else goStart();
