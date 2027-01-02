@@ -922,7 +922,6 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const streets=buildTownStreets(G('hwy'));
     const zones=buildHighwayFurniture(G('hwy'));
     buildTunnels(G('hwy'));
-    batchStatic();
     const gV=G('traffic');
     trafficReady.then(mod=>{
       if(groups.traffic!==gV||!alive)return;
@@ -952,6 +951,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     for(const build of supportJobs)build(blocked);
     supportJobs.length=0;
+    batchStatic();
     const landmarks=G('monuments');
     for(const p of sites)occupied.push({points:[{x:lonToX(p.lon),z:latToZ(p.lat)}],radius:2.4});
     installModels(landmarks);
@@ -2317,6 +2317,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     }
     return { L, R, len };
   }
+  const _stripMats = new Map(), _skirtMats = new Map();
   function roadStrip(pts, width, tex, tileKm) {
     const { L, R, len } = stripFrame(pts, width), n = pts.length;
     const p = new Float32Array(n * 6), uv = new Float32Array(n * 4), idx = [];
@@ -2326,7 +2327,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       if (i < n - 1) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const key = tex ? tex.uuid : 'plain';
+    if (!_stripMats.has(key)) _stripMats.set(key, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+    return new THREE.Mesh(g, _stripMats.get(key)); // shared, so strips on one layer can be merged
   }
   function skirts(pts,width,depth,color){
     const {L,R}=stripFrame(pts,width),n=pts.length,p=[],idx=[];
@@ -2343,7 +2346,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(idx); g.computeVertexNormals();
-    return new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
+    if (!_skirtMats.has(color)) _skirtMats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
+    return new THREE.Mesh(g, _skirtMats.get(color));
   }
   // Resolve supports after all the decks exist. Across a shared corridor,
   // a portal frame straddles the lower lanes instead of a post in traffic.
@@ -2357,7 +2361,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     for(let i=0;i<60;i++){g.fillStyle=['#e85d8a','#f4c542','#f7f2e8','#c33b2f'][i%4];g.fillRect(w*.3+Math.random()*w*.4,Math.random()*hh,2,2);}
     g.fillStyle='#d9d3c3';g.fillRect(0,0,3,hh);g.fillRect(w-3,0,3,hh);
   });}
-  let _hedgeMat=null;
+  let _hedgeMat=null,gardenStripMat=null;
   function hedgeMat(){return _hedgeMat||(_hedgeMat=new THREE.MeshStandardMaterial({color:0x2f6a29,roughness:.95,polygonOffset:true,polygonOffsetFactor:-6}));}
   function gardenJob(rp){
     if(!rp||!(rp.median>0)||!rp.grp)return;
@@ -2381,7 +2385,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const bushes=[],flowers=[],lamps=[];
       for(const run of runs){
         if(rp.cls==='xway'){let a2=0;for(let i=1;i<run.length-1;i++){a2+=run[i].distanceTo(run[i-1]);if(a2<1.1)continue;a2=0;lamps.push([run[i],Math.atan2(run[i+1].x-run[i-1].x,run[i+1].z-run[i-1].z)]);}}
-        const strip=roadStrip(run,w,gardenTex(),.8);strip.material.polygonOffsetFactor=-4;strip.receiveShadow=true;g.add(strip);
+        const strip=roadStrip(run,w,gardenTex(),.8);strip.material=gardenStripMat||(gardenStripMat=new THREE.MeshStandardMaterial({map:gardenTex(),roughness:.9,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4}));strip.receiveShadow=true;g.add(strip);
         g.add(skirts(run,w,.045,0xd9d3c3));
         // a clipped hedge down the middle, with small shrubs on either side of it
         const top=run.map(q=>q.clone().setY(q.y+.05)),hedge=roadStrip(top,w*.3,null,1);hedge.material=hedgeMat();g.add(hedge,skirts(top,w*.3,.05,0x2f5a26));
@@ -2500,7 +2504,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const buckets=new Map();
       grp.traverse(o=>{
         if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||Array.isArray(o.material)||!PRIM.has(o.geometry.type))return;
-        if(pick.has(o)||o.userData.item||o.userData.place||!o.visible)return;
+        if(pick.has(o)||Object.keys(o.userData).length||!o.visible)return;
         for(let q=o.parent;q&&q!==grp;q=q.parent){if(!q.visible||pick.has(q)||q.userData.item||(q.name&&q.name!=='garden'))return;}
         const geo=o.geometry;if(!geo.attributes.position||!geo.attributes.normal)return;
         if(geo.type==='BufferGeometry'&&o.material.map&&!geo.attributes.uv)return;
