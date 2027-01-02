@@ -2434,7 +2434,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
           const p=run[i],yaw=Math.atan2(run[i+1].x-run[i-1].x,run[i+1].z-run[i-1].z),G=new THREE.Group();G.position.copy(p);G.rotation.y=yaw;
           for(const sx of [-1,1]){const post=new THREE.Mesh(new THREE.BoxGeometry(.05,.95,.05),steel);post.position.set(sx*W2,.475,0);G.add(post);}
           const beam=new THREE.Mesh(new THREE.BoxGeometry(W2*2,.06,.08),steel);beam.position.set(0,.93,0);G.add(beam);
-          for(const sx of [-1,1]){const b=new THREE.Mesh(new THREE.PlaneGeometry(1.25,.34),board);b.position.set(sx*(w/2+.68),.74,-sx*.045);b.rotation.y=sx>0?Math.PI:0;G.add(b);}
+          for(const sx of [-1,1]){const b=new THREE.Mesh(new THREE.PlaneGeometry(1.25,.34),board);b.position.set(sx*(w/2+.68),.74,-sx*.045);b.rotation.y=sx>0?Math.PI:0;G.add(b);const back=new THREE.Mesh(new THREE.BoxGeometry(1.27,.36,.02),steel);back.position.set(sx*(w/2+.68),.74,-sx*.03);G.add(back);}
           G.updateMatrixWorld(true);for(const c of [...G.children]){c.applyMatrix4(G.matrix);g.add(c);}
         }}
       }
@@ -2449,7 +2449,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     const tex=canvasTex('gantry-'+label,512,140,g=>{g.fillStyle='#0e6b3a';g.fillRect(0,0,512,140);g.strokeStyle='#f4f4ee';g.lineWidth=5;g.strokeRect(6,6,500,128);
       g.fillStyle='#f4f4ee';g.font='bold 46px sans-serif';g.textBaseline='middle';g.fillText(label.slice(0,22),26,52);
       g.font='30px sans-serif';g.fillText('Expressway  ·  100',26,104);g.beginPath();g.arc(470,104,22,0,Math.PI*2);g.lineWidth=4;g.stroke();},false);
-    const m=new THREE.MeshStandardMaterial({map:tex,roughness:.5,side:THREE.DoubleSide,emissive:0x0a1a10,emissiveIntensity:.15});_boards.set(label,m);return m;
+    const m=new THREE.MeshStandardMaterial({map:tex,roughness:.5,emissive:0xffffff,emissiveMap:tex,emissiveIntensity:.12});_boards.set(label,m);return m;
   }
   // Viaduct supports: a single oval column with a hammerhead cap under the deck wherever the
   // ground is free. Where a lower road or water sits under the deck the pier slides along the
