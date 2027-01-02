@@ -371,7 +371,7 @@ export function createTraffic(ctx) {
   }).filter(p => p.node);
   const destNodes = nodes.filter(n => n.deg >= 3 || n.exit || n.turn || n.park), parkNodes = parks.map(p => p.node);
   /* ---- 6. vehicles */
-  const Q = ctx.quality || 'medium', TARGET = { mobile: 220, low: 450, medium: 1000, high: 2000, ultra: 4000 }[Q] || 700;
+  const Q = ctx.quality || 'medium', TARGET = { mobile: 220, low: 450, medium: 1600, high: 2600, ultra: 4000 }[Q] || 700;
   const totalShare = VEHICLE_TYPES.reduce((s, t) => s + t.share, 0);
   function pickType(cls) {
     for (let k = 0; k < 8; k++) {

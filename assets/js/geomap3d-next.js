@@ -898,8 +898,8 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       gE.add(tagPick(roadStrip(pts, ROAD_W, roadTex(), 9), NET_ITEMS.find(x => x.id === 'grid-' + ch.name)));
       gE.add(skirts(pts, ROAD_W, .32, 0xc4d1cc));
       gE.add(piers(pts, 2.8, 0xbdb8ad, 0.21));
-      occupied.push({points:pts,radius:1.6});
-      roadPaths.push({ id: 'grid-' + ch.name + (k?'~'+k:''), name: ch.name + ' expressway', pts, width: ROAD_W, lanes: 6, limit: 3.0, cls: 'xway', towns: ch.stops.slice(), median: .46, grp: gE });
+      occupied.push({points:pts,radius:2});
+      roadPaths.push({ id: 'grid-' + ch.name + (k?'~'+k:''), name: ch.name + ' expressway', pts, width: ROAD_W, lanes: 8, limit: 3.0, cls: 'xway', towns: ch.stops.slice(), median: .5, grp: gE });
       gardenJob(roadPaths.at(-1));
       ch.rp=roadPaths.at(-1);
     }
@@ -1099,6 +1099,13 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       g.fillStyle = '#e8c547'; g.fillRect(w / 2 - 8, 0, 2, hh); g.fillRect(w / 2 + 6, 0, 2, hh);
       g.fillStyle = '#efeee6'; for (const x of [w / 4 - 1, w * 3 / 4 - 1]) for (let y = 0; y < hh; y += 80) g.fillRect(x, y, 2, 40);
     }),
+    corr6: () => canvasTex('corr6', 128, 256, (g, w, hh) => { // six-lane divided road: 3 + 3 lanes, planted median
+      grain(g, w, hh, '#2f3134', 1800, 26); g.fillStyle = '#8b877d'; g.fillRect(0, 0, 6, hh); g.fillRect(w - 6, 0, 6, hh);
+      g.fillStyle = '#4f7a3a'; g.fillRect(w / 2 - 8, 0, 16, hh);
+      g.fillStyle = '#f7f5ec'; g.fillRect(7, 0, 2, hh); g.fillRect(w - 9, 0, 2, hh);
+      g.fillStyle = '#e8c547'; g.fillRect(w / 2 - 10, 0, 2, hh); g.fillRect(w / 2 + 8, 0, 2, hh);
+      g.fillStyle = '#f7f5ec'; for (const x of [25, 42, w - 44, w - 27]) for (let y = 0; y < hh; y += 64) g.fillRect(x, y, 2, 24);
+    }),
     corr: () => canvasTex('corr', 96, 256, (g, w, hh) => { // new four-lane road: fresh black asphalt, crisp markings, red-white kerb at median
       grain(g, w, hh, '#2f3134', 1400, 26); g.fillStyle = '#8b877d'; g.fillRect(0, 0, 6, hh); g.fillRect(w - 6, 0, 6, hh);
       g.fillStyle = '#4f7a3a'; g.fillRect(w / 2 - 6, 0, 12, hh); for (let y = 0; y < hh; y += 32) { g.fillStyle = y % 64 ? '#f4f1e6' : '#c8402f'; g.fillRect(w / 2 - 7, y, 2, 16); g.fillRect(w / 2 + 5, y, 2, 16); }
@@ -1145,9 +1152,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         : { w: it.tracks >= 2 ? 1.0 : 0.68, tex: TEX.railNew(it.tracks >= 2 ? 2 : 1), tile: 1.2, lift: 0.19, bank: 0x7d7568, group: 'railnet', newRail: true };
     if (st === 'build') return { w: 1.9, tex: TEX.build(), tile: 4, lift: 0.2, bank: 0x8f6a45, group: 'plan' };
     if (k === 'nh') return it.lanes >= 4 ? { w: 1.65, tex: TEX.nh4(), tile: 6, lift: 0.12, bank: 0x7f7a5c, group: 'hwy' } : { w: 1.15, tex: TEX.nh2(), tile: 5, lift: 0.1, bank: 0x7f7a5c, group: 'hwy' };
-    if (k === 'sx') return { w: 1.9, tex: TEX.nh4(), tile: 6, lift: 0.14, bank: 0x7c7a52, group: 'hwy' };
+    if (k === 'sx') return { w: 2.5, tex: TEX.corr6(), tile: 6, lift: 0.14, bank: 0x7c7a52, group: 'hwy', lanes: 6 };
     if (k === 'rural') return { w: 0.72, tex: TEX.rural(), tile: 3, lift: 0.08, bank: 0x86805f, group: 'plan', thin: true };
-    return { w: 1.9, tex: TEX.corr(), tile: 6, lift: 0.22, bank: 0x7c7a52, group: 'plan' }; // corr, ring, xway (non-grid)
+    return { w: 2.5, tex: TEX.corr6(), tile: 6, lift: 0.22, bank: 0x7c7a52, group: 'plan', lanes: 6 }; // corr, ring, xway (non-grid): six lanes
   };
   function tagPick(mesh, it) { if (it) { mesh.userData.item = it; pickables.push(mesh); } return mesh; }
   let netLabelsDone = false;
@@ -2144,9 +2151,9 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       grp.add(tagPick(roadStrip(pts, S.w, S.tex, S.tile), it));
       grp.add(skirts(pts,S.w,level<1?level+.12:.21,S.bank));
       grp.add(piers(pts,2.4,0xbcbcb3,isRail ? .12 : .15));
-      if(!isRail)roadPaths.push({id:it.id,name:it.name,towns:(it.path||[]).filter(x=>typeof x==='string'),pts,width:S.w,lanes:it.lanes||2,cls:it.kind==='nh'?'nh':it.kind==='sx'?'sx':it.kind==='rural'?'rural':it.status==='build'?'build':it.kind,
+      if(!isRail)roadPaths.push({id:it.id,name:it.name,towns:(it.path||[]).filter(x=>typeof x==='string'),pts,width:S.w,lanes:S.lanes||it.lanes||2,cls:it.kind==='nh'?'nh':it.kind==='sx'?'sx':it.kind==='rural'?'rural':it.status==='build'?'build':it.kind,
         limit:it.kind==='sx'?2.6:it.kind==='nh'?2.3:it.kind==='rural'?1.5:it.kind==='ring'?2.1:2.4,closed:!it.ends,
-        median:it.status==='build'?0:S.thin?.1:+(S.w*.14).toFixed(3),grp});
+        median:it.status==='build'?0:S.thin?.1:S.lanes===6?.31:+(S.w*.14).toFixed(3),grp});
       if(!isRail)gardenJob(roadPaths.at(-1));
       const trainsBefore=trains.length;
       if (NET_TRAINS[it.id]){
@@ -2251,7 +2258,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       h('a', { class: 'gmLink', href: '#/connect?item=' + encodeURIComponent(it.id) }, T('Open in the roads and rail plan →', 'ଯୋଜନାନେ ଦେଖୁନ୍ →')));
   }
 
-  const ROAD_W = 2.6;
+  const ROAD_W = 3.4; // eight-lane expressway (4 + 4), as IRC:SP:99-2013 allows
   let _roadTex = null, _railTex = null, _rampTex = null;
   // Six-lane expressway cross-section in the proportions of IRC:SP:99-2013 section 2 (lanes, paved
   // shoulder, median edge strip and a landscaped central median), widened a little so the map's
@@ -2259,19 +2266,23 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // median | 3 lanes | shoulder | verge and barrier.
   function roadTex() {
     if (_roadTex) return _roadTex;
-    const c = document.createElement('canvas'); c.width = 128; c.height = 512; const g = c.getContext('2d');
-    g.fillStyle = '#34363a'; g.fillRect(0, 0, 128, 512);
-    for (let i = 0; i < 3200; i++) { const v = 38 + Math.random() * 42; g.fillStyle = `rgba(${v},${v},${v + 4},.5)`; g.fillRect(Math.random() * 128, Math.random() * 512, 1.5, 1.5); }
-    g.fillStyle = '#6f8f55'; g.fillRect(0, 0, 4, 512); g.fillRect(124, 0, 4, 512);            // grass verges
-    g.fillStyle = '#b9bcbf'; g.fillRect(4, 0, 1, 512); g.fillRect(123, 0, 1, 512);             // crash barriers
-    g.fillStyle = '#6c6a66'; g.fillRect(5, 0, 5, 512); g.fillRect(118, 0, 5, 512);            // paved shoulders
-    g.fillStyle = '#f4f1e6'; g.fillRect(10, 0, 1.5, 512); g.fillRect(116.5, 0, 1.5, 512);      // edge lines
-    g.fillStyle = '#e8c547'; g.fillRect(50, 0, 1.5, 512); g.fillRect(76.5, 0, 1.5, 512);       // median edge lines
-    g.fillStyle = '#4f7a3a'; g.fillRect(52, 0, 24, 512);                                       // landscaped median
-    for (let i = 0; i < 500; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(30,70,25,.5)' : 'rgba(120,170,80,.4)'; g.fillRect(52 + Math.random() * 24, Math.random() * 512, 2, 2); }
-    g.fillStyle = '#c9c6bd'; g.fillRect(52, 0, 1, 512); g.fillRect(75, 0, 1, 512);             // median barriers
-    g.fillStyle = '#f4f1e6';
-    for (const x of [23.5, 37, 90, 103.5]) for (let y = 0; y < 512; y += 128) g.fillRect(x, y, 1.5, 48); // lane dashes, 3:5 as on Indian expressways
+    // px across: verge 5 | shoulder 7 | 4 lanes x 16 | edge 2 | median 28 | edge 2 | 4 lanes | shoulder | verge = 184
+    const W = 184, c = document.createElement('canvas'); c.width = W; c.height = 512; const g = c.getContext('2d');
+    g.fillStyle = '#303236'; g.fillRect(0, 0, W, 512);
+    for (let i = 0; i < 4200; i++) { const v = 36 + Math.random() * 42; g.fillStyle = `rgba(${v},${v},${v + 4},.5)`; g.fillRect(Math.random() * W, Math.random() * 512, 1.5, 1.5); }
+    const side = (x0, dir) => { // x0 = outer edge, dir = +1 from the left edge inwards, -1 from the right
+      const X = (o, w) => dir > 0 ? x0 + o : x0 - o - w;
+      g.fillStyle = '#6f8f55'; g.fillRect(X(0, 4), 0, 4, 512);                  // grass verge
+      g.fillStyle = '#c3c6c9'; g.fillRect(X(4, 1), 0, 1, 512);                  // crash barrier
+      g.fillStyle = '#67655f'; g.fillRect(X(5, 7), 0, 7, 512);                  // paved shoulder
+      g.fillStyle = '#f4f1e6'; g.fillRect(X(12, 1.5), 0, 1.5, 512);             // edge line
+      for (let k = 1; k < 4; k++) for (let y = 0; y < 512; y += 128) g.fillRect(X(12 + k * 16, 1.5), y, 1.5, 48); // lane dashes 3:5
+      g.fillStyle = '#e8c547'; g.fillRect(X(76, 1.5), 0, 1.5, 512);             // median edge line
+    };
+    side(0, 1); side(W, -1);
+    g.fillStyle = '#4f7a3a'; g.fillRect(78, 0, 28, 512);                        // landscaped median
+    for (let i = 0; i < 600; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(30,70,25,.5)' : 'rgba(120,170,80,.4)'; g.fillRect(78 + Math.random() * 28, Math.random() * 512, 2, 2); }
+    g.fillStyle = '#c9c6bd'; g.fillRect(78, 0, 1, 512); g.fillRect(105, 0, 1, 512); // median barriers
     const t = new THREE.CanvasTexture(c); t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return (_roadTex = t);
   }
