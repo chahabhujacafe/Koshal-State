@@ -2313,7 +2313,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         }
         if(!done){
           const p=pts[i],dir=p.clone().sub(pts[i-1]);dir.y=0;dir.normalize();
-          for(const span of [.8,1.15,1.5]){
+          for(const span of (radius<.14?[.55]:[.75])){
             const x=dir.z*span,z=-dir.x*span;
             const A=new THREE.Vector3(p.x+x,p.y,p.z+z),B=new THREE.Vector3(p.x-x,p.y,p.z-z);
             if(!free(A)||!free(B))continue;
