@@ -2794,7 +2794,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
   // lane-based traffic (geomap-traffic.js): every road path drawn on the map is fed to it
   const roadPaths = [], parkings = [];
   let trafficSim = null, trafficCtx = null;
-  const trafficReady = import(new URL('./geomap-traffic-next.js', import.meta.url).href);
+  const trafficReady = import(new URL('./geomap-traffic-next.js?v=' + Date.now(), import.meta.url).href);
   let TQ = (new URLSearchParams(location.hash.split('?')[1] || '').get('traffic')) || (matchMedia('(hover: none)').matches ? 'mobile' : 'medium');
   function applyLayers() {
     // The river camera looks under the stacked viaducts. Keep the ship in
