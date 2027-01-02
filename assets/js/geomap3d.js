@@ -2831,6 +2831,21 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       const after=(points[i+1]||center).clone().sub(center).normalize();
       return {name:names[i],center,axis:before.add(after).normalize()};
     });
+    // A station must not stand on top of a road interchange: slide it along its own line (same
+    // alignment, same direction) to the nearest spot where its platforms clear every ramp and
+    // collector road, trying a little further each way until it fits.
+    const rampPts=[];for(const r of roadPaths)if(r.cls==='ramp'||/^hub-/.test(r.id))for(let i=0;i<r.pts.length;i+=2)rampPts.push(r.pts[i]);
+    for(const site of sites){
+      if(hub&&site.name==='Hirakhand City')continue;
+      const L=(site.name==='Hirakhand City'?16:9.65)/2+.8,Wc=(site.name==='Hirakhand City'?2.35:1.22)+.9;
+      const hits=sh=>{const a=site.center.clone().addScaledVector(site.axis,sh);let n=0;
+        for(const q of rampPts){const dx=q.x-a.x,dz=q.z-a.z,u=dx*site.axis.x+dz*site.axis.z;if(Math.abs(u)>L)continue;if(Math.abs(dx*site.axis.z-dz*site.axis.x)<Wc)n++;}return n;};
+      // at most 12 km along the line, so the station stays by its town; where no spot is fully
+      // clear, take the one with the least ramp under it
+      let best={sh:0,n:hits(0)};
+      for(let k=1;k<=8&&best.n;k++)for(const sg of [1,-1]){const sh=sg*k*1.5,n=hits(sh);if(n<best.n)best={sh,n};}
+      if(best.sh){site.center.addScaledVector(site.axis,best.sh);(interchangeStats.list||(interchangeStats.list=[])).push(['station-moved',site.name,best.sh,best.n]);}
+    }
     // Straight station throats joined with tangent-continuous curves.
     const pts=[];
     for(const [i,site] of sites.entries()){
