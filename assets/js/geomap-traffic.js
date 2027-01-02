@@ -546,7 +546,16 @@ export function createTraffic(ctx) {
   /* ---- 8. drawing */
   const P0 = new THREE.Vector3(), TG = new THREE.Vector3(), OFF = new THREE.Vector3();
   let acc = 0, night = false;
-  function draw() {
+  // Distance level of detail: from the overview the vehicles are smaller than a pixel, so the
+  // simulation keeps running but nothing is redrawn; only queued vehicles are let onto the road.
+  let shown = true;
+  function draw(full = true) {
+    if (!full) {
+      for (const v of vehicles) if (v.state === 'wait' && (!v.waitLane.veh.length || v.waitLane.veh[0].s > v.t.L + .4)) { const ln = v.waitLane; v.ln = ln; v.s = 0; v.lat = v.latT = ln.off; v.state = 'drive'; ln.veh.unshift(v); newTripFrom(v, laneEndNode(ln)); }
+      if (shown) { root.visible = false; shown = false; }
+      return;
+    }
+    if (!shown) { root.visible = true; shown = true; }
     const S = new THREE.Vector3(1, 1, 1), HIDE = new THREE.Vector3(0, 0, 0);
     let b = 0;
     for (const v of vehicles) {
@@ -584,7 +593,7 @@ export function createTraffic(ctx) {
   }
   const FIXED = 1 / 20;
   return {
-    update(delta) { acc = Math.min(acc + delta, .5); while (acc >= FIXED) { step(FIXED); acc -= FIXED; } draw(); },
+    update(delta, viewDistance = 0) { acc = Math.min(acc + delta, .5); while (acc >= FIXED) { step(FIXED); acc -= FIXED; } draw(!(viewDistance > 170)); },
     setNight(on) { night = on; heads.visible = on; },
     stats() {
       let overlaps = 0, moving = 0;

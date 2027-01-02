@@ -3151,7 +3151,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
       lastRadarFrame=pose;radar.frameAt=stamp;
     }else lastRadarFrame=0;
     flow.value=t;moveFleet(t);
-    if(trafficSim)trafficSim.update(paused||loading.isConnected?0:Math.min(delta,.3)*simSpeed);
+    if(trafficSim)trafficSim.update(paused||loading.isConnected?0:Math.min(delta,.3)*simSpeed,camMode==="orbit"||camMode==="top"||camMode==="drone"?camera.position.distanceTo(controls.target):0);
     railOpsUpdate(paused||loading.isConnected?0:Math.min(delta,.3)*simSpeed);
     followCamera();updateFollow();
     for (const b of boats) for (let i = 0; i < b.count; i++) { const u = (b.off + i / b.count + t * b.v) % 1, p = b.curve.getPointAt(u), tg = b.curve.getTangentAt(u); mo.position.copy(p); mo.position.y += 0.05; mo.lookAt(p.x + tg.x, mo.position.y, p.z + tg.z); mo.updateMatrix(); b.m.setMatrixAt(i, mo.matrix); b.c.setMatrixAt(i, mo.matrix); b.m.instanceMatrix.needsUpdate = true; b.c.instanceMatrix.needsUpdate = true; }
