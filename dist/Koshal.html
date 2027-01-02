@@ -3471,7 +3471,7 @@ window.KoshalRivers=[[[83.4,21.85],[83.72,21.65],[83.87,21.52],[83.97,21.4],[84.
     var L = getLang(), api = null, alive = true;
     root.innerHTML = ''; root.classList.add('kxGeo');
     var wait = h('div', { class: 'gmBoot' }, t('loading', L)); root.appendChild(wait);
-    import(window.KoshalGeomapURL || BASE + 'geomap3d.js').then(function (mod) {
+    import(window.KoshalGeomapURL || BASE + (hashParams().get('next') === '1' ? 'geomap3d-next.js' : 'geomap3d.js')).then(function (mod) {
       if (!alive) return;
       try { api = mod.mountGeomap(root, ctx, { lang: L }); var l = hashParams().get('layer'); if (l && api.focusLayer) api.focusLayer(l); }
       catch (e) { console.error(e); root.innerHTML = ''; root.appendChild(h('p', { class: 'nothing' }, t('noGL', L))); }
