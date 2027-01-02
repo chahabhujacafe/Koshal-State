@@ -2427,6 +2427,14 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         const m=new THREE.InstancedMesh(geo,new THREE.MeshStandardMaterial({color:0x9aa1a8,metalness:.6,roughness:.4}),lamps.length);
         lamps.forEach(([p,yaw],i)=>{o.position.set(p.x,p.y,p.z);o.rotation.set(0,yaw,0);o.scale.set(1,1,1);o.updateMatrix();m.setMatrixAt(i,o.matrix);});
         m.castShadow=true;g.add(m);
+        // lamp heads that glow after dark, and the pools of light they throw on each carriageway
+        const heads=new THREE.InstancedMesh(new THREE.BoxGeometry(.06,.008,.028),medianLampMat(),lamps.length*2);
+        const pools=new THREE.InstancedMesh(poolGeo(),poolMat(),lamps.length*2);let hi=0;
+        const halfRoad=rp.width/2;
+        for(const [p,yaw] of lamps){for(const sx of [-1,1]){
+          o.position.set(p.x,p.y,p.z);o.rotation.set(0,yaw,0);o.scale.set(1,1,1);o.translateX(sx*.24);o.translateY(.593);o.updateMatrix();heads.setMatrixAt(hi,o.matrix);
+          o.position.set(p.x,p.y,p.z);o.translateX(sx*(w/2+(halfRoad-w/2)*.5));o.translateY(.014);o.scale.set((halfRoad-w/2)*.6,1,.42);o.updateMatrix();pools.setMatrixAt(hi,o.matrix);hi++;}}
+        pools.visible=(()=>{try{return DAY[dayKey].night;}catch(e){return false;}})();if(_medLamp&&pools.visible)_medLamp.emissiveIntensity=2.4;pools.renderOrder=3;poolMeshes.push(pools);g.add(heads,pools);
       }
       if(rp.cls==='xway'){ // overhead sign gantries across both carriageways, about every 14 km
         const W2=rp.width/2+.08,steel=gantryMat(),board=gantryBoard(rp);
@@ -2442,6 +2450,15 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     });
   }
   let _gantryMat=null;const _boards=new Map();
+  let _medLamp=null,_poolMat=null,_poolGeo=null;const poolMeshes=[];
+  function medianLampMat(){return _medLamp||(_medLamp=new THREE.MeshStandardMaterial({color:0xfff2c9,emissive:0xffd27a,emissiveIntensity:0}));}
+  function poolGeo(){if(!_poolGeo){_poolGeo=new THREE.PlaneGeometry(2,2);_poolGeo.rotateX(-Math.PI/2);}return _poolGeo;}
+  function poolMat(){
+    if(_poolMat)return _poolMat;
+    const tex=canvasTex('lampPool',128,128,g=>{const gr=g.createRadialGradient(64,64,0,64,64,64);gr.addColorStop(0,'rgba(255,214,150,.85)');gr.addColorStop(.45,'rgba(255,196,120,.35)');gr.addColorStop(1,'rgba(255,180,100,0)');g.fillStyle=gr;g.fillRect(0,0,128,128);},false);
+    _poolMat=new THREE.MeshBasicMaterial({map:tex,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:.34,polygonOffset:true,polygonOffsetFactor:-2});
+    _poolMat.userData.glow=true;return _poolMat;
+  }
   function gantryMat(){return _gantryMat||(_gantryMat=new THREE.MeshStandardMaterial({color:0x8e969c,metalness:.6,roughness:.4}));}
   function gantryBoard(rp){
     const label=(rp.name||'Expressway').replace(/ expressway$/,'');
@@ -3563,7 +3580,7 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
     morning:{label:T('Morning','ସକାଳ'),bg:0x16384a,hemi:[0xdfefff,0x5a6650,1.05],sun:[0xfff0d6,2.1,[260,170,-60]],exp:1.04,night:false},
     afternoon:{label:T('Afternoon','ଦିନ୍'),bg:0x0b2624,hemi:[0xe9f3ff,0x52604e,1.15],sun:[0xfff4e0,2.4,[-260,320,-180]],exp:1.08,night:false},
     golden:{label:T('Golden hour','ସଞ୍ଜ ଆଗେ'),bg:0x2a2218,hemi:[0xffe1bd,0x5a4a38,.85],sun:[0xffb066,2.2,[-320,110,60]],exp:1.02,night:false},
-    evening:{label:T('Evening','ସଞ୍ଜ'),bg:0x0d1626,hemi:[0x8fa2d6,0x3a3640,.5],sun:[0xff8a5c,.75,[-340,40,120]],exp:.98,night:true},
+    evening:{label:T('Evening','ସଞ୍ଜ'),bg:0x232a48,hemi:[0x9fb0e0,0x4a4048,.78],sun:[0xff8a5c,1.05,[-340,40,120]],exp:1.02,night:true},
     night:{label:T('Night','ରାତି'),bg:0x040a13,hemi:[0x4a5a8a,0x1a1d24,.22],sun:[0x9fb4ff,.3,[120,300,-200]],exp:.92,night:true}
   };
   let dayKey='afternoon',simSpeed=1,camMode='orbit',camSubject=null;
@@ -3585,6 +3602,10 @@ export function mountGeomap(root, ctx = {}, opts = {}) {
         m.userData.base=m.userData.base||m.color.clone();m.color.copy(m.userData.base).multiplyScalar(m.map?Math.max(dim,.35):dim);}});
     if(trafficSim)trafficSim.setNight(d.night);
     if(streetLampMat)streetLampMat.emissiveIntensity=d.night?2.2:0;
+    if(_medLamp)_medLamp.emissiveIntensity=d.night?2.4:0;
+    if(_poolMat)_poolMat.opacity=k==='night'?.5:.34;
+    for(const pm of poolMeshes)pm.visible=d.night;
+    for(const bm of _boards.values())bm.emissiveIntensity=d.night?.55:.12;
     settingsBox.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.day===k)));
   }
   function setQuality(q){
