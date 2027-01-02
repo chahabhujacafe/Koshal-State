@@ -318,7 +318,9 @@ export function createTraffic(ctx) {
     n.deg = n.edges.length;
     n.exit = n.deg === 1 && (n.p.x < boxM.minX + 1.5 || n.p.x > boxM.maxX - 1.5 || n.p.z < boxM.minZ + 1.5 || n.p.z > boxM.maxZ - 1.5);
     n.turn = n.deg === 1 && !n.exit;
-    n.signal = n.deg >= 3 && !n.edges.some(e => e.cls === 'xway') && !n.edges.every(e => e.cls === 'street') && !n.edges.every(e => e.cls === 'ramp');
+    // no signals on expressway-class roads: anything with 3 lanes each way, or named an expressway,
+    // is treated as passing over the side roads on a flyover
+    n.signal = n.deg >= 3 && !n.edges.some(e => e.cls === 'xway' || e.perDir >= 3 || /expressway/i.test(e.path.name || '')) && !n.edges.every(e => e.cls === 'street') && !n.edges.every(e => e.cls === 'ramp');
     n.phaseT = Math.random() * 20;
     // two signal phases by axis: approaches that line up (both directions of one road, or
     // streets crossing a highway on the same line) go together, as at a real crossroads
@@ -354,7 +356,9 @@ export function createTraffic(ctx) {
       const n = open.splice(bi, 1)[0]; if (n === to) break;
       for (const e of n.edges) {
         if (slow && e.cls === 'xway') continue;
-        const m = e.a === n ? e.b : e.a, d = dist.get(n) + e.L / e.limit;
+        const m = e.a === n ? e.b : e.a, dr = e.a === n ? 0 : 1; let cnt = 0; for (const ln of e.lanes[dr]) cnt += ln.veh.length;
+        // travel time, longer where the road is already crowded or narrow, so trips spread over other roads
+        const d = dist.get(n) + e.L / e.limit * Math.min(8, 1 + .6 * cnt / Math.max(.3, e.L * e.perDir)) * (e.perDir < 2 && e.cls !== 'street' ? 1.25 : 1);
         if (!dist.has(m) || d < dist.get(m)) { if (!dist.has(m)) open.push(m); dist.set(m, d); prev.set(m, [e, e.a === n ? 0 : 1, n]); }
       }
     }
@@ -510,6 +514,17 @@ export function createTraffic(ctx) {
         const ahead = arr[i + 1];
         if (ahead) ds = Math.min(ds, Math.max(0, ahead.s - ahead.t.L / 2 - v.t.L / 2 - IDM.s0 * .4 - v.s));
         v.s += ds;
+        v.still = v.v < .05 ? (v.still || 0) + dt : 0;
+        // Gridlock breaker: the front vehicle of a lane that has waited a long time for room on its
+        // next lane (not for a red light) first takes another way, and in the end gives up the
+        // trip and leaves, as drivers do, so a knot of lanes waiting on each other always unties.
+        if (i === arr.length - 1 && v.still > 0 && e.L - v.s < .6) {
+          const n = laneEndNode(ln);
+          if (nodeGreen(n, ln.e.id + ':' + ln.dir)) v.hold = (v.hold || 0) + dt; else v.hold = 0;
+          if (v.hold > 10 && !v.rerouted) { v.rerouted = true; v.route = []; v.dest = null; v.nextLane = null;
+            const opts = n.edges.filter(x => x !== ln.e); if (opts.length) { const x = opts[(Math.random() * opts.length) | 0], d = x.a === n ? 0 : 1, list = x.lanes[d]; v.nextLane = list[(Math.random() * list.length) | 0]; v.route = [[x, d]]; } }
+          if (v.hold > 30) { arr.splice(i, 1); v.hold = 0; v.rerouted = false; v.still = 0; v.gaveUp = (v.gaveUp || 0) + 1; respawn(v); continue; }
+        } else if (v.still === 0) { v.hold = 0; v.rerouted = false; }
       }
     }
     // hand-over at lane ends (front vehicle of each lane only)
@@ -649,10 +664,10 @@ export function createTraffic(ctx) {
     stats() {
       let overlaps = 0, moving = 0;
       for (const e of edges) for (const lanes of e.lanes) for (const ln of lanes) for (let i = 1; i < ln.veh.length; i++) { const a = ln.veh[i - 1], b2 = ln.veh[i]; if (b2.s - b2.t.L / 2 < a.s + a.t.L / 2 - 1e-6) overlaps++; }
-      for (const v of vehicles) if (v.state === 'drive' && v.v > .05) moving++;
+      let stuck30 = 0, gaveUp = 0; for (const v of vehicles) { if (v.state === 'drive' && v.v > .05) moving++; if (v.state === 'drive' && (v.still || 0) > 30) stuck30++; gaveUp += v.gaveUp || 0; }
       const types = new Set(vehicles.map(v => v.t.id)).size, trips = vehicles.reduce((s, v) => s + (v.trips || 0), 0);
       const dead = nodes.filter(n => n.deg === 1 && !n.exit && !n.turn).length;
-      return { vehicles: vehicles.length, moving, overlaps, nodes: nodes.length, edges: edges.length, signals: nodes.filter(n => n.signal).length, exits: entries.length, turns: nodes.filter(n => n.turn).length, parked: parks.reduce((s, p) => s + p.used.filter(Boolean).length, 0), types, dead, trips };
+      return { vehicles: vehicles.length, moving, stuck30, gaveUp, overlaps, nodes: nodes.length, edges: edges.length, signals: nodes.filter(n => n.signal).length, exits: entries.length, turns: nodes.filter(n => n.turn).length, parked: parks.reduce((s, p) => s + p.used.filter(Boolean).length, 0), types, dead, trips };
     },
     // fixed bus lines: each line is a list of stop positions; buses already on the road are
     // given the line, and wait at each stop before driving to the next
